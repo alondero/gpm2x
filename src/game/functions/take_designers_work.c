@@ -1,0 +1,34 @@
+/* Imported from gpm2-decomp by tools/import_decomp.py. Do not edit; see docs/ARCHITECTURE.md. */
+// MATCH: exact
+// Oracle function at virtual address 0x004c1a30.
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include "text.h"
+#include "staff.h"
+#include "team.h"
+
+extern unsigned char text_buffer[];
+extern unsigned char title_buffer[];
+extern unsigned int main_window;
+extern unsigned int app_instance;
+int find_designer(int team);
+unsigned int show_message(unsigned int handle, char *text, char *title, unsigned int flags);
+
+unsigned int take_designers_work(int team, int amount)
+{
+    if (amount < teams[team].design.available) {
+        teams[team].design.available = teams[team].design.available - amount;
+    }
+    else {
+        show_message(main_window, load_text(0x1b00), load_title(0x1b01), 0);
+        ++teams[team].designers_refusals;
+        if (teams[team].designers_refusals == 25) {
+            if (0 < designers[find_designer(team)].morale) {
+                designers[find_designer(team)].morale--;
+            }
+        }
+        return 0;
+    }
+    return 1;
+}

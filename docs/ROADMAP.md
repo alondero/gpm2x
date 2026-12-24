@@ -1,0 +1,41 @@
+# Roadmap
+
+## What works
+
+Seen on Windows 11 on 2026-12-24, next to the original program with the same clicks:
+
+- The opening film, the title page, the career menu, the difficulty and team pages of Quick Start and the main desk. They look the same as in the original.
+- The page for choosing a test circuit, and the way into a race weekend: race announcement, transport, start lights, and the track page of free practice at Melbourne. These were not compared with the original yet.
+- Texts, dialogs and icons come from the player's `GPM2.EXE`.
+- No 256-colour mode, no CD and no compatibility settings are needed.
+
+Everything else is **not tried yet**: cars on the track, whole sessions, saving and loading, sound and music, films later in the game, the end of a season.
+
+## Next
+
+1. **Finish a race weekend** with `tools/run_game.py`, beside the original. Expect mistakes of the kinds listed below.
+2. **Compare results, not pictures.** Start both programs with the same random seed, run the same race and compare the cars at the end of each lap. This is the test that allows any later change to optimisation, floating point or types.
+3. **Save and load.** A saved game has to go from the original to the port and back.
+4. **One declaration for each variable.** Files of the game declare the same variable with different types. One header with one type each, first in gpm2-decomp, then lets the compiler find mistakes.
+5. **Comfort**: a larger window or the full screen, volume, settings in one file.
+6. **Network games.** Replace DirectPlay and the serial port with sockets, in `src/platform/network.c`.
+7. **Other systems and 64 bits.** Addresses have to leave the `int` variables first. Then the platform layer can move to a library such as SDL.
+
+## Kinds of mistakes to expect
+
+Each of these was found once while the port learned to start. The exact C is right for the compiler of 1994, and the current one differs in these ways:
+
+| Kind | Example | How it is caught now |
+|---|---|---|
+| no return value | `newest_part` never ended a loop of its caller | the compiler refuses it (4715, 4716) |
+| a local without a value | `race_strength` | the compiler refuses it (4700) |
+| a function that returns nothing, but whose result is used | `draw_panel_text` | all 12 are replaced; a scan of the sources found them |
+| packing of structures | tables overwrote their neighbours | `tests/layout_test.c` |
+| separate locals used as one record | `set_system_colours` | `tools/match_reach.py` in gpm2-decomp |
+| equal entries in a sort | `qsort` | `tests/platform_test.c` |
+| an answer of Windows that changed | 20 fixed colours | `tests/platform_test.c`, `tests/functions_test.c` |
+| variables with a starting value that are used past their end | none seen yet | open: their distance is not kept, only that of the empty ones |
+
+## Before this repository becomes public
+
+`src/game/data/` holds values of the original game and `src/game/functions/` is its reconstructed source. Both repositories are private. Decide about the licence first, together with gpm2-decomp.

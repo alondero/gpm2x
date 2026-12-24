@@ -1,0 +1,19 @@
+# Built files
+build/
+*.log
+__pycache__/
+
+# Files of the original game never belong in this repository
+GPM2/
+*.exe
+*.EXE
+*.res
+*.wtd
+*.WTD
+*.wav
+*.WAV
+
+# Settings of one computer
+gpm2x.ini
+CLAUDE.local.md
+.claude/

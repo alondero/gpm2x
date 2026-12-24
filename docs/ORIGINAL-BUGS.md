@@ -1,0 +1,21 @@
+# Mistakes of the original
+
+Each one is in the source that gpm2-decomp proved exact. "Handled" means that the port does the same as the original on purpose, or better; the replacement in `src/port/functions/` says which.
+
+| Function | Mistake | In the port |
+|---|---|---|
+| `prepare_game_data` | writes into texts of the program | handled: the texts are writable (`CMakeLists.txt`) |
+| `find_media_folder` | looks for the CD and its copy protection | handled: replaced |
+| `start_game` | wants a screen with 256 colours | handled: replaced |
+| 16 functions such as `newest_part` | end without a return value | handled: the replacement returns what the original left in the register |
+| 12 functions such as `draw_panel_text` | return nothing, but callers use the result | handled: the same |
+| 13 functions such as `race_strength` | read a local before it is set | handled: the replacement sets it and says why to that value |
+| `start_new_season` | asks for the driver in seat 3 where it seems to mean seat 0 | kept |
+| `rename_options_menu` | changes a menu it never looked up, so nothing happens | kept |
+| `race_strength` | uses the number of the car as the seat in `chassis` | kept |
+| `reset_game_data` | reads past its table of driver ids | open |
+| `race_step` | reads and writes past `stop_was_sent` | kept by the layout of the variables |
+| `start_season` | reads up to 17 values from a row of 12 in `season_day_shifts` | open: harmless while zeros follow the table |
+| pit stops | a refuelling problem shows the text about tyres | kept |
+| `cull_packets` | looks for `ACTION_WEATHER` two bytes too early and throws weather packets away | kept |
+| `send_staff_change` | three callers leave out its last value, which is sent to the other players | open, matters for network games |

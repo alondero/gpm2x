@@ -1,0 +1,64 @@
+/* Where the program starts: find the game's files, prepare what the original program had built in, start the game. */
+#include <stdio.h>
+#include <string.h>
+#include <windows.h>
+
+#include "original.h"
+
+#define TAG_PLAYER_PICTURE 0x00719A20 /* virtual address in the original */
+
+int WINAPI game_main(HINSTANCE instance, HINSTANCE previous_instance, LPSTR text, int show_command);
+
+/* src/game/variables.asm keeps these records in their place; src/game/data/season.c has the values they start with. */
+extern char game_settings[], game_settings_end[], game_settings_at_start[];
+extern char currency_choice[], currency_choice_end[], currency_choice_at_start[];
+unsigned char tag_player_picture[1280];
+
+static int is_game_folder(const char *folder)
+{
+    char name[MAX_PATH];
+
+    return folder[0] != 0 && snprintf(name, sizeof(name), "%s\\GPM2.EXE", folder) < (int)sizeof(name)
+        && GetFileAttributesA(name) != INVALID_FILE_ATTRIBUTES;
+}
+
+/* The folder in GPM2_FOLDER, the folder in gpm2x.ini beside the program, the program's own folder, the current folder. */
+static int enter_game_folder(void)
+{
+    char own[MAX_PATH], settings[MAX_PATH], folder[MAX_PATH];
+    char *end;
+
+    if (GetEnvironmentVariableA("GPM2_FOLDER", folder, sizeof(folder)) != 0 && is_game_folder(folder)) {
+        return SetCurrentDirectoryA(folder);
+    }
+    GetModuleFileNameA(NULL, own, sizeof(own));
+    end = strrchr(own, '\\');
+    if (end) {
+        *end = 0;
+    }
+    if (snprintf(settings, sizeof(settings), "%s\\gpm2x.ini", own) < (int)sizeof(settings)) {
+        GetPrivateProfileStringA("gpm2x", "folder", "", folder, sizeof(folder), settings);
+        if (is_game_folder(folder)) {
+            return SetCurrentDirectoryA(folder);
+        }
+    }
+    if (is_game_folder(own)) {
+        return SetCurrentDirectoryA(own);
+    }
+    return is_game_folder(".");
+}
+
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, LPSTR text, int show_command)
+{
+    const char *problem = "The files of Grand Prix Manager 2 were not found.\n\nPut gpm2x.exe into the folder with "
+                          "GPM2.EXE, or name that folder in gpm2x.ini:\n\n[gpm2x]\nfolder=C:\\GPM2";
+
+    if (!enter_game_folder() || !open_original(&problem)) {
+        MessageBoxA(NULL, problem, "gpm2x", MB_ICONERROR);
+        return 1;
+    }
+    memcpy(game_settings, game_settings_at_start, game_settings_end - game_settings);
+    memcpy(currency_choice, currency_choice_at_start, currency_choice_end - currency_choice);
+    read_original(TAG_PLAYER_PICTURE, tag_player_picture, sizeof(tag_player_picture));
+    return game_main(instance, previous_instance, text, show_command);
+}

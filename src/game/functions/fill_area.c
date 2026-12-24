@@ -1,0 +1,25 @@
+/* Imported from gpm2-decomp by tools/import_decomp.py. Do not edit; see docs/ARCHITECTURE.md. */
+// MATCH: exact
+// Oracle function at virtual address 0x00427b70.
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+extern unsigned int memory_dc;
+extern unsigned int palette;
+
+void fill_area(int x, int y, int width, int height, int colour)
+{
+    PALETTEENTRY colours[256];
+    HBRUSH brush;
+    RECT this_rect;
+
+    GetPaletteEntries(palette, 0, 0x100, colours);
+    brush = CreateSolidBrush(RGB(colours[colour].peRed, colours[colour].peGreen, colours[colour].peBlue));
+    this_rect.left = x;
+    this_rect.top = y;
+    this_rect.right = width + x;
+    this_rect.bottom = height + y;
+    FillRect(memory_dc, &this_rect, brush);
+    DeleteObject(brush);
+}
