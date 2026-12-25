@@ -10,7 +10,38 @@ description: Prove that a change to gpm2x works, beyond compiling. Use before co
    - Game rules, money, staff, races, seasons, saving: `tests/game_test.c`. It links the whole game, so it can call any function and set any variable.
    - Windows, drawing, sorting: `tests/platform_test.c`. Sizes of tables: `tests/layout_test.c`. Tools: `tests/test_*.py`.
 3. See that test fail: undo or break the changed line, run step 1, put the line back, run step 1 again.
-4. For a change to starting, windows or drawing, also run `python3 tools/run_game.py 4 --output build/shots` and look at the picture. `--do 5:click:X,Y` and `--do 5:key:13` operate the game. Pictures of the real game show original artwork: keep them out of Git.
+4. For a change to starting, windows, drawing, pages or the track, operate the real game as below and look at the pictures. Without the player's files, `python3 tools/run_game.py 4` still shows that the program starts.
+
+## Operate the real game
+
+Set `GPM2_FOLDER` to a throwaway copy of the player's files, never to the originals: the game saves there. `docs/CLOUD.md` says how to make the copy in a cloud session.
+
+This goes from the title page through Quick Start to free practice at Melbourne and starts the session, in 40 seconds:
+
+```bash
+python3 tools/run_game.py 10.5,13,15,17,19,21,23,25,27,40 --output build/shots \
+    --do 3:click:300,200 --do 5:click:300,200 --do 7:click:300,200 --do 9:click:300,200 \
+    --do 11.5:click:300,200 --do 13.5:click:100,128 --do 15.5:click:600,425 --do 17.5:click:600,425 \
+    --do 19.5:click:595,300 --do 21.5:click:600,425 --do 23.5:click:600,425 --do 25.5:click:600,425 \
+    --do 27.5:click:595,443
+```
+
+| Picture | Shows | The click after it |
+|---|---|---|
+| 10.5 | title page; four clicks skipped the logos, the film and the credits | anywhere |
+| 13 | career options | Quick Start |
+| 15 | difficulty | OK |
+| 17 | team | OK |
+| 19 | main desk, "Next Race: Melbourne" | Race |
+| 21 | race announcement | OK |
+| 23 | transport | OK |
+| 25 | start lights, "Melbourne Free Practice" | OK |
+| 27 | the track, no car yet | the three lights at the lower right |
+| 40 | a small blue car on the circuit | |
+
+Look at every picture: exit code 0 only says that the game did not end. Places are inside the window of 640 by 460, and `--do 5:key:13` presses a key. On Linux a picture shows the whole screen of 1024 by 768, with the window at 195,148; `convert 27.png -crop 640x460+195+148 +repage track.png` cuts it out.
+
+Pictures show original artwork. Keep them and the copy of the game under `build/`, which Git ignores, or outside the repository.
 
 ## When a digest in game_test differs
 
@@ -22,7 +53,9 @@ If the change was not meant to alter results, it is a mistake: fix the change, n
 
 - A test that runs into its time limit usually waits for a message box. The game shows one when a team belongs to a player (`teams[i].control == 1`).
 - `cars` is a pointer that `allocate_race` fills; texts are empty without `GPM2.EXE`.
+- One page behind in the pictures? A click came while a page was still fading and was spent on the page before. The title page also leaves by itself after 7 seconds. Move the times apart; the game is not at fault.
+- Speckled blue on the car of the main desk is in the original picture `MAIN3.PCX`.
 
 ## Report
 
-Say what you ran, which test covers the change and that you saw it fail. Name what stays unproven: on Linux the build with Visual C++, and without the player's files every page, sound and the race view.
+Say what you ran, which test covers the change and that you saw it fail. Name what stays unproven: on Linux the build with Visual C++ and all sound (a cloud session has no sound card), and without the player's files every page and the race view.

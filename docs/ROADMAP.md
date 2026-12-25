@@ -6,10 +6,11 @@ Seen on Windows 11 on 2026-12-24, next to the original program with the same cli
 
 - The opening film, the title page, the career menu, the difficulty and team pages of Quick Start and the main desk. They look the same as in the original.
 - The page for choosing a test circuit, and the way into a race weekend: race announcement, transport, start lights, and the track page of free practice at Melbourne. These were not compared with the original yet.
+- The same way from the title page to free practice also works in Wine on Linux (2026-12-25, `docs/CLOUD.md`). There a car left the pits and drove round the track for half a minute.
 - Texts, dialogs and icons come from the player's `GPM2.EXE`.
 - No 256-colour mode, no CD and no compatibility settings are needed.
 
-Everything else is **not tried yet**: cars on the track, whole sessions, saving and loading, sound and music, films later in the game, the end of a season.
+Everything else is **not tried yet**: whole sessions, saving and loading, sound and music, films later in the game, the end of a season.
 
 ## Next
 
