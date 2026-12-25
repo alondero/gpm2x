@@ -1,6 +1,6 @@
 # Working on gpm2x in the cloud
 
-A Claude Code session on claude.ai/code runs on a Linux computer, without Visual C++ and without the game. `tools/cloud/setup.sh` installs Clang, the MinGW-w64 headers and libraries of Windows, and Wine (which runs Windows programs on Linux). `python3 tools/build.py --test` then builds the same `gpm2x.exe` with Clang and runs the tests with Wine, in about a minute.
+A Claude Code session on claude.ai/code runs on a Linux computer, without Visual C++. The game's files come from the private repository `gpm2x-assets`, if the session has it. `tools/cloud/setup.sh` installs Clang, the MinGW-w64 headers and libraries of Windows, and Wine (which runs Windows programs on Linux). `python3 tools/build.py --test` then builds the same `gpm2x.exe` with Clang and runs the tests with Wine, in about a minute.
 
 ## The environment
 
@@ -13,17 +13,35 @@ In a session with another environment, `tools/build.py` says what is missing; `s
 
 To take newer game source with `tools/import_decomp.py`, add the repository `gpm2-decomp` to the session as well. Without it, the test that compares `src/game/` with its commit is skipped.
 
+## The real game
+
+Add the repository `gpm2x-assets` to the session. It holds the player's files, those of the CD included, with `GPM2.EXE` 1.02b at its top. The game saves into its folder, so let it play in a throwaway copy (530 MB; `build/` is ignored by Git):
+
+```bash
+rm -rf build/GPM2 && mkdir -p build/GPM2 && git -C ../gpm2x-assets archive HEAD | tar -x -C build/GPM2
+```
+
+```bash
+export GPM2_FOLDER=$PWD/build/GPM2
+```
+
+`.claude/skills/verify/SKILL.md` has the command that then plays from the title page to free practice at Melbourne, and says what each picture has to show. Lines of `ALSA lib` in its output only mean that there is no sound card, and `X connection ... broken` is the end of the run.
+
+Never commit the copy or the pictures, and never commit to `gpm2x-assets` what the game wrote.
+
 ## What a cloud session can prove
 
 - The program compiles and links, and the tests pass. Clang also stops at mistakes that Visual C++ accepts.
 - The rules of the game work as before: `tests/game_test.c` links the whole game and checks single functions, saving and loading, a race that the computer plays out, and three seasons.
 - The program starts: `python3 tools/run_game.py 4` takes a picture of its screen. Without the game's files, that is the message that they are missing.
+- With them, the pages from the opening film to free practice at Melbourne work in Wine, and a car drives round the track (seen on 2026-12-25).
 
 It cannot prove these:
 
 - Visual C++ on Windows makes the program that people play. A change is finished when `python tools/build.py --test` passes there as well.
 - The Clang program rounds differently in places: its runtime sets the x87 arithmetic unit to 64 bits of precision, that of Visual C++ to 53. `tests/game_test.c` sets 53, and its results are the same with 64. Compare a race that runs lap by lap on Windows.
-- Pages, sound and the race view need the player's copy of the game, which stays out of Git. Set `GPM2_FOLDER` to a copy where there is one; nobody has tried the whole game in Wine yet.
+- Sound: a cloud session has no sound card. The game runs on without it.
+- Whole sessions, a race, and saving from the pages of the game: not tried yet in Wine.
 
 ## Wine
 
