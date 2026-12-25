@@ -16,4 +16,5 @@ GPM2/
 # Settings of one computer
 gpm2x.ini
 CLAUDE.local.md
-.claude/
+.claude/*
+!.claude/skills/
