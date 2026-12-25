@@ -39,6 +39,18 @@ def environment():
     return dict(line.split("=", 1) for line in lines.splitlines() if "=" in line)
 
 
+def native_program(name, variables):
+    """The first program of this name on the PATH that is made for Windows itself. MSYS2, devkitPro and Cygwin bring a
+    CMake that writes Unix paths and cannot drive Ninja; their folders have the DLL that emulates Unix."""
+    path = next((value for key, value in variables.items() if key.upper() == "PATH"), "")
+    for folder in path.split(os.pathsep):
+        if folder and not any(Path(folder, dll).is_file() for dll in ("msys-2.0.dll", "cygwin1.dll")):
+            found = shutil.which(name, path=folder)
+            if found and Path(found).parent == Path(folder):
+                return found
+    raise SystemExit("no %s for Windows found on the PATH; install it from cmake.org" % name)
+
+
 def missing_tools(tests):
     """The programs that the build on Linux needs and this computer does not have."""
     # The import library stands for the MinGW package, which has no program that the build calls.
@@ -56,13 +68,14 @@ def main(argv=None):
         raise SystemExit("missing: %s. Run: sudo bash tools/cloud/setup.sh (docs/CLOUD.md)" % ", ".join(missing_tools(arguments.test)))
     # Wine runs the tests. It needs a display, which xvfb-run provides, and is told to keep its own remarks quiet.
     variables = environment() if windows else dict(os.environ, WINEDEBUG="-all")
+    cmake, ctest = (native_program(name, variables) if windows else name for name in ("cmake", "ctest"))
     steps = []
     if not (BUILD / "build.ninja").is_file():
-        steps.append(["cmake", "-S", str(ROOT), "-B", str(BUILD), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+        steps.append([cmake, "-S", str(ROOT), "-B", str(BUILD), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
                       *([] if windows else ["-DCMAKE_TOOLCHAIN_FILE=" + str(ROOT / "cmake/linux.cmake")])])
-    steps.append(["cmake", "--build", str(BUILD)])
+    steps.append([cmake, "--build", str(BUILD)])
     if arguments.test:
-        steps.append([*([] if windows else ["xvfb-run", "-a"]), "ctest", "--test-dir", str(BUILD), "--output-on-failure"])
+        steps.append([*([] if windows else ["xvfb-run", "-a"]), ctest, "--test-dir", str(BUILD), "--output-on-failure"])
     for step in steps:
         done = subprocess.run(step, env=variables, shell=windows).returncode
         if done:
