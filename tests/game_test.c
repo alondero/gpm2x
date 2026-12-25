@@ -14,6 +14,7 @@
  * where the game wants to tell the player something.
  */
 #include <float.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -592,6 +593,20 @@ static int put_cars_on_grid(void)
     return starters;
 }
 
+/* The result rows in use, as far as the game fills them. add_race_time (FUN_00522da0) sets the members before
+ * unread_10 and copies the rest from whatever was on the stack. */
+static const struct finisher_list *filled_finishers(void)
+{
+    static struct finisher_list filled;
+    int i;
+
+    filled.count = race_finishers.count;
+    for (i = 0; i < race_finishers.count; i++) {
+        memcpy(&filled.rows[i], &race_finishers.rows[i], offsetof(struct finisher, unread_10));
+    }
+    return &filled;
+}
+
 static void check_race(void)
 {
     int starters, i, best = 0, wrong = 0;
@@ -608,7 +623,7 @@ static void check_race(void)
     same(wrong, 0, "cars with more laps than the one in front");
     {
         const struct table tables[] = {
-            {"result", &race_finishers, sizeof(race_finishers), 0xcc0a14c9},
+            {"result", filled_finishers(), sizeof(race_finishers), 0xc4632e27},
             {"race times", race_times, sizeof(race_times), 0x8154439c},
             {"cars", cars, CARS * sizeof(cars[0]), 0x28817761},
             {"chassis", chassis, sizeof(chassis), 0x6ce2e311},
