@@ -5,6 +5,7 @@
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -38,11 +39,21 @@ def environment():
     return dict(line.split("=", 1) for line in lines.splitlines() if "=" in line)
 
 
+def missing_tools(tests):
+    """The programs that the build on Linux needs and this computer does not have."""
+    # The import library stands for the MinGW package, which has no program that the build calls.
+    needed = ["clang", "lld", "llvm-rc", "cmake", "ninja"] + (["wine", "xvfb-run"] if tests else [])
+    return [name for name in needed if not shutil.which(name)] + (
+        [] if Path("/usr/i686-w64-mingw32/lib/libuser32.a").is_file() else ["mingw-w64"])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--test", action="store_true", help="run the tests after the build")
     arguments = parser.parse_args(argv)
     windows = os.name == "nt"
+    if not windows and missing_tools(arguments.test):
+        raise SystemExit("missing: %s. Run: sudo bash tools/cloud/setup.sh (docs/CLOUD.md)" % ", ".join(missing_tools(arguments.test)))
     # Wine runs the tests. It needs a display, which xvfb-run provides, and is told to keep its own remarks quiet.
     variables = environment() if windows else dict(os.environ, WINEDEBUG="-all")
     steps = []
