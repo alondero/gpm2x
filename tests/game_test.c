@@ -1,0 +1,736 @@
+/* The whole game without its window and without the player's files: everything but the entry point is linked in, so a
+ * test can call any function of src/game/ and src/port/ and look at the variables of the game.
+ *
+ *     game_test functions    what the replacements in src/port/functions/ promise, one by one
+ *     game_test save         a game that is written and read again is the same game
+ *     game_test race         a race that the computer plays out, from a fixed random seed
+ *     game_test career       three seasons from a fixed random seed
+ *
+ * The last two compare whole tables with digests that were taken from this program. They stay the same as long as the
+ * game rolls the same random numbers in the same order and does the same with them. When a change is meant to alter
+ * the results, the test prints the new digests; put them in here and say in the commit why they changed.
+ *
+ * Texts are empty here, since they come from GPM2.EXE. A message box would wait for ever, so no team belongs to a player
+ * where the game wants to tell the player something.
+ */
+#include <float.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+
+#include "car.h"
+#include "chassis.h"
+#include "control.h"
+#include "course.h"
+#include "driver.h"
+#include "engine.h"
+#include "mail.h"
+#include "network.h"
+#include "network_state.h"
+#include "news.h"
+#include "result.h"
+#include "rules.h"
+#include "settings.h"
+#include "sponsor.h"
+#include "staff.h"
+#include "team.h"
+#include "track.h"
+
+#define CARS 39
+#define LENGTH(table) ((int)(sizeof(table) / sizeof((table)[0])))
+
+extern char game_settings[], game_settings_end[], game_settings_at_start[];
+extern char currency_choice[], currency_choice_end[], currency_choice_at_start[];
+extern char debug_kind_names[11][20], media_folder[], grouped_text[], currency_glyph, text_colour;
+extern char target_weather, weather_now, car_incident[], ui_mode;
+extern unsigned char session_type, season_number;
+extern short track_points, track_path[], track_path_y[], first_finisher, laps_to_run, car_count, focus_car, race_index;
+extern short leader_lap, cars_finished, race_view_on;
+extern int control_count[], framebuffer, saved_screen, track_picture, panel_x, panel_y;
+extern int control_sheet_mono;
+
+void allocate_race(void);
+void keep_original_names(void);
+void name_suppliers(void);
+void set_part_scores(void);
+void reset_game_data(void);
+void start_season(void);
+void start_new_season(void);
+void play_out_race(void);
+char finish_lap(int car);
+unsigned int read_game(HFILE file);
+unsigned int read_game_data(HFILE file);
+int find_driver(unsigned int team, unsigned int seat);
+
+int book_payment(unsigned int team, int item, int amount);
+int control_with_value(int value);
+int count_assistants(int team, int role);
+int debug_kind_name(int kind);
+int draw_aligned_text(int text, int x, int y, char colour, int width, int flags);
+int draw_centred_text(unsigned int text, int x, unsigned int y, unsigned int font);
+int draw_grouped_number(int number, int x, int y, int font);
+int draw_money(int prefix, unsigned int amount, unsigned int x, unsigned int y, unsigned int font);
+int draw_panel_text(unsigned int text, int x, int y, unsigned int font, unsigned char colour);
+int draw_two_colour_text(int text, unsigned int text_2, unsigned char colour, unsigned char colour_2, unsigned int x,
+                         unsigned int y, unsigned int font);
+int find_department_head(unsigned int kind, unsigned int team);
+int find_free_driver(void);
+int find_media_folder(void);
+int find_track_point(int x, int y);
+int first_free_team(void);
+int hire_assistant(unsigned int role, int person);
+int newest_part(int team, int component);
+void pit_course_from_picture(void);
+int promote_assistant(int role, int person);
+int race_strength(int car);
+int redraw_text(unsigned int text, int x, int y, int width, unsigned int font);
+int remove_link_player(int player);
+char setup_is_extreme(int car);
+int show_notice(int text, int kind, int answer);
+unsigned int staff_salary(unsigned int kind, int person);
+int straight_aids_bonus(int team, int seat);
+int team_in_position(int position);
+int write_game(int file);
+int write_game_data(int file);
+
+static int failures;
+
+static void check(int passed, const char *what)
+{
+    printf("%s: %s\n", passed ? "ok" : "FAILED", what);
+    failures += !passed;
+}
+
+static void same(int found, int expected, const char *what)
+{
+    printf("%s: %s", found == expected ? "ok" : "FAILED", what);
+    if (found != expected) {
+        printf(" (%d instead of %d)", found, expected);
+        failures++;
+    }
+    printf("\n");
+}
+
+/* A new game as the program makes it before the title page, but for the pictures. */
+static void new_game(int seed)
+{
+    memcpy(game_settings, game_settings_at_start, game_settings_end - game_settings);
+    memcpy(currency_choice, currency_choice_at_start, currency_choice_end - currency_choice);
+    allocate_race();
+    keep_original_names();
+    name_suppliers();
+    set_part_scores();
+    srand(seed);
+    reset_game_data();
+}
+
+/* Digests ------------------------------------------------------------------------------------------------------- */
+
+static unsigned int digest(const void *start, int size)
+{
+    const unsigned char *bytes = start;
+    unsigned int value = 2166136261u; /* FNV-1a */
+
+    while (size-- > 0) {
+        value = (value ^ *bytes++) * 16777619u;
+    }
+    return value;
+}
+
+struct table {
+    const char *name;
+    const void *start;
+    int size;
+    unsigned int expected;
+};
+
+static void compare_tables(const char *when, const struct table *tables, int count)
+{
+    for (; count-- > 0; tables++) {
+        unsigned int found = digest(tables->start, tables->size);
+        printf("%s: %s, %s", found == tables->expected ? "ok" : "FAILED", when, tables->name);
+        if (found != tables->expected) {
+            printf(" (0x%08x instead of 0x%08x)", found, tables->expected);
+            failures++;
+        }
+        printf("\n");
+    }
+}
+
+/* One by one ---------------------------------------------------------------------------------------------------- */
+
+static void check_money(void)
+{
+    teams[2].cash = 1000;
+    teams[2].race_ledger[12] = 0;
+    same(book_payment(2, 12, 300), 0, "an expense that the team can pay gives 0");
+    same(teams[2].cash, 700, "an expense lowers the cash");
+    same(teams[2].race_ledger[12], 300, "an expense goes into the ledger");
+    book_payment(2, 9, 50);
+    book_payment(2, 0x1c, 50);
+    book_payment(2, 0x1e, 50);
+    same(teams[2].cash, 850, "items up to 9, 28 and 30 are income");
+    book_payment(2, 10, 50);
+    same(teams[2].cash, 800, "item 10 is an expense");
+    same(book_payment(2, 12, 5000), 3, "an expense that is too high gives 3");
+    same(teams[2].cash, 0, "and leaves no cash");
+}
+
+static void check_staff(void)
+{
+    static const int kinds[4] = {4, 5, 6, 7};
+    static short *assistants[4];
+    static unsigned char *unemployed[4];
+    int i, k;
+
+    designers[3].salary = 104;
+    engineers[3].salary = 105;
+    mechanics[3].salary = 106;
+    commercial_managers[3].salary = 107;
+    for (i = 0; i < 33; i++) {
+        designers[i].team = engineers[i].team = mechanics[i].team = commercial_managers[i].team = 14;
+        designers[i].seasons_without_team = engineers[i].seasons_without_team = 0;
+        mechanics[i].seasons_without_team = commercial_managers[i].seasons_without_team = 0;
+    }
+    /* A different person for each job, so that no job can answer for another. */
+    designers[4].team = engineers[5].team = mechanics[6].team = commercial_managers[7].team = 1;
+    assistants[0] = designers[4].assistants;
+    assistants[1] = engineers[5].assistants;
+    assistants[2] = mechanics[6].assistants;
+    assistants[3] = commercial_managers[7].assistants;
+    designers[8].team = designers[9].team = engineers[9].team = engineers[10].team = 13;
+    mechanics[10].team = mechanics[11].team = commercial_managers[11].team = commercial_managers[12].team = 13;
+    unemployed[0] = &designers[8].seasons_without_team;
+    unemployed[1] = &engineers[9].seasons_without_team;
+    unemployed[2] = &mechanics[10].seasons_without_team;
+    unemployed[3] = &commercial_managers[11].seasons_without_team;
+    for (k = 0; k < 4; k++) {
+        printf("kind of staff %d\n", kinds[k]);
+        same(staff_salary(kinds[k], 3), 100 + kinds[k], "salary");
+        same(find_department_head(kinds[k], 1), 4 + k, "head of the department");
+        for (i = 0; i < 5; i++) {
+            assistants[k][i] = (short)(1 << i);
+        }
+        same(count_assistants(1, kinds[k]), 31, "all five grades of assistants count");
+        *unemployed[k] = 2;
+        same(promote_assistant(kinds[k], 4 + k), 8 + k, "the successor is out of work the longest");
+        same(assistants[k][0], 0, "one assistant fewer");
+        same(hire_assistant(kinds[k], 4 + k), 8 + k, "hiring ends with the same choice");
+        same(assistants[k][0], 0, "and takes the new assistant at once");
+    }
+    same(staff_salary(9, 3), 9, "salary of an unknown kind is the kind");
+    same(find_department_head(9, 1), 9, "head of an unknown kind is the kind");
+    same(count_assistants(1, 9), 9, "assistants of an unknown kind are the kind");
+    same(promote_assistant(9, 4), 9, "promotion in an unknown kind is the kind");
+}
+
+static void check_drivers_and_teams(void)
+{
+    int i, j;
+
+    for (i = 0; i < 78; i++) {
+        drivers[i].team = 1;
+    }
+    drivers[77].team = 5;
+    same(find_free_driver(), 5, "without a free driver, the team of the last one");
+    drivers[20].team = drivers[30].team = 14;
+    for (i = 0; i < 13; i++) {
+        for (j = 4; j < 7; j++) {
+            teams[i].contracts[j].is_signed = 0;
+        }
+    }
+    same(find_free_driver(), 20, "the first free driver");
+    teams[3].control = 0;
+    teams[3].contracts[4].is_signed = 1;
+    teams[3].contracts[4].person = 20;
+    same(find_free_driver(), 30, "a free driver without a contract for the next season comes first");
+    drivers[30].team = 1;
+    same(find_free_driver(), 20, "one with such a contract is better than none");
+
+    for (i = 0; i < 13; i++) {
+        teams[i].position = (unsigned char)(12 - i);
+    }
+    same(team_in_position(12), 0, "last in the championship");
+    same(team_in_position(5), 7, "sixth in the championship");
+    teams[12].position = 9;
+    same(team_in_position(0), 9, "a position that no team has gives that of the last team");
+
+    memset(teams[4].part_owned[6], 0x10, 16);
+    same(newest_part(4, 6), -1, "no part");
+    teams[4].part_owned[6][0] = 0;
+    teams[4].part_owned[6][1] = 1;
+    same(newest_part(4, 6), 1, "two parts");
+    for (i = 0; i < 16; i++) {
+        teams[4].part_owned[6][i] = (unsigned char)i;
+    }
+    same(newest_part(4, 6), 15, "all sixteen parts");
+}
+
+static void check_race_strength(void)
+{
+    struct driver *driver = &drivers[40];
+    struct chassis *worn = &chassis[2][2]; /* what chassis[1][5] is, for team 1 and car 5 */
+    int i;
+
+    memset(&cars[5], 0, sizeof(cars[5]));
+    cars[5].team = 1;
+    cars[5].driver = -1;
+    same(race_strength(5), 0, "a car without a driver has no strength");
+    cars[5].driver = 40;
+    cars[5].seat = 2;
+    driver->quickness = 3;
+    driver->experience = 4;
+    driver->stamina = 1;
+    driver->intelligence = 4;
+    driver->reliability = 3;
+    driver->wet_weather = 2;
+    teams[1].quality = 5; /* the root of 4 * 4 * 4 is 8 */
+    teams[1].control = 0;
+    target_weather = 0;
+    season_number = 1;
+    chassis[1][2].season_built = 1;
+    same(race_strength(5), 20, "6 + 4 - 1 + 2 + 1 + 8");
+    target_weather = 2;
+    same(race_strength(5), 24, "rain counts skill in the wet twice");
+    target_weather = 0;
+    chassis[1][2].season_built = 0;
+    same(race_strength(5), -30, "an old chassis costs 50");
+    chassis[1][2].season_built = 1;
+    teams[1].quality = 0;
+    driver->quickness = 14;
+    same(race_strength(5), 50, "more than 55 is cut to 50"); /* 28 + 4 - 1 + 2 + 1 + 27 */
+
+    /* The player's team also counts the worst part. The original looks at the car's number as if it were the seat. */
+    driver->quickness = 3;
+    teams[1].quality = 5;
+    teams[1].control = 1;
+    for (i = 0; i < 19; i++) {
+        worn->condition[i] = 100;
+    }
+    same(race_strength(5), 20, "perfect parts cost nothing");
+    worn->condition[0] = 40;
+    same(race_strength(5), 20, "nor does a part of 40 percent");
+    worn->condition[0] = 39;
+    same(race_strength(5), 0, "one of 39 costs 20");
+    driver->quickness = 4;
+    worn->condition[0] = 5;
+    same(race_strength(5), 2, "one of 5 as well");
+    worn->condition[0] = 4;
+    same(race_strength(5), 0, "one of 4 leaves nothing");
+}
+
+static void check_setup(void)
+{
+    struct chassis *own = &chassis[2][1];
+    int i;
+
+    memset(&cars[7], 0, sizeof(cars[7]));
+    cars[7].team = 2;
+    cars[7].seat = 1;
+    session_type = 5;
+    own->brake_balance = 50;
+    own->tyre_pressure = 90;
+    same(setup_is_extreme(7), 0, "a usual setup");
+    own->brake_balance = 81;
+    same(setup_is_extreme(7), 1, "brakes too far to the front");
+    session_type = 4;
+    same(setup_is_extreme(7), 0, "the warm up does not mind");
+    session_type = 5;
+    own->brake_balance = 29;
+    same(setup_is_extreme(7), 1, "brakes too far to the back");
+    own->brake_balance = 30;
+    own->tyre_pressure = 9;
+    same(setup_is_extreme(7), 1, "tyres too soft");
+    own->tyre_pressure = 171;
+    same(setup_is_extreme(7), 1, "tyres too hard");
+    own->tyre_pressure = 170;
+    same(setup_is_extreme(7), 0, "the last pressure that is allowed");
+
+    for (i = 0; i < 9; i++) {
+        teams[2].line_progress[i] = (unsigned char)(10 * (i + 1));
+    }
+    own->driver_aids = 0;
+    same(straight_aids_bonus(2, 1), 0, "no driver aids, no bonus");
+    own->driver_aids = 1 << 2;
+    same(straight_aids_bonus(2, 1), 7, "aid 2 gives its progress and 4");
+    own->driver_aids = 1 << 5;
+    same(straight_aids_bonus(2, 1), 6, "aid 5 gives its progress");
+    own->driver_aids = 1 << 5 | 1 << 6;
+    same(straight_aids_bonus(2, 1), 9, "aid 6 gives its progress and 2, and takes the place of aid 5");
+    own->driver_aids = 1 << 1;
+    cars[7].laps_since_pit = 1;
+    same(straight_aids_bonus(2, 1), 2, "aid 1 helps in the first lap after a stop");
+    cars[7].laps_since_pit = 2;
+    same(straight_aids_bonus(2, 1), 0, "and not later");
+}
+
+static void check_network_players(void)
+{
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        strcpy(link_machines[i].team_name, "");
+        link_players[i].number = (short)(10 + i);
+        link_players[i].is_host = i == 0;
+    }
+    same(first_free_team(), 0, "every team is free");
+    strcpy(link_machines[0].team_name, "Williams");
+    strcpy(link_machines[2].team_name, "Benetton");
+    same(first_free_team(), 2, "two teams are taken");
+
+    network.players = 3;
+    network.player = 2;
+    same(remove_link_player(3), -1, "there is no fourth player");
+    same(remove_link_player(0), 3, "the first player leaves; the caller lowers the number");
+    check(link_players[0].number == 11 && link_players[1].number == 12, "the others move up");
+    same(link_players[0].is_host, 1, "the new first player is the host");
+    same(network.player, 1, "this computer's player moves up as well");
+    network.players = network.player = 0;
+}
+
+static void check_small_searches(void)
+{
+    static const int kinds[10] = {1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200};
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        page_controls[i].value = 50 + i;
+    }
+    control_count[0] = 3;
+    same(control_with_value(51), 1, "the control with a value");
+    same(control_with_value(60), 3, "no control has the value");
+    control_count[0] = 0;
+
+    for (i = 0; i < 10; i++) {
+        same(debug_kind_name(kinds[i]), (int)debug_kind_names[i], "name of a kind of debug text");
+    }
+    same(debug_kind_name(0xc), (int)debug_kind_names[10], "name of several kinds");
+    same(*(char *)debug_kind_name(0x400), 0, "an unknown kind has an empty name");
+
+    /* The points lie two apart, x and y in tables of their own that overlap (src/game/variables.asm). */
+    track_points = 6;
+    for (i = 0; i < 6; i += 2) {
+        track_path[i] = (short)(100 + i);
+        track_path_y[i] = (short)(200 + i);
+    }
+    same(find_track_point(102, 202), 2, "a point of the track");
+    same(find_track_point(102, 204), 6, "a point beside the track gives the number of points");
+
+    media_folder[0] = 'X';
+    same(find_media_folder(), 1, "the files are always found");
+    same(media_folder[0], 0, "in the current folder");
+
+    ui_mode = 0xa;
+    same(show_notice(0, 0, 0), 0, "no notice over a panel");
+    ui_mode = 0;
+}
+
+/* The pictures of the letters are empty here, but their widths are part of the program. */
+static void check_texts(void)
+{
+    int text = (int)"HHHH", width;
+
+    framebuffer = (int)calloc(480, 640);
+    saved_screen = (int)calloc(480, 640);
+    control_sheet_mono = (int)calloc(0x60, 0x1a * 0x1a); /* the letters of font 9 */
+    width = draw_panel_text(text, 0, 0, 0, 1) - panel_x;
+    check(width > 0 && width % 4 == 0, "four letters are four times as wide as one");
+    same(text_colour, 1, "a text on a panel sets its colour");
+    panel_x = 30;
+    panel_y = 40;
+    same(draw_panel_text(text, 100, 100, 0, 1), 130 + width, "a text on a panel ends where it should");
+    same(draw_centred_text(text, 200, 100, 0), 200 - width / 2 + width, "a centred text");
+    same(draw_two_colour_text(text, text, 3, 4, 100, 100, 0), 103 + 2 * width, "two texts in two colours, 3 apart");
+    same(text_colour, 4, "the second colour stays");
+    width = draw_aligned_text(text, 100, 100, 5, 0, 0) - 100;
+    check(width > 0, "a text at the left");
+    same(draw_aligned_text(text, 300, 100, 5, 0, 2), 300, "a text at the right ends there");
+    same(draw_aligned_text(text, 300, 100, 5, 0, 4), 300 - width / 2 + width, "a text in the middle");
+
+    draw_grouped_number(7, 10, 10, 0);
+    check(strcmp(grouped_text, "7") == 0, "7");
+    draw_grouped_number(123, 10, 10, 0);
+    check(strcmp(grouped_text, "123") == 0, "123");
+    draw_grouped_number(1234567, 10, 10, 0);
+    check(strcmp(grouped_text, "1,234,567") == 0, "1,234,567");
+    currency_glyph = '$';
+    same(draw_money((int)"", 1000, 100, 100, 0), draw_two_colour_text((int)"$1,0", (unsigned int)"00", 1, 1, 100, 100, 0) - 3,
+         "money is as wide as its text");
+    width = draw_panel_text(text, 0, 0, 0, 1) - panel_x;
+    same(redraw_text(text, 100, 100, 5, 0), 100 + width, "a text that replaces another");
+}
+
+static void check_pit_lane(void)
+{
+    unsigned char *picture = (unsigned char *)track_picture;
+    int i;
+
+    /* A line to the right from the pit entry: heading 3, one place to stop, the mark of the pit exit, and its end. */
+    memset(picture, 0, 0x47b80);
+    course.pit_entry = 4;
+    course.points[4].x = 100;
+    course.points[4].y = 50;
+    course.pit_point_count = 0;
+    picture[50 * 640 + 101] = 0x64;
+    picture[50 * 640 + 102] = 0x6e;
+    picture[50 * 640 + 103] = 0x69;
+    picture[50 * 640 + 104] = 0x6e;
+    picture[50 * 640 + 105] = 0x73;
+    pit_course_from_picture();
+    same(course.pit_point_count, 4, "the pit lane has four points");
+    same(course.pit_places[0], 2, "the third is a place to stop");
+    for (i = 0; i < 4; i++) {
+        check(course.pit_points[i].x == 101 + i && course.pit_points[i].y == 50 && course.pit_points[i].heading == 3,
+              "a point of the pit lane");
+    }
+}
+
+static void check_functions(void)
+{
+    new_game(1);
+    check_money();
+    check_staff();
+    check_drivers_and_teams();
+    check_race_strength();
+    check_setup();
+    check_network_players();
+    check_small_searches();
+    check_texts();
+    check_pit_lane();
+}
+
+/* Saved games --------------------------------------------------------------------------------------------------- */
+
+static void check_save(void)
+{
+    static const char name[] = "game_test.gps";
+    static struct driver saved_drivers[78];
+    static struct chassis saved_chassis[15][3];
+    static struct track saved_tracks[20];
+    static struct sponsor saved_sponsors[26];
+    int i, wrong = 0;
+    HFILE file;
+
+    new_game(7);
+    season_number = 3;
+    race_index = 11;
+    memcpy(saved_drivers, drivers, sizeof(saved_drivers));
+    memcpy(saved_chassis, chassis, sizeof(saved_chassis));
+    memcpy(saved_tracks, tracks, sizeof(saved_tracks));
+    memcpy(saved_sponsors, sponsors, sizeof(saved_sponsors));
+    file = _lcreat(name, 0);
+    check(file != HFILE_ERROR, "the file is made");
+    check(write_game(file) != 0, "the names and people are written");
+    check(write_game_data(file) != 0, "the state of the game is written");
+    same(_llseek(file, 0, FILE_CURRENT), 187651, "size of the file");
+    _lclose(file);
+    same(write_game(HFILE_ERROR), 0, "a file that cannot be written gives 0");
+    same(write_game_data(HFILE_ERROR), 0, "and 0 for the second part");
+
+    new_game(8);
+    season_number = 0;
+    race_index = 0;
+    check(memcmp(saved_drivers, drivers, sizeof(saved_drivers)) != 0, "another game has other drivers");
+    file = _lopen(name, OF_READ);
+    check(read_game(file) != 0, "the names and people are read");
+    check(read_game_data(file) != 0, "the state of the game is read");
+    _lclose(file);
+    DeleteFileA(name);
+    same(season_number, 3, "season");
+    same(race_index, 11, "race");
+    check(memcmp(saved_chassis, chassis, 0x17a0) == 0, "chassis");
+    check(memcmp(saved_tracks, tracks, sizeof(saved_tracks)) == 0, "tracks");
+    check(memcmp(saved_sponsors, sponsors, 0x2a4) == 0, "sponsors");
+    for (i = 0; i < 78; i++) {
+        wrong += memcmp(&drivers[i].character, &saved_drivers[i].character, 12) != 0 || drivers[i].age != saved_drivers[i].age
+              || drivers[i].team != saved_drivers[i].team || drivers[i].salary != saved_drivers[i].salary
+              || drivers[i].asking_price != saved_drivers[i].asking_price || drivers[i].wins != saved_drivers[i].wins;
+    }
+    same(wrong, 0, "drivers that differ");
+}
+
+/* Whole games from a seed --------------------------------------------------------------------------------------- */
+
+/* Two cars of each team on the grid of the first race, in the order of the teams. */
+static int put_cars_on_grid(void)
+{
+    int car, starters = 0;
+
+    session_type = 5;
+    race_view_on = 1;
+    session_track = current_track = tracks[rules.season_tracks[race_index]];
+    laps_to_run = session_track.laps;
+    car_count = CARS;
+    first_finisher = -1;
+    target_weather = weather_now = 0;
+    memset(cars, 0, CARS * sizeof(cars[0]));
+    for (car = 0; car < CARS; car++) {
+        cars[car].team = (short)(car / 3);
+        cars[car].seat = (unsigned char)(car % 3);
+        cars[car].driver = (short)(find_driver(car / 3, car % 3) - 1);
+        cars[car].lap_target = laps_to_run;
+        cars[car].pace = cars[car].fuel_mix = cars[car].tyre_use = 23;
+        cars[car].tyres[0].compound = 9;
+        cars[car].tyres[0].condition = 100;
+        cars[car].stability = 100;
+        cars[car].fuel_laps = 20;
+        cars[car].best_minutes = 9999;
+        if (car % 3 == 2 || teams[car / 3].control == 2) {
+            cars[car].state = CAR_NOT_IN_SESSION;
+            cars[car].status = STATUS_CANNOT_START;
+            cars[car].grid_slot = cars[car].position = 99;
+        }
+        else {
+            cars[car].state = CAR_RUNNING;
+            cars[car].status = STATUS_RACE;
+            cars[car].qualifying_minutes = 1;
+            cars[car].qualifying_seconds = (short)(20 + starters / 4);
+            cars[car].grid_slot = cars[car].position = (short)starters++;
+        }
+    }
+    return starters;
+}
+
+/* The result rows in use, as far as the game fills them. add_race_time (FUN_00522da0) sets the members before
+ * unread_10 and copies the rest from whatever was on the stack. */
+static const struct finisher_list *filled_finishers(void)
+{
+    static struct finisher_list filled;
+    int i;
+
+    filled.count = race_finishers.count;
+    for (i = 0; i < race_finishers.count; i++) {
+        memcpy(&filled.rows[i], &race_finishers.rows[i], offsetof(struct finisher, unread_10));
+    }
+    return &filled;
+}
+
+static void check_race(void)
+{
+    int starters, i, best = 0, wrong = 0;
+
+    new_game(7);
+    starters = put_cars_on_grid();
+    play_out_race();
+    same(race_finishers.count, starters, "every car that started is in the result");
+    for (i = 0; i < race_finishers.count; i++) {
+        best = max(best, race_finishers.rows[i].laps);
+        wrong += i > 0 && race_finishers.rows[i].laps > race_finishers.rows[i - 1].laps;
+    }
+    same(best, laps_to_run, "somebody went the whole distance");
+    same(wrong, 0, "cars with more laps than the one in front");
+    {
+        const struct table tables[] = {
+            {"result", filled_finishers(), sizeof(race_finishers), 0xc4632e27},
+            {"race times", race_times, sizeof(race_times), 0x8154439c},
+            {"cars", cars, CARS * sizeof(cars[0]), 0x28817761},
+            {"chassis", chassis, sizeof(chassis), 0x6ce2e311},
+        };
+        compare_tables("after the race", tables, LENGTH(tables));
+        same(rand(), 31235, "the next random number");
+    }
+
+    /* The leader ends the last lap. */
+    new_game(7);
+    starters = put_cars_on_grid();
+    race_finishers.count = 0;
+    cars_finished = 0;
+    focus_car = 1;
+    for (i = 0; i < CARS; i++) {
+        cars[i].lap = (unsigned char)laps_to_run;
+        cars[i].laps_since_pit = 10;
+        cars[i].lap_minutes = 1;
+        cars[i].lap_seconds = 30;
+    }
+    leader_lap = laps_to_run;
+    same(finish_lap(3), 1, "the race ends for the car that ends the last lap");
+    same(first_finisher, 3, "it is the winner");
+    same(cars[3].lap, laps_to_run, "the lap after the race does not count");
+    wrong = 0;
+    for (i = 0; i < CARS; i++) {
+        wrong += cars[i].status == STATUS_RACE && cars[i].state != CAR_FINISHED;
+    }
+    same(wrong, 0, "cars that are still racing");
+
+    /* An ordinary lap in the middle of the race. */
+    put_cars_on_grid();
+    cars[4].lap = 10;
+    cars[4].laps_left = 30;
+    cars[4].laps_since_pit = 5;
+    cars[4].lap_minutes = 1;
+    cars[4].lap_seconds = 25;
+    cars[4].lap_fraction = 500;
+    race_times[4].time[HOURS] = 0;
+    race_times[4].time[MINUTES] = 59;
+    race_times[4].time[SECONDS] = 40;
+    race_times[4].time[FRACTION] = 700;
+    leader_lap = 20;
+    same(finish_lap(4), 0, "the race goes on");
+    same(cars[4].lap, 11, "one lap more");
+    same(cars[4].laps_left, 29, "one lap less to go");
+    same(cars[4].laps_since_pit, 6, "one lap more since the stop");
+    check(cars[4].race_hours == 1 && cars[4].race_minutes == 1 && cars[4].race_seconds == 6 && cars[4].race_fraction == 200,
+          "0:59:40.700 and 1:25.500 are 1:01:06.200");
+    same(finish_lap(4), 0, "the line is crossed again at once");
+    same(cars[4].lap, 11, "and that is no lap");
+}
+
+static void check_career(void)
+{
+    int i, season;
+
+    new_game(7);
+    for (i = 0; i < 13; i++) {
+        if (teams[i].control == 1) {
+            teams[i].control = 0;
+        }
+    }
+    for (season = 0; season < 3; season++) {
+        static const unsigned int expected[3][10] = { /* in the order of the tables below, then the random number */
+            {0xf9a29e6f, 0x411eb1e6, 0x5f31967e, 0xb6d2fd43, 0x9d86bae7,
+             0x32e70f7d, 0x380e6229, 0x978b7ab5, 0x93e37b08, 14622},
+            {0xc4b75b15, 0x185c1744, 0xf947fe84, 0x4e9a3ada, 0x099a15d6,
+             0x25800112, 0x87d19b7d, 0xad29c925, 0x6489b8ec, 10812},
+            {0x340c77a9, 0xf51f18b2, 0x820fff50, 0x1d277b27, 0xb16282e6,
+             0x23fcc0f6, 0xaa9e1fe5, 0x171aa0e5, 0xf3790ff9, 16824},
+        };
+        const struct table tables[] = {
+            {"teams", teams, sizeof(teams), expected[season][0]},
+            {"drivers", drivers, sizeof(drivers), expected[season][1]},
+            {"chassis", chassis, sizeof(chassis), expected[season][2]},
+            {"designers", designers, sizeof(designers), expected[season][3]},
+            {"engineers", engineers, sizeof(engineers), expected[season][4]},
+            {"mechanics", mechanics, sizeof(mechanics), expected[season][5]},
+            {"commercial managers", commercial_managers, sizeof(commercial_managers), expected[season][6]},
+            {"sponsors", sponsors, sizeof(sponsors), expected[season][7]},
+            {"engines", engines, sizeof(engines), expected[season][8]},
+        };
+        char when[20];
+
+        start_new_season();
+        sprintf(when, "season %d", season + 1);
+        compare_tables(when, tables, LENGTH(tables));
+        same(rand(), expected[season][9], "the next random number");
+    }
+}
+
+int main(int count, char **arguments)
+{
+    static const struct { const char *name; void (*run)(void); } parts[] = {
+        {"functions", check_functions}, {"save", check_save}, {"race", check_race}, {"career", check_career},
+    };
+    int i;
+
+    setvbuf(stdout, NULL, _IONBF, 0); /* so that the last line before a crash is there */
+    _controlfp(_PC_53, _MCW_PC);      /* as Visual C++ sets it; the runtime of Clang's build chooses 64 bits */
+    for (i = 0; i < LENGTH(parts); i++) {
+        if (count == 2 && strcmp(arguments[1], parts[i].name) == 0) {
+            parts[i].run();
+            return failures != 0;
+        }
+    }
+    printf("usage: game_test functions|save|race|career\n");
+    return 2;
+}

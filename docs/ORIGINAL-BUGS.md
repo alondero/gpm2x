@@ -19,3 +19,4 @@ Each one is in the source that gpm2-decomp proved exact. "Handled" means that th
 | pit stops | a refuelling problem shows the text about tyres | kept |
 | `cull_packets` | looks for `ACTION_WEATHER` two bytes too early and throws weather packets away | kept |
 | `send_staff_change` | three callers leave out its last value, which is sent to the other players | open, matters for network games |
+| `add_race_time`, `add_result` | leave 10 bytes of each result row unset, so leftovers from the stack end up in saved games | kept: `tests/game_test.c` leaves these bytes out of its digest |

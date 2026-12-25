@@ -6,10 +6,17 @@ export DEBIAN_FRONTEND=noninteractive
 dpkg --add-architecture i386
 apt-get update -q || true # an unreachable extra source is no reason to stop; a missing package below is
 # clang, lld, llvm: compiler, linker and assembler. mingw-w64: headers and libraries of Windows. wine32: runs the tests.
+# imagemagick, xdotool: pictures and clicks for tools/run_game.py.
 apt-get install -y -q --no-install-recommends \
     clang lld llvm cmake ninja-build python3 git \
-    gcc-mingw-w64-i686-win32 mingw-w64-i686-dev wine wine32:i386 xvfb xauth
-# The first start of Wine takes a while; do it here, where the result is kept.
-WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" timeout 100 xvfb-run -a wine wineboot --init || true
-WINEDEBUG=-all timeout 30 wineserver -w || true
+    gcc-mingw-w64-i686-win32 mingw-w64-i686-dev wine wine32:i386 xvfb xauth imagemagick xdotool
+# The first start of Wine takes a while; do it here, where the result is kept. Wine crashes when TMPDIR is set.
+unset TMPDIR
+export WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
+timeout 100 xvfb-run -a wine wineboot --init
+timeout 30 wineserver -w || true
+if ! timeout 60 xvfb-run -a wine cmd /c "exit 0"; then
+    echo "gpm2x: Wine does not start, so no test can run" >&2
+    exit 1
+fi
 echo "gpm2x: the cloud environment is ready"
