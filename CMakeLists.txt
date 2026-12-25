@@ -54,7 +54,8 @@ if(MSVC)
         /FI${CMAKE_CURRENT_SOURCE_DIR}/src/platform/compat.h)
     set(plain_layout /SAFESEH:NO)
     # The game writes into some of its texts. The 1994 compiler kept them among the variables, so make them writable here.
-    set(program_layout /SAFESEH:NO /SECTION:.rdata,RW /MAP)
+    set(program_layout /SAFESEH:NO /SECTION:.rdata,RW)
+    set(program_map /MAP)
 else()
     # The same choices for Clang.
     set(packing -fpack-struct=2)
@@ -64,7 +65,8 @@ else()
         -Werror=uninitialized -Werror=return-type
         "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/compat.h")
     set(plain_layout "")
-    set(program_layout "SHELL:-Xlinker --Xlink=/section:.rdata,RW" "LINKER:-Map=${CMAKE_BINARY_DIR}/gpm2x.map")
+    set(program_layout "SHELL:-Xlinker --Xlink=/section:.rdata,RW")
+    set(program_map "LINKER:-Map=${CMAKE_BINARY_DIR}/gpm2x.map")
 endif()
 
 add_library(game OBJECT ${game_sources} ${port_sources} ${variables} src/game/callbacks.c)
@@ -73,12 +75,14 @@ target_compile_definitions(game PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_
 target_compile_options(game PRIVATE $<$<COMPILE_LANGUAGE:C>:${game_options}>)
 
 file(GLOB platform_sources CONFIGURE_DEPENDS src/platform/*.c)
-add_executable(gpm2x WIN32 ${platform_sources} $<TARGET_OBJECTS:game>)
-target_link_libraries(gpm2x PRIVATE user32 gdi32 winmm comdlg32 shell32 kernel32 $<$<BOOL:${MSVC}>:legacy_stdio_definitions>)
-target_link_options(gpm2x PRIVATE ${program_layout})
+add_library(platform OBJECT ${platform_sources})
 if(NOT MSVC)
-    target_compile_options(gpm2x PRIVATE -fms-extensions) # for the linker names in src/platform/clang.c
+    target_compile_options(platform PRIVATE -fms-extensions) # for the linker names in src/platform/clang.c
 endif()
+set(windows_libraries user32 gdi32 winmm comdlg32 shell32 kernel32 $<$<BOOL:${MSVC}>:legacy_stdio_definitions>)
+add_executable(gpm2x WIN32 $<TARGET_OBJECTS:platform> $<TARGET_OBJECTS:game>)
+target_link_libraries(gpm2x PRIVATE ${windows_libraries})
+target_link_options(gpm2x PRIVATE ${program_layout} ${program_map})
 set_target_properties(gpm2x PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 enable_testing()
@@ -96,4 +100,15 @@ target_compile_options(tested_functions PRIVATE ${game_options})
 add_executable(functions_test tests/functions_test.c src/platform/screen.c $<TARGET_OBJECTS:tested_functions>)
 target_link_libraries(functions_test PRIVATE user32 gdi32)
 add_test(NAME functions COMMAND functions_test)
+# The whole game, started by a test instead of WinMain.
+add_executable(game_test tests/game_test.c $<TARGET_OBJECTS:platform> $<TARGET_OBJECTS:game>)
+target_include_directories(game_test PRIVATE src/game/include)
+target_compile_definitions(game_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_compile_options(game_test PRIVATE ${packing})
+target_link_libraries(game_test PRIVATE ${windows_libraries})
+target_link_options(game_test PRIVATE ${program_layout})
+foreach(part functions save race career)
+    add_test(NAME game_${part} COMMAND game_test ${part})
+    set_tests_properties(game_${part} PROPERTIES TIMEOUT 60) # a message box waits for ever
+endforeach()
 add_test(NAME import COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests)

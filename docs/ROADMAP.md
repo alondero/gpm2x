@@ -14,7 +14,7 @@ Everything else is **not tried yet**: cars on the track, whole sessions, saving 
 ## Next
 
 1. **Finish a race weekend** with `tools/run_game.py`, beside the original. Expect mistakes of the kinds listed below.
-2. **Compare results, not pictures.** Start both programs with the same random seed, run the same race and compare the cars at the end of each lap. This is the test that allows any later change to optimisation, floating point or types.
+2. **Compare results, not pictures.** Start both programs with the same random seed, run the same race and compare the cars at the end of each lap. This is the test that allows any later change to optimisation, floating point or types. `tests/game_test.c` already keeps the port the same as itself: a race that the computer plays out and three seasons, from fixed seeds. Still open are the comparison with the original and the race that runs lap by lap, which needs the track files.
 3. **Save and load.** A saved game has to go from the original to the port and back.
 4. **One declaration for each variable.** Files of the game declare the same variable with different types. One header with one type each, first in gpm2-decomp, then lets the compiler find mistakes.
 5. **Comfort**: a larger window or the full screen, volume, settings in one file.
