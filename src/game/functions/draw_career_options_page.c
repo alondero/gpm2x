@@ -11,7 +11,7 @@ extern unsigned char text_colour;
 extern unsigned int app_instance;
 int draw_text(unsigned char *text, int x, int y, int font);
 int draw_page_background(char background);
-int draw_split(int x, int width);
+int draw_split();
 
 void draw_career_options_page(void)
 {

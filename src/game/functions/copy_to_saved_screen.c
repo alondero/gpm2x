@@ -5,9 +5,6 @@
 extern unsigned int saved_screen;
 extern unsigned int framebuffer;
 
-extern int saved_screen;
-extern int framebuffer;
-
 void copy_to_saved_screen(int x, int row, int width, int height)
 {
     char *screen;

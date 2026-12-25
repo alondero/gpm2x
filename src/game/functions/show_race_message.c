@@ -16,7 +16,6 @@ extern char text_buffer[];
 extern char race_message_texts[];
 extern unsigned short race_flags;
 int sprintf();
-int strlen();
 int car_number();
 void send_packet();
 void draw_race_message();

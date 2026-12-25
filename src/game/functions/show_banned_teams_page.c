@@ -13,7 +13,7 @@ int show_page(unsigned int flags);
 int draw_banned_teams_page(void);
 int banned_teams_page_action(void);
 int show_transport_page(void);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 
 void show_banned_teams_page(void)
 {

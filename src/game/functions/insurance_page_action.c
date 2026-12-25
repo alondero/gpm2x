@@ -28,7 +28,7 @@ int icon_bar_action(void);
 int toggle_control(int control, int style);
 int work_out_insurance(unsigned int team);
 int delete_mail_of_kind(int team, int kind);
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
+unsigned int send_mail();
 
 void insurance_page_action(void)
 {

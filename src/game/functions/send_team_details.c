@@ -8,7 +8,7 @@
 
 extern unsigned char season_number;
 extern short current_year;
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 
 void send_team_details(unsigned int target, int team)
 {

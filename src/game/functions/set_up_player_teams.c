@@ -5,7 +5,7 @@
 #include "team.h"
 
 extern unsigned short mail_count[];
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
+unsigned int send_mail();
 int rand();
 
 void set_up_player_teams(void)

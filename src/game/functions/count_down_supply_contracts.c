@@ -7,8 +7,8 @@
 
 extern short race_index;
 extern unsigned char season_number;
-int add_event(unsigned char kind, unsigned char team, unsigned char next);
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
+int add_event();
+unsigned int send_mail();
 int computer_tyre_contract_length(unsigned char tyre_supplier);
 int computer_fuel_contract_length(unsigned char tyre_supplier);
 int computer_spares_contract_length(int parts_supplier);

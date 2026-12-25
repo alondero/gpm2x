@@ -35,7 +35,7 @@ int send_car_out(unsigned int seat, int team);
 int restore_area(int x, int y, int width, int height);
 int refresh_windows(void);
 int store_window(int window, unsigned int handle);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 unsigned int car_passes_check(int car, UINT string_id);
 int send_plain_race_text(unsigned int target, unsigned int handle, unsigned int first, unsigned int second, unsigned int flags);
 int send_race_action(unsigned int must_be_kept, unsigned int car, unsigned int action, unsigned int param_4, unsigned int param_5);

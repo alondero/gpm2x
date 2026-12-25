@@ -14,7 +14,7 @@ int show_career_options_page();
 int show_intro();
 int poll_link_messages();
 
-int __stdcall WinMain(int instance, int previous_instance, int text, int show_command)
+int __stdcall WinMain(HINSTANCE instance, HINSTANCE previous_instance, LPSTR text, int show_command)
 {
     MSG msg;
 

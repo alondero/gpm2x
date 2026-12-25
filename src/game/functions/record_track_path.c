@@ -17,7 +17,7 @@ extern char file_name_buffer;
 extern short track_number;
 unsigned int save_file(LPCSTR name, LPCCH buffer, UINT size);
 int ask_amount(long amount, int lowest, int highest);
-int ask_file_name(void);
+int ask_file_name();
 int follow_track_line(unsigned int x, unsigned int y);
 int sprintf();
 int strcpy();

@@ -21,7 +21,7 @@ int draw_control(int control, unsigned int flags);
 int toggle_control(int control, int style);
 int show_banned_teams_page(void);
 int show_diary_page(void);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int send_race_action(int must_be_kept, int car, int action, int param_4, int param_5);
 
 // Below the declarations, because above them it would change the operand order.

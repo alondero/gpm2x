@@ -27,7 +27,7 @@ unsigned char * next_contract(int team, int role);
 unsigned int driver_has_next_contract(unsigned int driver);
 int find_driver(unsigned int team, unsigned int seat);
 int show_message_box(unsigned int handle, LPCSTR text, LPCSTR title, unsigned int flags);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int rand();
 int sprintf();
 

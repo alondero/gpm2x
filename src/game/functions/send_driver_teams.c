@@ -6,7 +6,7 @@
 #include "driver.h"
 #include "message_type.h"
 
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 
 void send_driver_teams(void)
 {

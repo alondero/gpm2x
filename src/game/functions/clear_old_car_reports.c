@@ -3,7 +3,7 @@
 // Oracle function at virtual address 0x0046ef50.
 
 extern short player_team;
-void clear_team_car_reports(int team);
+void clear_team_car_reports();
 int car_reports_shown_for(int team);
 void set_car_reports_shown_for(int team, char kind);
 

@@ -26,7 +26,7 @@ int draw_page_background(char background);
 struct finisher slowest_allowed_time(void);
 int play_commentary(int kind, unsigned int flags, int phrase, int value_1, int value_2, int value_3, int value_4);
 unsigned int time_is_longer(int hours, int minutes, int seconds, int fraction, int other_hours, int other_minutes, int other_seconds, int other_fraction);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet(int type, int send_options, int target, unsigned int flags, ...);
 int rand();
 int sprintf();
 

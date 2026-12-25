@@ -25,7 +25,7 @@ int advance_game(char key);
 unsigned int show_message(unsigned int handle, char *text, char *title, unsigned int flags);
 int sign_sponsor(int sponsor, int team, int slot, int amount, unsigned int races);
 int show_new_mail_page(void);
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
+unsigned int send_mail();
 int show_mail_from(int team, unsigned int message);
 
 void sponsor_deal_page_action(void)

@@ -6,7 +6,7 @@
 #include "team.h"
 #include "message_type.h"
 
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 
 void send_event(unsigned char type, unsigned char team, unsigned char value_2, int first_value, ...)
 {

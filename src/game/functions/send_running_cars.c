@@ -10,7 +10,7 @@ extern char weather_now;
 extern char target_weather;
 extern short race_view_on;
 extern unsigned short race_flags;
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 unsigned int car_is_running(int car);
 int send_car_action(int must_be_kept, int car, int action, unsigned int param_4, unsigned int param_5);
 

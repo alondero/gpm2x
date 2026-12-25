@@ -11,7 +11,7 @@ extern unsigned short race_flags;
 extern char session_started;
 extern unsigned int sending_all_pit_stops;
 extern unsigned int pit_stops_expected;
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int pit_choice_is_fixed(int player, int slot);
 int show_pit_stops(int team, unsigned int seat, int param_3);
 int send_team_cars(int team);

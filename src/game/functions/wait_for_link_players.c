@@ -59,9 +59,9 @@ int show_main_page(void);
 undefined4 waiting_players_dialog();
 int save_or_load(int mode, char *name);
 int send_file(undefined4 target, LPCSTR name, undefined1 kind);
-undefined4 send_packet(int type, int send_options, int target, uint flags);
+undefined4 send_packet();
 int show_waiting_notice(void);
-int no_action(void);
+int no_action();
 int sprintf();
 
 

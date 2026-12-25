@@ -6,7 +6,7 @@
 
 extern short race_index;
 extern char season_number;
-int add_event(unsigned char kind, unsigned char team, unsigned char next);
+int add_event();
 
 void apply_new_rules(void)
 {

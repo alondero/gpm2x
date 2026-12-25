@@ -9,6 +9,6 @@ int abs();
 
 void delete_mail(int team, int message)
 {
-    *(short *)(&(unsigned char)mail[0][0].kind + message * 0x2a + team * 0xb7c) = -abs((int)mail[team][message].kind);
+    *(short *)((unsigned char *)&mail[0][0].kind + message * 0x2a + team * 0xb7c) = -abs((int)mail[team][message].kind);
     remove_deleted_mail(team);
 }

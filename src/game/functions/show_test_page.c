@@ -8,9 +8,9 @@ extern char staff_kind;
 extern int test_letter;
 int show_main_page(void);
 int draw_page_background(char background);
-int draw_staff_letter(int letter_number, unsigned int amount, unsigned int races);
+int draw_staff_letter();
 int show_illegal_car_letter_page(int letter_number);
-int draw_driver_letter(int letter_number, unsigned int amount, unsigned int races);
+int draw_driver_letter();
 int show_area(unsigned int x, unsigned int y, unsigned int width, unsigned int height);
 
 void show_test_page(void)

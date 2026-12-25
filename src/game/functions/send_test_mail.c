@@ -4,7 +4,7 @@
 
 #include "team.h"
 
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
+unsigned int send_mail();
 
 void send_test_mail(void)
 {

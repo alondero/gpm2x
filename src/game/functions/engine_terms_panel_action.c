@@ -23,7 +23,7 @@ int show_next_engine_panel(void);
 int draw_engine_row(unsigned int engine, int redraw);
 int change_engine(int team, int engine);
 int next_event(void);
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
+unsigned int send_mail();
 int send_staff_change();
 
 void engine_terms_panel_action(void)

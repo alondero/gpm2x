@@ -7,7 +7,7 @@ extern int page_choice_1;
 extern int active_control;
 int advance_game(char key);
 int show_page(unsigned int flags);
-int set_up_control(int control, char *label, unsigned int key, int key_position, int picture, unsigned int flags);
+int set_up_control();
 int icon_bar_action(void);
 int leave_finance_pages(void);
 int next_event(void);

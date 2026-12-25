@@ -15,7 +15,7 @@ void allocate_race()
 {
     free_race_cars();
     free_track_pictures();
-    (int)cars = calloc(0x27, 0x606);
+    *(int *)&cars = calloc(0x27, 0x606);
     allocated_cars = (int)&cars[0];
     track_picture = calloc(1, 0x47b80);
     allocated_track_picture = track_picture;

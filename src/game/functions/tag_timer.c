@@ -6,7 +6,7 @@
 
 extern unsigned int tag_player_it;
 extern unsigned int tag_beat;
-int draw_tag_names(void);
+int draw_tag_names();
 int draw_tag_player(int player, unsigned char flags);
 
 void __stdcall tag_timer(int window, int message, int timer, int time)

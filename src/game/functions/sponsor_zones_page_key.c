@@ -7,7 +7,7 @@
 extern unsigned char cheats_on;
 extern short player_team;
 extern unsigned int pressed_key;
-int FUN_00409c40(void);
+int FUN_00409c40();
 int load_backdrop(char *name, unsigned int flags);
 int draw_car_sponsor(int team, int place, int position, unsigned int sponsor, int redraw);
 int sign_sponsor(int sponsor, int team, int slot, int amount, unsigned int races);

@@ -24,7 +24,7 @@ int open_page(unsigned int draw, unsigned int handler, unsigned int key_handler)
 int add_control(unsigned int value, unsigned int label, unsigned int x, int y, int tiles, unsigned int key, unsigned int key_position, unsigned int picture, unsigned int flags);
 int show_page(unsigned int flags);
 int disable_control(int control);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int draw_live_results_page(void);
 int live_results_page_action(void);
 int scroll_race_results(void);

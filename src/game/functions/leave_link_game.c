@@ -12,7 +12,7 @@ extern int link_timer_procedure;
 extern int link_timer;
 int exit_after_leaving(void);
 int restart_after_leaving(void);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 HCURSOR set_cursor(LPCSTR cursor_id);
 int hold_input(void);
 

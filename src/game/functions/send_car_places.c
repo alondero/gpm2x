@@ -8,7 +8,7 @@
 #include "car.h"
 #include "message_type.h"
 
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int send_fast_packet(unsigned int type, void *data, size_t size, int param_4);
 int car_is_running(int car);
 

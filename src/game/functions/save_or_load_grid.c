@@ -18,7 +18,7 @@ extern char file_name_buffer;
 extern short track_number;
 unsigned int load_file(LPCSTR name, LPVOID buffer, UINT size);
 unsigned int save_file(LPCSTR name, LPCCH buffer, UINT size);
-int ask_file_name(void);
+int ask_file_name();
 int show_page(unsigned int flags);
 struct map_point point_beside_car(int car, int offset);
 int sprintf();

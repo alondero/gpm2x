@@ -5,7 +5,7 @@
 #include "team.h"
 
 int sign_sponsor(int sponsor, int team, int slot, int amount, unsigned int races);
-unsigned int sponsor_is_available(int team, unsigned int sponsor);
+unsigned int sponsor_is_available();
 unsigned int sponsor_offer(int team, int sponsor, int zone);
 
 unsigned int offer_to_sponsor(int sponsor, int team, unsigned int slot, int amount, int races)

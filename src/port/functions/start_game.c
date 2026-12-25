@@ -39,7 +39,7 @@ int find_game_folder(void);
 unsigned int allocate_buffers(void);
 int find_media_folder(void);
 int load_shading_maps(void);
-int clear_screen(void);
+int clear_screen();
 int set_default_options(void);
 int prepare_game_data(void);
 int show_area(unsigned int x, unsigned int y, unsigned int width, unsigned int height);

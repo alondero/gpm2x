@@ -12,7 +12,7 @@ extern unsigned short current_year;
 extern unsigned char * manager_names[];
 int load_high_scores(void);
 int insert_high_score(unsigned short *data);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int _strdate();
 int strcpy();
 

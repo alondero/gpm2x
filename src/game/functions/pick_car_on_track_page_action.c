@@ -24,7 +24,7 @@ int resume_race_clock(void);
 int redraw_window(int window);
 int find_window(int kind);
 int restore_window(int window);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int send_go_on();
 
 void pick_car_on_track_page_action(void)

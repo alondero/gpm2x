@@ -38,7 +38,7 @@ char find_car_in_front(int car, int other_x, int other_y);
 int update_positions(void);
 struct map_point point_beside_car(int car, int offset);
 int play_commentary(int kind, unsigned int flags, int phrase, int value_1, int value_2, int value_3, int value_4);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int report_car_incident(int car, unsigned int other_car, unsigned int incident, int component);
 int drop_passed_pit_lap(int car);
 int refuel_computer_car(int car);

@@ -36,7 +36,7 @@ int find_control(int value);
 int disable_control(int control);
 int draw_sponsor_offers_panel(void);
 int sponsor_offers_panel_action(void);
-unsigned int sponsor_is_available(int team, unsigned int sponsor);
+unsigned int sponsor_is_available();
 unsigned int sponsor_offer(int team, int sponsor, int zone);
 int restore_area(int x, int y, int width, int height);
 

@@ -12,7 +12,7 @@ int find_driver(unsigned int team, unsigned int seat);
 int open_page(unsigned int draw, unsigned int handler, unsigned int key_handler);
 int add_control(unsigned int value, unsigned int label, unsigned int x, int y, int tiles, unsigned int key, unsigned int key_position, unsigned int picture, unsigned int flags);
 int show_page(unsigned int flags);
-int play_music(int tune);
+int play_music();
 int draw_post_test_report_page(void);
 int post_test_report_page_action(void);
 int rand();

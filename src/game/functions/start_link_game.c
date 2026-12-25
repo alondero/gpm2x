@@ -12,7 +12,7 @@ extern int network_game;
 int set_up_new_game(void);
 int move_players_first(void);
 int log_players(void);
-int no_action(void);
+int no_action();
 char send_link_packet(int target, unsigned int data, unsigned int size);
 int memcpy();
 int strcpy();

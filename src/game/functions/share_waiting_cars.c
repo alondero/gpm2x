@@ -27,7 +27,7 @@ extern int car_out_shown;
 extern short race_view_on;
 extern int page_draw;
 int restore_window(int window);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int draw_pit_stops_page(void);
 int show_car_out_panel(void);
 unsigned int cars_out_waiting(void);

@@ -10,7 +10,7 @@ int stop_time_limit(void);
 int go_to_race(void);
 int car_is_legal(int team, int seat, unsigned int *problems);
 int clear_events(void);
-int add_event(unsigned char kind, unsigned char team, unsigned char next);
+int add_event();
 int send_and_start_events(void);
 int fit_legal_driver_aids(int team, int seat);
 

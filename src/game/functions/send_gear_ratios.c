@@ -19,7 +19,7 @@ extern int unused_7;
 extern int unused_8;
 extern int unused_9;
 extern int unused_10;
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet(int type, int send_options, int target, unsigned int flags, ...);
 
 void send_gear_ratios(int team, int seat)
 {

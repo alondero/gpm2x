@@ -37,7 +37,7 @@ int draw_next_scrutineer(void);
 int scrutineering_page_action(void);
 int play_commentary(int kind, unsigned int flags, int phrase, int value_1, int value_2, int value_3, int value_4);
 int close_windows(void);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int wait_for_network(int timeout);
 int send_packet_251();
 int set_window_title(int mode);

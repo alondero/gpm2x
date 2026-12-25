@@ -10,8 +10,8 @@ extern int unused_0;
 extern int unused_1;
 extern int unused_2;
 extern int unused_3;
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_mail();
+unsigned int send_packet();
 int memcpy();
 
 void sign_sponsor(int sponsor, int team, int slot, int amount, unsigned int races)

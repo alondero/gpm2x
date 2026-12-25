@@ -15,7 +15,7 @@ extern unsigned char ui_mode;
 extern unsigned int memory_dc;
 extern unsigned int palette;
 UINT use_palette(HDC dc, HPALETTE new_palette, BOOL background);
-int clear_screen(void);
+int clear_screen();
 int refresh_area(unsigned int x, unsigned int y, unsigned int width, unsigned int height);
 int set_system_colours(int colours, int count);
 int __stdcall WinGSetDIBColorTable(int, int, int, int);

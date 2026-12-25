@@ -33,7 +33,7 @@ int book_payment(unsigned int team, int item, int amount);
 int largest_loan(void);
 char *money_text(int amount);
 char *money_text_2(int amount);
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
+unsigned int send_mail();
 int atol();
 int sprintf();
 

@@ -19,7 +19,7 @@ int set_dib_colours(void);
 UINT use_palette(HDC dc, HPALETTE new_palette, BOOL background);
 HDC create_memory_dc(void);
 int start_page(unsigned int draw, unsigned int handler, unsigned int key_handler, int stop_timer);
-unsigned int create_window(int window, unsigned int kind, int *place, unsigned char flags, LPCSTR title, unsigned int draw);
+unsigned int create_window();
 int activate_window(int window);
 int destroy_window(int window);
 int store_window(int window, unsigned int handle);

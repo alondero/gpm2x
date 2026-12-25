@@ -15,8 +15,8 @@ int reset_insurance(void);
 int start_season(void);
 int renew_computer_teams(void);
 int give_computer_teams_sponsors(void);
-int add_event(unsigned char kind, unsigned char team, unsigned char next);
-int send_event(unsigned char type, unsigned char team, unsigned char value);
+int add_event();
+int send_event();
 int roll_haggles(void);
 int rand();
 

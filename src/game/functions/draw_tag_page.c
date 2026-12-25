@@ -7,7 +7,7 @@
 #include "network_state.h"
 
 int restore_screen(void);
-int draw_tag_names(void);
+int draw_tag_names();
 int draw_tag_player(int player, unsigned char flags);
 
 void draw_tag_page(void)

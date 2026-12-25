@@ -21,10 +21,10 @@ extern unsigned int race_page_is_opened_by_packet;
 extern unsigned int race_clock_needs_start;
 int show_race_page(void);
 int change_screen(code *draw, int fade);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int open_two_cars_page(void);
 int send_team_cars(int team);
-int send_car_places(int kind, unsigned int target);
+int send_car_places();
 int set_window_title(int mode);
 
 void open_race_page(void)

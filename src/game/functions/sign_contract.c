@@ -24,7 +24,7 @@ int load_team_drivers_page(void);
 int show_letter_page(void);
 int put_driver_in_seat(int driver, unsigned int team, unsigned int seat, unsigned int salary, unsigned char races, unsigned int race_bonus, unsigned int championship_bonus);
 int send_driver_teams(void);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int atoi();
 int atol();
 int memcpy();

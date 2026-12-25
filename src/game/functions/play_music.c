@@ -19,7 +19,7 @@ extern unsigned int app_instance;
 extern unsigned int restart_sound;
 extern unsigned int current_music;
 int play_wave_file(unsigned int unused_flag, LPCSTR name);
-int pause_for_sound(void);
+int pause_for_sound();
 int strcpy();
 
 void play_music(int tune)

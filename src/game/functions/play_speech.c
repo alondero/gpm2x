@@ -22,7 +22,7 @@ extern unsigned char sound_after_speech;
 extern unsigned char sound_after_effect;
 unsigned int load_speech(unsigned int tune, char *text, unsigned int number);
 int stop_wave(void);
-int pause_for_sound(void);
+int pause_for_sound();
 int __stdcall sndPlaySoundA(int, int);
 int strcpy();
 

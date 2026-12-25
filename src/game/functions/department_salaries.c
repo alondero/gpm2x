@@ -22,7 +22,7 @@ int department_salaries(unsigned int team, unsigned int role)
         break;
     case 5:
         person = find_engineer(team);
-        this_salary = *(int *)(&(unsigned char)engineers[0].salary + person * 0x4c);
+        this_salary = engineers[person].salary;
         break;
     case 6:
         person = find_mechanic(team);
@@ -40,7 +40,7 @@ int department_salaries(unsigned int team, unsigned int role)
                 designers[person].assistant_salary[the_assistant];
             break;
         case 5:
-            this_salary = this_salary + (int)*(short *)(&(unsigned char)engineers[0].assistants[0] + the_assistant * 2 + person * 0x4c) *
+            this_salary = this_salary + (int)engineers[person].assistants[the_assistant] *
                 engineers[person].assistant_salary[the_assistant];
             break;
         case 6:

@@ -41,7 +41,7 @@ This makes `build/gpm2x.exe`. Tell it where the game is in one of these ways:
 
 The folder needs the files of the CD as well, such as `TUNNEL1.WTD` and the folder `WAL`. The game saves into the same folder.
 
-Run the tests with `python tools/build.py --test`.
+Run the tests with `python tools/build.py --test`. On Linux the same command builds with Clang and tests with Wine; see `docs/CLOUD.md`.
 
 ## Working on it
 

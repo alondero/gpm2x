@@ -18,7 +18,7 @@
 
 extern unsigned char text_buffer[];
 extern int app_instance;
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int log_link_text(LPARAM text);
 int memset();
 int strchr();

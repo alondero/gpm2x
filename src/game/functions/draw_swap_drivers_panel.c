@@ -17,7 +17,7 @@ int draw_text(unsigned char *text, int x, int y, int font);
 int draw_line(int left, int top, int right, int bottom, unsigned int colour);
 int draw_panel_text(unsigned int text, int x, int y, unsigned int font, unsigned char colour);
 int draw_panel_title(int as_heading);
-int draw_swap_drivers_prompt(void);
+int draw_swap_drivers_prompt();
 int draw_team_driver(unsigned int team, int row, int seat, unsigned char colour, int y, char redraw);
 int frame_controls(int first, int last, unsigned int flags);
 

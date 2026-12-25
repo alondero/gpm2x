@@ -7,7 +7,7 @@
 #include "message_type.h"
 
 extern int unused_0;
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 
 void send_setup_known(unsigned int team, unsigned int seat)
 {

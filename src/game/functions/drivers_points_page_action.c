@@ -10,7 +10,7 @@ int advance_game(char key);
 int show_page(unsigned int flags);
 int dim_control(int control, int redraw);
 int undim_control(int control, int redraw);
-int set_up_control(int control, char *label, unsigned int key, int key_position, int picture, unsigned int flags);
+int set_up_control();
 int icon_bar_action(void);
 int leave_results_pages(void);
 

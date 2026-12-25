@@ -18,7 +18,7 @@ int show_car_details_panel(unsigned int car);
 unsigned int car_is_drawn(int car);
 int resume_race_clock(void);
 int restore_window(int window);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 
 void pick_car_with_mouse(void)
 {

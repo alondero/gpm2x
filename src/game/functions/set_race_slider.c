@@ -6,7 +6,7 @@
 #include "driver.h"
 
 extern short focus_car;
-int FUN_0049d630(void);
+int FUN_0049d630();
 
 void set_race_slider(unsigned int setting, int value)
 {

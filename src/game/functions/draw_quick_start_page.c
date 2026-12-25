@@ -18,7 +18,7 @@ int draw_text(unsigned char *text, int x, int y, int font);
 int draw_panel_text(unsigned int text, int x, int y, unsigned int font, unsigned char colour);
 int draw_picture(int picture, int x, int y, int width, int height, char *pictures);
 int draw_page_background(char background);
-int draw_split(int x, int width);
+int draw_split();
 int upper_case(unsigned char *text);
 int strcpy();
 

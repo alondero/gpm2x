@@ -31,7 +31,7 @@ unsigned int change_cash(int team, int amount);
 unsigned int show_message(unsigned int handle, char *text, char *title, unsigned int flags);
 int show_page(int flags);
 char *money_text(int amount);
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
+unsigned int send_mail();
 unsigned int change_price(unsigned int price, int percent, unsigned int step);
 unsigned int security_price(unsigned int supplier, int races);
 unsigned int security_contract_length_ok(unsigned int team, unsigned int unused_supplier, int races);

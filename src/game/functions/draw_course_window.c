@@ -11,7 +11,7 @@ int fill_area(int x, int y, int width, int height, int colour);
 int draw_race_name_bar(void);
 int find_window(int kind);
 int draw_course(void);
-int draw_car_on_course(int car, int show);
+int draw_car_on_course();
 int push_window(int window);
 int pop_window(void);
 

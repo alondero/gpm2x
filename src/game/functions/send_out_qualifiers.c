@@ -23,7 +23,7 @@ int send_car_out(unsigned int seat, int team);
 int start_car_on_track(unsigned int seat, int team);
 int fade_to_black(code *callback);
 int show_qualifying_times_page(int busy);
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int put_car_before_line(int car, short distance);
 int fit_new_tyres();
 

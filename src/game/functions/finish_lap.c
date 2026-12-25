@@ -59,7 +59,7 @@ int record_split_time(int car, int split);
 int wear_car(int car);
 int car_in_place(int place);
 int refresh_windows(void);
-int keep_best_lap(int car);
+int keep_best_lap(int car, ...);
 char car_is_in_pits(int car);
 int play_commentary(int kind, unsigned int flags, int phrase, int value_1, int value_2, int value_3, int value_4);
 unsigned int time_is_faster(int hours, int minutes, int seconds, int fraction, int other_hours, int other_minutes, int other_seconds, int other_fraction);

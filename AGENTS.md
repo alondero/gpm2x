@@ -10,6 +10,7 @@ A port of Grand Prix Manager 2 to current systems, built on the exact C of gpm2-
 - Files of the original game (pictures, sounds, texts, dialogs, programs) stay out of Git. The port reads them from the player's copy at run time.
 - A bug gets a failing test before its fix, wherever the code can run without a window.
 - Before handing work over, run `python tools/build.py --test`. All tests must pass.
+- On Linux, such as a cloud session, the same command builds with Clang and tests with Wine. Read `docs/CLOUD.md` for what that proves, and say in the handover that the Windows build is still to be checked.
 
 ## Commands
 

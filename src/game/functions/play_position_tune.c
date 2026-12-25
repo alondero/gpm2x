@@ -4,7 +4,7 @@
 
 #include "team.h"
 
-int play_music(int tune);
+int play_music();
 
 void play_position_tune(int team)
 {

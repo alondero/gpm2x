@@ -16,7 +16,7 @@ extern int main_window;
 extern unsigned char sound_after_speech;
 extern unsigned char sound_after_effect;
 int play_race_tune(void);
-int play_music(int tune);
+int play_music();
 int play_wave_file(unsigned int unused_flag, LPCSTR name);
 MCIERROR play_with_mci(unsigned char flags, unsigned int handle, unsigned int file_name);
 int stop_wave(void);

@@ -23,7 +23,7 @@ extern unsigned char * rating_bars[];
 int draw_text(unsigned char *text, int x, int y, int font);
 int draw_picture(int picture, int x, int y, int width, int height, char *pictures);
 int draw_page_background(char background);
-unsigned int sponsor_is_available(int team, unsigned int sponsor);
+unsigned int sponsor_is_available();
 int draw_merchandising_time(int redraw);
 int draw_sponsors_free_time(int redraw);
 int draw_sponsor_time(int row, int redraw);

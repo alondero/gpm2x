@@ -29,7 +29,7 @@ int add_icon_bar();
 int sponsor_zones_page_key(void);
 int draw_sponsor_zones_page(void);
 int sponsor_zones_page_action(void);
-unsigned int sponsor_is_available(int team, unsigned int sponsor);
+unsigned int sponsor_is_available();
 int show_advice_panel(int advice);
 
 void show_sponsor_zones_page(int transfer_came)

@@ -1,4 +1,4 @@
-"""Configure and build gpm2x from any prompt: finds Visual C++ and sets it up for 32-bit programs.
+"""Configure and build gpm2x from any prompt: with Visual C++ for 32-bit programs, or on Linux with Clang and Wine.
 
     python tools/build.py            build
     python tools/build.py --test     build, then run the tests
@@ -42,15 +42,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--test", action="store_true", help="run the tests after the build")
     arguments = parser.parse_args(argv)
-    variables = environment()
+    windows = os.name == "nt"
+    # Wine runs the tests. It needs a display, which xvfb-run provides, and is told to keep its own remarks quiet.
+    variables = environment() if windows else dict(os.environ, WINEDEBUG="-all")
     steps = []
     if not (BUILD / "build.ninja").is_file():
-        steps.append(["cmake", "-S", str(ROOT), "-B", str(BUILD), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=RelWithDebInfo"])
+        steps.append(["cmake", "-S", str(ROOT), "-B", str(BUILD), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+                      *([] if windows else ["-DCMAKE_TOOLCHAIN_FILE=" + str(ROOT / "cmake/linux.cmake")])])
     steps.append(["cmake", "--build", str(BUILD)])
     if arguments.test:
-        steps.append(["ctest", "--test-dir", str(BUILD), "--output-on-failure"])
+        steps.append([*([] if windows else ["xvfb-run", "-a"]), "ctest", "--test-dir", str(BUILD), "--output-on-failure"])
     for step in steps:
-        done = subprocess.run(step, env=variables, shell=True).returncode
+        done = subprocess.run(step, env=variables, shell=windows).returncode
         if done:
             return done
     return 0

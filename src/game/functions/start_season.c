@@ -52,7 +52,7 @@ int book_payment(unsigned int team, int item, int amount);
 int count_absent_teams(void);
 unsigned int replace_removed_part(int team, int component);
 int change_engine(int team, int engine);
-int add_event(unsigned char kind, unsigned char team, unsigned char next);
+int add_event();
 unsigned char * newest_part(int team, int component);
 int reassign_staff(void);
 int show_message_to_team(int team, unsigned int handle, unsigned int text, char *text_2, unsigned int flags);

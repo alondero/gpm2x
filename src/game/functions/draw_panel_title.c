@@ -8,7 +8,7 @@ extern unsigned int panel_x;
 extern unsigned int panel_width;
 extern unsigned char panel_title;
 int draw_text(unsigned char *text, int x, int y, int font);
-int draw_split(int x, int width);
+int draw_split();
 int draw_panel_heading(char *text);
 int memmove();
 int strchr();

@@ -10,7 +10,7 @@
 extern unsigned char page_text;
 extern unsigned char offered_driver;
 extern unsigned int replaced_driver;
-unsigned int send_packet(int type, int send_options, int target, unsigned int flags);
+unsigned int send_packet();
 int atoi();
 int atol();
 int memcpy();

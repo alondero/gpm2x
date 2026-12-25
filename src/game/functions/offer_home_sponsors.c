@@ -6,9 +6,9 @@
 #include "track.h"
 #include "team.h"
 
-unsigned int sponsor_is_available(int team, unsigned int sponsor);
+unsigned int sponsor_is_available();
 int sponsor_offer(int team, int sponsor, int zone);
-unsigned int send_mail(int team, unsigned int param_2, unsigned short param_3);
+unsigned int send_mail();
 
 void offer_home_sponsors(void)
 {

@@ -5,8 +5,8 @@
 extern unsigned int current_music;
 extern unsigned int restart_sound;
 extern short race_index;
-int play_music(int tune);
-int pause_for_sound(void);
+int play_music();
+int pause_for_sound();
 int rand();
 
 void random_music(void)

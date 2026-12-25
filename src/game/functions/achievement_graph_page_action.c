@@ -6,7 +6,7 @@ extern unsigned int page_choice_2;
 extern unsigned int active_control;
 int advance_game(char key);
 int show_page(unsigned int flags);
-int set_up_control(int control, char *label, unsigned int key, int key_position, int picture, unsigned int flags);
+int set_up_control();
 int show_achievement_page(void);
 
 void achievement_graph_page_action(void)
