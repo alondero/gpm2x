@@ -1,0 +1,32 @@
+/* The windows of the game on a screen of today. The game believes that its main window is 640 by 460 and that a race
+ * window has the size it asked for; view.c shows the picture in whatever size the window really has.
+ */
+#ifndef GPM2X_VIEW_H
+#define GPM2X_VIEW_H
+
+#include <windows.h>
+
+/* Window procedures of the two window classes. They call main_window_message and child_window_message of the game. */
+LRESULT CALLBACK view_main_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+LRESULT CALLBACK view_child_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+
+/* Take over a window that was just made. kind is 0 for the main window, else windows[].kind. */
+void view_open(HWND window, int kind, int width, int height);
+/* After a change of an option of the display. */
+void view_options_changed(void);
+void view_toggle_full_screen(void);
+void view_set_scale(int percent);
+int view_scale(void); /* of the main window, in percent */
+
+/* What the game's own calls become (compat.h, wing.c). */
+BOOL WINAPI view_GetClientRect(HWND window, RECT *area);
+BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int source_x, int source_y, int source_width,
+               int source_height);
+
+/* The arithmetic, for tests. */
+void view_fit(int width, int height, const RECT *client, RECT *shown);
+int view_to_game(int place, int start, int length, int game_length);
+void view_keep_shape(RECT *window, int edge, int frame_width, int frame_height, int width, int height);
+void view_snap(RECT *moving, const RECT *to, int distance);
+
+#endif

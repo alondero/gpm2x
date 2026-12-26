@@ -1,6 +1,8 @@
 /* WinG, the drawing library of Windows 3.1, on top of what every Windows since then has. Only the functions the game calls. */
 #include <windows.h>
 
+#include "view.h"
+
 HDC WINAPI WinGCreateDC(void)
 {
     return CreateCompatibleDC(NULL);
@@ -52,15 +54,13 @@ UINT WINAPI WinGSetDIBColorTable(HDC dc, UINT start, UINT entries, RGBQUAD *colo
     return SetDIBColorTable(dc, start, entries, colors);
 }
 
+/* The size of the window on the screen is the business of view.c. */
 BOOL WINAPI WinGStretchBlt(HDC destination, INT x_destination, INT y_destination, INT width_destination, INT height_destination, HDC source, INT x_source, INT y_source, INT width_source, INT height_source)
 {
-    INT old_mode = SetStretchBltMode(destination, COLORONCOLOR);
-    BOOL result = StretchBlt(destination, x_destination, y_destination, width_destination, height_destination, source, x_source, y_source, width_source, height_source, SRCCOPY);
-    SetStretchBltMode(destination, old_mode);
-    return result;
+    return view_blit(destination, x_destination, y_destination, width_destination, height_destination, source, x_source, y_source, width_source, height_source);
 }
 
 BOOL WINAPI WinGBitBlt(HDC destination, INT x_destination, INT y_destination, INT width, INT height, HDC source, INT x_source, INT y_source)
 {
-    return BitBlt(destination, x_destination, y_destination, width, height, source, x_source, y_source, SRCCOPY);
+    return view_blit(destination, x_destination, y_destination, width, height, source, x_source, y_source, width, height);
 }

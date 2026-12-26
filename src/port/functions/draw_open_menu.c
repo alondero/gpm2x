@@ -1,0 +1,41 @@
+/* Replaces src/game/functions/draw_open_menu.c.
+ *
+ * Changed: draw_menu reads the text of the first line and goes on into those behind it. The compiler of 1994 put the
+ * texts of a table next to each other; one of today may not. Here they are joined first.
+ */
+#include <string.h>
+extern char open_menu_number;
+extern unsigned char *help_menu_lines[];
+extern unsigned char *file_menu_lines[];
+extern unsigned char *options_menu_lines[];
+int draw_menu(int x, int y, int tiles, unsigned int lines, char *text);
+
+/* The lines one behind the other, each ending in 0, as draw_menu reads them. */
+static char *join_lines(unsigned char **lines)
+{
+    static char joined[400];
+    char *end = joined;
+
+    for (;; lines++) {
+        strcpy(end, (char *)*lines);
+        end += strlen(end) + 1;
+        if (**lines == '@') {
+            return joined;
+        }
+    }
+}
+
+void draw_open_menu(void)
+{
+    switch ((int)open_menu_number) {
+    case 1:
+        draw_menu(7, 0x14, 7, 0xc, join_lines(file_menu_lines));
+        break;
+    case 2:
+        draw_menu(0x28, 0x14, 10, 0xd, join_lines(options_menu_lines));
+        break;
+    case 3:
+        draw_menu(0x6e, 0x14, 5, 7, join_lines(help_menu_lines));
+        break;
+    }
+}

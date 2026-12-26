@@ -10,10 +10,12 @@ Each one is in the source that gpm2-decomp proved exact. "Handled" means that th
 | 16 functions such as `newest_part` | end without a return value | handled: the replacement returns what the original left in the register |
 | 12 functions such as `draw_panel_text` | return nothing, but callers use the result | handled: the same |
 | 13 functions such as `race_strength` | read a local before it is set | handled: the replacement sets it and says why to that value |
+| `play_wave_file`, `set_speech_path` | look for sounds in `gpm2\wal`, `gpm2\wav` and `gpm2\spchexc` of the CD, so a game without CD had no music and no speech | fixed: the folders `wal`, `wav` and `spchexc` of the game folder |
+| `draw_menu` | reads on from the text of the first line into the next ones | handled: `draw_open_menu` joins them |
 | `start_new_season` | asks for the driver in seat 3 where it seems to mean seat 0 | kept |
 | `rename_options_menu` | changes a menu it never looked up, so nothing happens | kept |
 | `race_strength` | uses the number of the car as the seat in `chassis` | kept |
-| `reset_game_data` | reads past its table of driver ids | open |
+| `reset_game_data` | reads past its table of driver ids | kept: `set_up_unknown_drivers` numbers those drivers again right after it |
 | `race_step` | reads and writes past `stop_was_sent` | kept by the layout of the variables |
 | `start_season` | reads up to 17 values from a row of 12 in `season_day_shifts` | open: harmless while zeros follow the table |
 | pit stops | a refuelling problem shows the text about tyres | kept |
