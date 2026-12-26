@@ -10,7 +10,7 @@ No option changes the rules of the game or its random numbers.
 
 | Section | Key | Default | What it does |
 |---|---|---|---|
-| `gpm2x` | `folder` | | the folder with your copy of the game |
+| `gpm2x` | `folder` | | the folder with your copy of the game; the command line (`gpm2x.exe C:\GPM2`) takes precedence |
 | `gpm2x` | `original` | 0 | 1 turns all options off (after a new start) |
 | `display` | `scale` | 0 | size of the window in percent: 0 fits the screen, 100 is the original |
 | `display` | `resize` | 1 | resize the window by its edges; the picture keeps its shape |
