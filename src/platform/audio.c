@@ -5,6 +5,7 @@
 #include <mmsystem.h>
 
 #include "audio.h"
+#include "mods.h"
 #include "options.h"
 
 #define RATE 44100
@@ -232,7 +233,7 @@ int audio_play_file(enum channel channel, const char *name, int notify)
     if (!start()) {
         return 0;
     }
-    handle = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    handle = CreateFileA(mod_file(name), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     if (handle == INVALID_HANDLE_VALUE) {
         return 0;
     }

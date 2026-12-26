@@ -1,6 +1,8 @@
 /* Replaces src/game/functions/message_window_proc.c.
  *
- * Changed: letters, button and distances grow with the option message_scale. 100 percent is the size of the original.
+ * Changed: letters, button and distances grow with the option message_scale. 100 percent is the size of the original. The
+ * window is made as high as text and button need. The original counted on the thin frame of Windows 95; with that of today
+ * the button covers the text.
  */
 #include "rect.h"
 #include "text.h"
@@ -50,12 +52,15 @@ __declspec(dllimport) int __stdcall SetBkMode(int, int);
 __declspec(dllimport) int __stdcall SetFocus(int);
 __declspec(dllimport) int __stdcall SetWindowPos(int, int, int, int, int, int, int);
 __declspec(dllimport) int __stdcall ShowWindow(int, int);
+__declspec(dllimport) int __stdcall AdjustWindowRect(int, int, int);
+__declspec(dllimport) int __stdcall SendMessageA(int, int, int, int);
 extern int memcpy();
 extern int sprintf();
 extern int strcpy();
 extern int strlen();
 
 extern int view_scale(void);
+static int button_font;
 
 /* A measure of the original in the size that the player wants. */
 static int scaled(int measure)
@@ -63,6 +68,17 @@ static int scaled(int measure)
     int percent = option(OPTION_MESSAGE_SCALE) != 0 ? option(OPTION_MESSAGE_SCALE) : view_scale();
 
     return measure * (percent < 100 ? 100 : percent) / 100;
+}
+
+/* The size of the whole window for this text. */
+static void fit_window(int handle)
+{
+    struct rect frame = {0, 0, 0, 0};
+    int needed = scaled(10) + message_text_height + scaled(10) + scaled(message_window_metrics.height + 0xa) + scaled(5);
+
+    AdjustWindowRect((int)&frame, GetWindowLongA(handle, -16), 0);
+    SetWindowPos(handle, 0, 0, 0, message_text.right + scaled(0x14) + frame.right - frame.left,
+        needed + frame.bottom - frame.top, 6);
 }
 
 int __stdcall message_window_proc(int handle, int message, int wparam, int lparam)
@@ -129,7 +145,7 @@ int __stdcall message_window_proc(int handle, int message, int wparam, int lpara
             message_text.top = 0;
             message_text.right = (message_letter_width << 3) + message_text_width < scaled(0x190) ? (message_letter_width << 3) + message_text_width : scaled(0x190);
             message_text.right = message_text.right > message_button_width * 3 ? message_text.right : message_button_width * 3;
-            SetWindowPos(handle, 0, 0, 0, message_text.right + scaled(0x14), message_text.bottom, 6);
+            fit_window(handle);
             centre_window(handle, main_window);
         }
         message_window_old_mode = SetBkMode(message_window_dc, 1);
@@ -138,7 +154,7 @@ int __stdcall message_window_proc(int handle, int message, int wparam, int lpara
             DrawTextA(message_window_dc, (int)message_window.text, strlen((int)message_window.text), (int)&message_text, 0x101);
         }
         else {
-            SetWindowPos(handle, 0, 0, 0, message_text.right + scaled(0x14), message_text.bottom, 6);
+            fit_window(handle);
             centre_window(handle, main_window);
             message_text.top += scaled(0xa);
             message_text.left += scaled(0xa);
@@ -160,6 +176,11 @@ int __stdcall message_window_proc(int handle, int message, int wparam, int lpara
         centre_window(handle, main_window);
         strcpy((int)text, load_text(0x12f0));
         message_window_button = CreateWindowExA(0, "button", (int)text, 0x40000001, 0, 0, scaled(0x4b), scaled(0x14), handle, 0, GetWindowLongA(main_window, -6), 0);
+        if (scaled(100) != 100) {
+            DeleteObject(button_font);
+            button_font = CreateFontA(scaled(13), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, message_font_name);
+            SendMessageA(message_window_button, 0x30, button_font, 0);
+        }
         GetWindowRect(message_window_button, (int)&message_button);
         message_button_width = message_button.right - message_button.left;
         return 0;
@@ -172,7 +193,10 @@ int __stdcall message_window_proc(int handle, int message, int wparam, int lpara
             sprintf((int)text, load_text(0x12f0));
             GetTextExtentPoint32A(dc_2, (int)text, strlen((int)text), (int)&text_size_8);
             this_text_height = text_size_8.width * 2 + 0x14;
-            SetWindowPos(message_window_button, 0, (low_word_2 - message_button_width) / 2, the_high_word - (message_window_metrics.height + 0xf), this_text_height + 0xa, message_window_metrics.height + 0xa, 4);
+            this_text_height = scaled(this_text_height + 0xa);
+            SetWindowPos(message_window_button, 0, (low_word_2 - this_text_height) / 2,
+                the_high_word - scaled(message_window_metrics.height + 0xf), this_text_height,
+                scaled(message_window_metrics.height + 0xa), 4);
             ReleaseDC(handle, dc_2);
             return 0;
         }

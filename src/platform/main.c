@@ -3,6 +3,7 @@
 #include <string.h>
 #include <windows.h>
 
+#include "mods.h"
 #include "options.h"
 #include "original.h"
 
@@ -68,6 +69,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, LPSTR text, 
         MessageBoxA(NULL, problem, "gpm2x", MB_ICONERROR);
         return 1;
     }
+    find_mods();
     memcpy(game_settings, game_settings_at_start, game_settings_end - game_settings);
     memcpy(currency_choice, currency_choice_at_start, currency_choice_end - currency_choice);
     read_original(TAG_PLAYER_PICTURE, tag_player_picture, sizeof(tag_player_picture));

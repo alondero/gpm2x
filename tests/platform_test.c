@@ -7,6 +7,8 @@
 
 #include "../src/port/race_pace.h"
 #include "audio.h"
+#include "mods.h"
+#include "network.h"
 #include "options.h"
 #include "view.h"
 
@@ -200,6 +202,186 @@ static void check_mixer(void)
           "something else is refused");
 }
 
+static void write_text(const char *name, const char *text)
+{
+    FILE *file = fopen(name, "wb");
+
+    fputs(text, file);
+    fclose(file);
+}
+
+static void check_mods(void)
+{
+    char before[MAX_PATH], folder[MAX_PATH], text[8] = "";
+    int file;
+
+    GetCurrentDirectoryA(sizeof(before), before);
+    GetTempPathA(sizeof(folder) - 20, folder);
+    strcat(folder, "gpm2x_mods");
+    CreateDirectoryA(folder, NULL);
+    SetCurrentDirectoryA(folder);
+    CreateDirectoryA("mods", NULL);
+    CreateDirectoryA("mods\\first", NULL);
+    CreateDirectoryA("mods\\second one", NULL);
+    write_text("both.pcx", "game");
+    write_text("mods\\first\\both.pcx", "1st");
+    write_text("mods\\second one\\both.pcx", "2nd");
+    write_text("mods\\second one\\new.pcx", "new");
+    WritePrivateProfileStringA("mods", "folders", "first, second one ,missing", settings_file());
+    find_mods();
+    file = mod_lopen("both.pcx", OF_READ);
+    _lread(file, text, 3);
+    _lclose(file);
+    check(strcmp(text, "1st") == 0, "the first mod with a file wins");
+    check(strstr(mod_file("new.pcx"), "second one") != NULL, "a second mod adds files");
+    check(strcmp(mod_file("none.pcx"), "none.pcx") == 0, "what no mod has is that of the game");
+    check(strcmp(mod_file("C:\\both.pcx"), "C:\\both.pcx") == 0, "a full name is left alone");
+    file = mod_lopen("both.pcx", OF_READWRITE);
+    _lread(file, text, 3);
+    _lclose(file);
+    check(strcmp(text, "gam") == 0, "a file that is written to is that of the game");
+    WritePrivateProfileStringA("mods", "folders", "..\\mods\\first", settings_file());
+    find_mods();
+    check(strcmp(mod_file("both.pcx"), "both.pcx") == 0, "a mod cannot lead out of its folder");
+    WritePrivateProfileStringA("mods", NULL, NULL, settings_file());
+    find_mods();
+    DeleteFileA("both.pcx");
+    DeleteFileA("mods\\first\\both.pcx");
+    DeleteFileA("mods\\second one\\both.pcx");
+    DeleteFileA("mods\\second one\\new.pcx");
+    RemoveDirectoryA("mods\\first");
+    RemoveDirectoryA("mods\\second one");
+    RemoveDirectoryA("mods");
+    SetCurrentDirectoryA(before);
+    RemoveDirectoryA(folder);
+}
+
+/* Network games: three players in one program, called the way the game does it, by the place in the table. */
+#define RELEASE(play) ((ULONG(WINAPI *)(void *))(*(void ***)(play))[2])(play)
+#define CREATE_PLAYER(play, id, name) \
+    ((HRESULT(WINAPI *)(void *, int *, void *, void *, void *, int, int))(*(void ***)(play))[6])(play, id, name, 0, 0, 0, 0)
+#define LIST_SESSIONS(play, call) \
+    ((HRESULT(WINAPI *)(void *, void *, int, void *, void *, int))(*(void ***)(play))[13])(play, NULL, 0, call, NULL, 0)
+#define PLAYER_NAME(play, id, name, size) \
+    ((HRESULT(WINAPI *)(void *, int, void *, int *))(*(void ***)(play))[21])(play, id, name, size)
+#define SESSION(play, session, size) ((HRESULT(WINAPI *)(void *, void *, int *))(*(void ***)(play))[22])(play, session, size)
+#define OPEN(play, session, flags) ((HRESULT(WINAPI *)(void *, void *, int))(*(void ***)(play))[24])(play, session, flags)
+#define RECEIVE(play, from, to, data, size) \
+    ((HRESULT(WINAPI *)(void *, int *, int *, int, void *, int *))(*(void ***)(play))[25])(play, from, to, 1, data, size)
+#define SEND(play, from, to, data, size) \
+    ((HRESULT(WINAPI *)(void *, int, int, int, const void *, int))(*(void ***)(play))[26])(play, from, to, 1, data, size)
+
+static int found_session[20], sessions_found;
+static char found_name[64];
+
+static BOOL CALLBACK note_session(const int *session, int *timeout, int flags, void *context)
+{
+    if ((flags & 1) == 0) {
+        memcpy(found_session + 2, session + 2, 16);
+        found_session[0] = 80;
+        strcpy(found_name, (char *)session[12]);
+        sessions_found++;
+    }
+    return TRUE;
+}
+
+static BOOL CALLBACK note_service(const void *id, const char *name, DWORD major, DWORD minor, void *context)
+{
+    strcpy(context, name);
+    return TRUE;
+}
+
+/* The next message within two seconds; returns its size, or -1. */
+static int next_message(void *play, int *from, void *data)
+{
+    int tries, size, to;
+
+    for (tries = 0; tries < 200; tries++) {
+        size = 25000;
+        if (RECEIVE(play, from, &to, data, &size) == S_OK) {
+            return size;
+        }
+        Sleep(10);
+    }
+    return -1;
+}
+
+static void check_network(void)
+{
+    static int event[7000], large[6000];
+    void *host, *first, *second;
+    int session[20] = {80, 0x44}, name[4] = {16}, id = 0, first_id = 0, second_id = 0, from, size, i;
+    char text[80] = "";
+
+    WritePrivateProfileStringA("network", "port", "47699", settings_file()); /* not that of a game somebody plays */
+    set_option(OPTION_NETWORK, 0);
+    DirectPlayEnumerateA_0053a048(note_service, text);
+    check(text[0] == 0 && DirectPlayCreate(NULL, &host, NULL) != S_OK, "without the option there is no network");
+    set_option(OPTION_NETWORK, 1);
+    DirectPlayEnumerateA_0053a048(note_service, text);
+    check(strstr(text, "TCP") != NULL, "one kind of connection");
+    if (DirectPlayCreate(NULL, &host, NULL) != S_OK || DirectPlayCreate(NULL, &first, NULL) != S_OK
+        || DirectPlayCreate(NULL, &second, NULL) != S_OK) {
+        check(0, "a network game can be made");
+        return;
+    }
+    session[12] = (int)"GPM2 on Test";
+    check(OPEN(host, session, 2) == S_OK, "a game can be hosted");
+    name[2] = (int)"Host";
+    CREATE_PLAYER(host, &id, name);
+    LIST_SESSIONS(first, note_session);
+    check(sessions_found == 1 && strcmp(found_name, "GPM2 on Test") == 0, "it is found once, with its name");
+    check(OPEN(first, found_session, 1) == S_OK && OPEN(second, found_session, 1) == S_OK, "two others join it");
+    name[2] = (int)"Anna";
+    CREATE_PLAYER(first, &first_id, name);
+    size = next_message(host, &from, event);
+    check(size > 0 && from == 0 && event[0] == 3 && event[2] == first_id && strcmp((char *)event[8], "Anna") == 0,
+          "the host hears who came");
+    name[2] = (int)"A name that is much longer than twenty letters";
+    CREATE_PLAYER(second, &second_id, name);
+    size = next_message(host, &from, event);
+    check(event[2] == second_id && strlen((char *)event[8]) == 19, "a long name is cut, because the game keeps 20 letters");
+    size = 80;
+    check(PLAYER_NAME(host, first_id, event, &size) == S_OK && strcmp((char *)event[2], "Anna") == 0, "names can be asked for");
+    size = 0;
+    check(SESSION(second, NULL, &size) == (HRESULT)0x8877001E && size > 80 && SESSION(second, event, &size) == S_OK
+              && strcmp((char *)event[12], "GPM2 on Test") == 0, "a guest knows the name of the game");
+
+    check(SEND(host, id, first_id, "hello", 6) == S_OK && next_message(first, &from, event) == 6 && from == id
+              && strcmp((char *)event, "hello") == 0, "the host talks to a guest");
+    SEND(first, first_id, second_id, "psst", 5);
+    check(next_message(second, &from, event) == 5 && from == first_id, "one guest talks to the other");
+    SEND(second, second_id, 0, "all", 4);
+    check(next_message(host, &from, event) == 4 && from == second_id && next_message(first, &from, event) == 4
+              && from == second_id, "a guest talks to everybody");
+    size = 25000;
+    check(RECEIVE(second, &from, &i, event, &size) == (HRESULT)0x887700BE, "and does not hear itself");
+
+    for (i = 0; i < 6000; i++) {
+        large[i] = i * 7919;
+    }
+    for (i = 0; i < 200; i++) {
+        large[0] = i;
+        SEND(host, id, first_id, large, 24000);
+    }
+    for (i = 0; i < 200; i++) {
+        size = next_message(first, &from, event);
+        if (size != 24000 || event[0] != i || memcmp(event + 1, large + 1, 23996) != 0) {
+            break;
+        }
+    }
+    check(i == 200, "4.8 megabytes, as a saved game would be, arrive whole and in order");
+    check(SEND(host, id, first_id, large, 24001) != S_OK, "a message that the game could not take is refused");
+
+    RELEASE(first);
+    check(next_message(host, &from, event) > 0 && event[0] == 5 && event[2] == first_id, "the host notices that a guest left");
+    RELEASE(host);
+    check(next_message(second, &from, event) > 0 && event[0] == 5 && next_message(second, &from, event) > 0
+              && event[0] == 0x31, "and a guest that the host left");
+    check(SEND(second, second_id, id, "?", 2) != S_OK, "then nothing can be sent");
+    RELEASE(second);
+}
+
 static void check_pace(void)
 {
     static const int times[] = {25, 16, 31, 100, 47, 0, 15, 16};
@@ -228,6 +410,8 @@ int main(void)
     check_view();
     check_mixer();
     check_pace();
+    check_mods();
+    check_network();
     check_sort();
     check_colours();
     check(block_checksum(9, 0, (const unsigned char *)"123456789") == 0x31C3, "the packet check is the one of XMODEM");
