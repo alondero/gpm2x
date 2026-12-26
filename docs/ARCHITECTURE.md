@@ -26,7 +26,7 @@ After an import, look at the changes in `src/game/functions/` for every function
 
 ## src/platform/
 
-- `main.c`: finds the game folder, opens the player's `GPM2.EXE`, then calls the game's own `WinMain`, which `compat.h` renames to `game_main`.
+- `main.c`: finds the game folder (command line, `GPM2_FOLDER`, `gpm2x.ini`, the program's folder, the current folder), opens the player's `GPM2.EXE`, then calls the game's own `WinMain`, which `compat.h` renames to `game_main`. `folder.c` tells a game folder or `GPM2.EXE` path on the command line from the save the game loads from there.
 - `original.c`: texts, dialogs, menus, icons and one picture from the player's `GPM2.EXE`. `compat.h` sends the calls for resources here.
 - `wing.c`: WinG, the drawing library of Windows 3.1, on top of GDI (the drawing functions of Windows).
 - `options.c`: the table of all options, from `gpm2x.ini`; `option(OPTION_...)` asks for one. `options_page.c` shows the table. A new option is one line there.

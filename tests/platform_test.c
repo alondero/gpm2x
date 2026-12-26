@@ -7,6 +7,7 @@
 
 #include "../src/port/race_pace.h"
 #include "audio.h"
+#include "folder.h"
 #include "mods.h"
 #include "network.h"
 #include "options.h"
@@ -264,6 +265,55 @@ static void check_mods(void)
     RemoveDirectoryA(folder);
 }
 
+static void check_folder(void)
+{
+    char base[MAX_PATH], game[MAX_PATH], exe[MAX_PATH], other[MAX_PATH], quoted[MAX_PATH + 4], found[MAX_PATH], tiny[4];
+
+    GetTempPathA(sizeof(base) - 20, base);
+    strcat(base, "gpm2x_folder");
+    CreateDirectoryA(base, NULL);
+    snprintf(game, sizeof(game), "%s\\game", base);
+    CreateDirectoryA(game, NULL);
+    snprintf(exe, sizeof(exe), "%s\\GPM2.EXE", game);
+    write_text(exe, "");
+    snprintf(other, sizeof(other), "%s\\OTHER.EXE", game);
+    write_text(other, "");
+    check(is_game_folder(game) && !is_game_folder(base), "a folder is the game folder when it holds GPM2.EXE");
+    check(game_folder_from_command_line(game, found, sizeof(found)) && _stricmp(found, game) == 0,
+          "the command line names the folder of the game");
+    snprintf(quoted, sizeof(quoted), " \"%s\" save.gps", game);
+    check(game_folder_from_command_line(quoted, found, sizeof(found)) && _stricmp(found, game) == 0,
+          "quotes around a path with spaces are allowed and the rest of the line is ignored");
+    snprintf(exe, sizeof(exe), "%s\\GPM2.EXE", game);
+    check(game_folder_from_command_line(exe, found, sizeof(found)) && _stricmp(found, game) == 0,
+          "the command line names GPM2.EXE and finds the folder that holds it");
+    snprintf(exe, sizeof(exe), "%s\\gpm2.exe", game);
+    check(game_folder_from_command_line(exe, found, sizeof(found)) && _stricmp(found, game) == 0,
+          "the name of GPM2.EXE counts in any case");
+    snprintf(exe, sizeof(exe), "%s\\", game);
+    check(game_folder_from_command_line(exe, found, sizeof(found)) && _stricmp(found, game) == 0,
+          "a folder path with a trailing separator is the same folder");
+    check(!game_folder_from_command_line("save.gps", found, sizeof(found))
+              && !game_folder_from_command_line("", found, sizeof(found))
+              && !game_folder_from_command_line("   ", found, sizeof(found)),
+          "what is not a path to the game stays the save to load");
+    check(!game_folder_from_command_line(base, found, sizeof(found)),
+          "a folder without GPM2.EXE is not the game folder");
+    check(!game_folder_from_command_line(other, found, sizeof(found)),
+          "a file that is not called GPM2.EXE is not the game folder");
+    snprintf(quoted, sizeof(quoted), "%s\\missing\\GPM2.EXE", base);
+    check(!game_folder_from_command_line(quoted, found, sizeof(found)),
+          "a path that does not exist is not the game folder");
+    check(!game_folder_from_command_line(game, tiny, sizeof(tiny)),
+          "a folder name that does not fit is not used");
+
+    snprintf(exe, sizeof(exe), "%s\\GPM2.EXE", game);
+    DeleteFileA(exe);
+    DeleteFileA(other);
+    RemoveDirectoryA(game);
+    RemoveDirectoryA(base);
+}
+
 /* Network games: three players in one program, called the way the game does it, by the place in the table. */
 #define RELEASE(play) ((ULONG(WINAPI *)(void *))(*(void ***)(play))[2])(play)
 #define CREATE_PLAYER(play, id, name) \
@@ -432,6 +482,7 @@ int main(void)
     HDC dc;
 
     check_options();
+    check_folder();
     check_view();
     check_mixer();
     check_pace();

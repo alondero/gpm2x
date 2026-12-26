@@ -36,6 +36,7 @@ python tools/build.py
 
 This makes `build/gpm2x.exe`. Tell it where the game is in one of these ways:
 
+- pass the folder, or its `GPM2.EXE`, on the command line: `gpm2x.exe C:\GPM2` or `gpm2x.exe C:\GPM2\GPM2.EXE`;
 - copy it into the folder with `GPM2.EXE`;
 - put a file `gpm2x.ini` beside it:
 
