@@ -41,11 +41,11 @@ It cannot prove these:
 - Visual C++ on Windows makes the program that people play. A change is finished when `python tools/build.py --test` passes there as well.
 - The Clang program rounds differently in places: its runtime sets the x87 arithmetic unit to 64 bits of precision, that of Visual C++ to 53. `tests/game_test.c` sets 53, and its results are the same with 64. Compare a race that runs lap by lap on Windows.
 - Sound: a cloud session has no sound card. The game runs on without it.
-- Whole sessions, a race, and saving from the pages of the game: not tried yet in Wine.
+- How the window behaves in the desktop of Windows: its shadows, its scaling on high-DPI screens.
 
 ## Wine
 
-Wine 9.0 of Ubuntu 24.04 crashes at its start when `TMPDIR` is set, as it is in a cloud session. The tools here remove it; for a command of your own, write `env -u TMPDIR wine ...`. Run only one program with a window at a time: a second one appears on the screen of the first.
+Wine 9.0 of Ubuntu 24.04 crashes at its start when `TMPDIR` is set, as it is in a cloud session. The tools here remove it; for a command of your own, write `env -u TMPDIR wine ...`. A second program with a window appears on the screen of the first. To run two, as for a network game, give each its own `Xvfb` screen, `WINEPREFIX`, `GPM2X_INI` and copy of the game.
 
 ## Two compilers
 

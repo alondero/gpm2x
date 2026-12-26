@@ -453,6 +453,15 @@ static void check_network_players(void)
     network.players = network.player = 0;
 }
 
+int existing_link_service(int wanted, int count);
+
+/* Without a kind that exists, the size of the blocks of a file stays 0 and the host sends empty ones for ever. */
+static void check_link_choice(void)
+{
+    check(existing_link_service(1, 1) == 0, "a new player gets the only kind of connection, not the second one");
+    check(existing_link_service(1, 2) == 1, "a kind of connection that exists is kept");
+}
+
 static void check_small_searches(void)
 {
     static const int kinds[10] = {1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200};
@@ -561,6 +570,7 @@ static void check_functions(void)
     check_network_players();
     check_sound_files();
     check_driver_ids();
+    check_link_choice();
     check_small_searches();
     check_texts();
     check_pit_lane();

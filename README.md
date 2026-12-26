@@ -13,7 +13,14 @@ The two repositories have different jobs, like devilution and devilutionX:
 
 ## State
 
-It builds, starts, and gets from the title page to free practice of the first race. `docs/ROADMAP.md` says what works, what does not and what comes next.
+It plays: a whole race weekend from the title page to the podium and on to the next race, saving and loading, and network games. New against the original, each with a switch:
+
+- a window of any size, the full screen, race windows that grow, snap and stay where you put them;
+- music, effects and speech together, with a volume each;
+- smoother cars, fast forward, keys, autosave;
+- mods in folders of their own, and network games over TCP/IP.
+
+`docs/OPTIONS.md` describes them; F10 shows them in the game. `docs/ROADMAP.md` says what is still unproven and what comes next.
 
 ## You need the game
 
@@ -39,7 +46,7 @@ This makes `build/gpm2x.exe`. Tell it where the game is in one of these ways:
 
 - set the environment variable `GPM2_FOLDER`.
 
-The folder needs the files of the CD as well, such as `TUNNEL1.WTD` and the folder `WAL`. The game saves into the same folder.
+The folder needs the files of the CD as well, such as `TUNNEL1.WTD` and the folder `WAL`. The game saves into its folder `SaveGame`.
 
 Run the tests with `python tools/build.py --test`. On Linux the same command builds with Clang and tests with Wine; see `docs/CLOUD.md`.
 

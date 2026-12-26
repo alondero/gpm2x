@@ -20,5 +20,6 @@ Each one is in the source that gpm2-decomp proved exact. "Handled" means that th
 | `start_season` | reads up to 17 values from a row of 12 in `season_day_shifts` | open: harmless while zeros follow the table |
 | pit stops | a refuelling problem shows the text about tyres | kept |
 | `cull_packets` | looks for `ACTION_WEATHER` two bytes too early and throws weather packets away | kept |
+| `show_link_play_panel` | chooses the second kind of connection for a new player; if there is only one, the host sends empty parts of the saved game for ever | fixed: chooses one that exists |
 | `send_staff_change` | three callers leave out its last value, which is sent to the other players | open, matters for network games |
 | `add_race_time`, `add_result` | leave 10 bytes of each result row unset, so leftovers from the stack end up in saved games | kept: `tests/game_test.c` leaves these bytes out of its digest |

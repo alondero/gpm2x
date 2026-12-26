@@ -29,6 +29,12 @@ int link_play_panel_action(void);
 unsigned int tell_players_leaving(void);
 int __stdcall DirectPlayEnumerateA_0053a048(int param_1, int param_2);
 
+/* The kind of the last game, or the first one if there is none of that number. */
+int existing_link_service(int wanted, int count)
+{
+    return wanted >= 0 && wanted < count ? wanted : 0;
+}
+
 void show_link_play_panel(void)
 {
     int the_saved_e8eec;
@@ -59,8 +65,6 @@ void show_link_play_panel(void)
     add_panel_hotspot_key(10, 0, 0, 1, 1, 0x4009);
     link_service_count = 0;
     DirectPlayEnumerateA_0053a048((int)add_link_service, 0);
-    if (page_choice_1 >= link_service_count) {
-        page_choice_1 = 0;
-    }
+    page_choice_1 = existing_link_service(page_choice_1, link_service_count);
     show_panel(0);
 }

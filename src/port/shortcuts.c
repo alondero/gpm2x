@@ -41,19 +41,27 @@ void pause_music();
 void resume_music();
 void ask_to_save_or_load(int mode);
 void load_saved_game(unsigned char *name);
+void set_window_title(int mode);
 
 const char shortcut_help[] =
     "F1\tThis help\n"
     "F10\tOptions of gpm2x\n"
     "F11 or Alt+Enter\tFull screen\n"
     "Ctrl+1 to Ctrl+4\tWindow 1 to 4 times as large as the original\n"
-    "Ctrl+S\tSave the game\n"
-    "Ctrl+O\tOpen a saved game\n"
+    "Ctrl+S\tSave the game (at your desk)\n"
+    "Ctrl+O\tOpen a saved game (at your desk)\n"
     "\n"
     "On the track\n"
-    "P\tPause and go on\n"
+    "Enter or Pause\tStart, pause and go on\n"
     "F\tFast forward, on and off\n"
     "Left and Right\tSlower and faster\n"
+    "Space\tNext driver\n"
+    "P\tPit stops\n"
+    "O\tOrders to the driver\n"
+    "1 to 5\tThe five buttons beside the telephone\n"
+    "=\tOther buttons there: standings, race windows, both cars\n"
+    "W\tWeather\n"
+    "Escape\tLeave the session\n"
     "\n"
     "Hold Shift while you move a race window to keep it from snapping to edges.";
 
@@ -139,13 +147,15 @@ int shortcut_pressed(unsigned int message, int key, int is_repeated)
         }
         return 0;
     }
+    /* Letters that show_race_page gives to its buttons stay the game's: P, O, W, = and 1 to 5. */
     if (is_on_race_page() && current_window == 0 && !is_repeated) {
-        if (key == 'P' && network.mode == 0) {
+        if (key == VK_PAUSE && network.mode == 0) {
             pause_or_go_on();
             return 1;
         }
         if (key == 'F' && network.mode == 0) {
             race_is_fast = !race_is_fast;
+            set_window_title(0);
             return 1;
         }
     }

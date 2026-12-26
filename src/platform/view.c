@@ -20,6 +20,7 @@ struct view {
     HWND window;
     int kind;
     int width, height; /* what the game believes */
+    DWORD opened;      /* when; the desktop still moves a new window a little */
     int scaled;        /* 0: the game sees the real size, as in the original */
     RECT shown;        /* where the picture is inside the window */
     HDC copy;
@@ -31,7 +32,7 @@ int __stdcall main_window_message(int window, int message, int wparam, int lpara
 int __stdcall child_window_message(int window, int message, int wparam, int lparam);
 
 static struct view views[VIEWS];
-static int is_full_screen, is_moving_all;
+static int is_full_screen, is_moving_all, is_dragging;
 static WINDOWPLACEMENT place_before_full_screen;
 static LONG style_before_full_screen;
 
@@ -300,6 +301,7 @@ void view_open(HWND window, int kind, int width, int height)
     view->height = height;
     view->scaled = kind == 0 || option(OPTION_MINI_WINDOWS);
     view->window = window;
+    view->opened = GetTickCount();
     if (kind != 0) {
         size_child(view);
         lay_out(view);
@@ -407,6 +409,7 @@ void view_options_changed(void)
     if (option(OPTION_FULL_SCREEN) != is_full_screen) {
         view_toggle_full_screen();
     }
+    is_moving_all = 1;
     if (!is_full_screen) {
         if (option(OPTION_RESIZE)) {
             set_style(view->window, WS_THICKFRAME | WS_MAXIMIZEBOX, 0);
@@ -424,6 +427,7 @@ void view_options_changed(void)
             InvalidateRect(views[i].window, NULL, TRUE);
         }
     }
+    is_moving_all = 0;
 }
 
 /* Drawing --------------------------------------------------------------------------------------------------------- */
@@ -625,8 +629,18 @@ static int view_message(struct view *view, UINT message, WPARAM wparam, LPARAM *
             InvalidateRect(view->window, NULL, TRUE);
         }
         return 0;
+    case WM_ENTERSIZEMOVE:
+        is_dragging = 1;
+        return 0;
     case WM_EXITSIZEMOVE:
+        is_dragging = 0;
         remember_place(view);
+        return 0;
+    case WM_WINDOWPOSCHANGED: /* moved by keys (Windows+Left) or by a desktop that sends no WM_EXITSIZEMOVE */
+        if (!is_dragging && GetTickCount() - view->opened > 1000
+            && (((WINDOWPOS *)*lparam)->flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE)) {
+            remember_place(view);
+        }
         return 0;
     case WM_ERASEBKGND:
         if (!view->scaled) {
