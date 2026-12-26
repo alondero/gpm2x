@@ -7,4 +7,7 @@
 HRESULT WINAPI DirectPlayCreate(void *provider, void **result, void *outer);
 HRESULT WINAPI DirectPlayEnumerateA_0053a048(void *call, void *context);
 
+/* For tests: while it is 1, no buffer can grow. */
+void network_test_no_memory(int is_out);
+
 #endif

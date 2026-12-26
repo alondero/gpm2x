@@ -98,12 +98,20 @@ static void check_options(void)
     set_option(OPTION_MUSIC_VOLUME, 40);
     GetPrivateProfileStringA("sound", "music", "", text, sizeof(text), name);
     check(option(OPTION_MUSIC_VOLUME) == 40 && strcmp(text, "40") == 0, "a change counts at once and is written down");
+    set_option(OPTION_MIXER, 0);
+    GetPrivateProfileStringA("sound", "mixer", "", text, sizeof(text), name);
+    check(option(OPTION_MIXER) == 1 && strcmp(text, "0") == 0 && chosen_option(OPTION_MIXER) == 0,
+          "a change that needs a new start is only written down");
     set_option(OPTION_ORIGINAL, 1);
+    check(option(OPTION_ORIGINAL) == 0 && option(OPTION_SCALE) == 800 && option(OPTION_NETWORK) == 1,
+          "so is original=1, and the running game keeps its options");
+    set_option(OPTION_MUSIC_VOLUME, 60);
+    check(option(OPTION_MIXER) == 1 && option(OPTION_MUSIC_VOLUME) == 60, "another change does not bring it in");
+    load_options();
     check(option(OPTION_SCALE) == 100 && option(OPTION_MIXER) == 0 && option(OPTION_NETWORK) == 0
               && option(OPTION_ORIGINAL) == 1, "original=1 turns everything off");
-    set_option(OPTION_ORIGINAL, 0);
-    set_option(OPTION_MUSIC_VOLUME, 100);
     DeleteFileA(name);
+    load_options();
 }
 
 static int is_area(const RECT *area, int left, int top, int right, int bottom)
@@ -311,13 +319,17 @@ static void check_network(void)
     static int event[7000], large[6000];
     void *host, *first, *second;
     int session[20] = {80, 0x44}, name[4] = {16}, id = 0, first_id = 0, second_id = 0, from, size, i;
+    int nobody[20] = {80, 0, 0x0100007F, 0x54BA}; /* 127.0.0.1, port 47700 */
+    DWORD start;
     char text[80] = "";
 
     WritePrivateProfileStringA("network", "port", "47699", settings_file()); /* not that of a game somebody plays */
     set_option(OPTION_NETWORK, 0);
+    load_options();
     DirectPlayEnumerateA_0053a048(note_service, text);
     check(text[0] == 0 && DirectPlayCreate(NULL, &host, NULL) != S_OK, "without the option there is no network");
     set_option(OPTION_NETWORK, 1);
+    load_options();
     DirectPlayEnumerateA_0053a048(note_service, text);
     check(strstr(text, "TCP") != NULL, "one kind of connection");
     if (DirectPlayCreate(NULL, &host, NULL) != S_OK || DirectPlayCreate(NULL, &first, NULL) != S_OK
@@ -325,6 +337,8 @@ static void check_network(void)
         check(0, "a network game can be made");
         return;
     }
+    start = GetTickCount();
+    check(OPEN(first, nobody, 1) != S_OK && GetTickCount() - start < 4000, "a computer without a game is noticed in time");
     session[12] = (int)"GPM2 on Test";
     check(OPEN(host, session, 2) == S_OK, "a game can be hosted");
     name[2] = (int)"Host";
@@ -360,6 +374,13 @@ static void check_network(void)
     for (i = 0; i < 6000; i++) {
         large[i] = i * 7919;
     }
+    network_test_no_memory(1);
+    check(SEND(host, id, first_id, large, 24000) != S_OK, "a message that finds no memory is reported");
+    check(SEND(host, id, 0, large, 24000) != S_OK, "one to everybody as well");
+    network_test_no_memory(0);
+    SEND(host, id, 0, "still here", 11);
+    check(next_message(first, &from, event) == 11 && strcmp((char *)event, "still here") == 0
+              && next_message(second, &from, event) == 11, "and what is sent after it arrives whole");
     for (i = 0; i < 200; i++) {
         large[0] = i;
         SEND(host, id, first_id, large, 24000);
@@ -392,6 +413,10 @@ static void check_pace(void)
         milliseconds += times[i % 8];
     }
     check(steps == milliseconds * 13 / 100, "however often the timer rings, the race makes the same steps in the same time");
+    race_pace_rest = 5;
+    race_pace_start(70000);
+    check(race_pace_rest == 0 && race_pace_elapsed(70016) == 16 && race_pace_elapsed(70041) == 25,
+          "after a pause the race goes on with the time since then");
     rest = 0;
     check(race_steps_due(60000, 13, &rest) == 13, "a race that stood still does not catch up");
     check((race_speed_for(1) - 3) >> 1 == 1 && (race_speed_for(33) - 3) >> 1 == 33 && race_speed_for(1000) <= 255,

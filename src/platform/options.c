@@ -43,7 +43,8 @@ static const struct {
     [OPTION_NETWORK] = {"network", "sockets", "Network games", 1, 0, 0, 1, switched, 1},
 };
 
-static int values[OPTION_COUNT];
+static int chosen[OPTION_COUNT]; /* what gpm2x.ini says */
+static int values[OPTION_COUNT]; /* what counts now: an option that needs a new start keeps its value until then */
 static int loaded;
 
 const char *settings_file(void)
@@ -68,6 +69,11 @@ int option(enum option which)
     return values[which];
 }
 
+int chosen_option(enum option which)
+{
+    return chosen[which];
+}
+
 void load_options(void)
 {
     char text[32], *end;
@@ -81,6 +87,7 @@ void load_options(void)
         if (end != text) { /* a word instead of a number leaves the option as it is without the file */
             values[i] = value < table[i].lowest ? table[i].lowest : value > table[i].highest ? table[i].highest : value;
         }
+        chosen[i] = values[i];
     }
     loaded = 1;
 }
@@ -89,7 +96,10 @@ void set_option(enum option which, int value)
 {
     char text[16];
 
-    values[which] = value;
+    chosen[which] = value;
+    if (!table[which].needs_restart) {
+        values[which] = value;
+    }
     snprintf(text, sizeof(text), "%d", value);
     WritePrivateProfileStringA(table[which].section, table[which].key, text, settings_file());
 }

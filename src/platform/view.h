@@ -19,7 +19,9 @@ void view_set_scale(int percent);
 int view_scale(void); /* of the main window, in percent */
 
 /* What the game's own calls become (compat.h, wing.c). */
+#ifndef GetClientRect /* with compat.h, windows.h has declared it under this name */
 BOOL WINAPI view_GetClientRect(HWND window, RECT *area);
+#endif
 BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int source_x, int source_y, int source_width,
                int source_height);
 

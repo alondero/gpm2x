@@ -1,4 +1,5 @@
-/* One line for each option: its label and a list of its choices. The table is in options.c. A choice counts at once. */
+/* One line for each option: its label and a list of its choices. The table is in options.c. A choice counts
+ * at once, except for the options marked with a star. */
 #include <stdio.h>
 #include <windows.h>
 
@@ -41,7 +42,7 @@ static SIZE fill_page(HWND page, int unit)
         part = add(page, "COMBOBOX", "", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, x + label, y, list, unit * 14, FIRST_LIST + i);
         for (choice = option_choices(i); choice->label != NULL; choice++) {
             SendMessageA(part, CB_SETITEMDATA, SendMessageA(part, CB_ADDSTRING, 0, (LPARAM)choice->label), choice->value);
-            if (choice->value == option(i)) {
+            if (choice->value == chosen_option(i)) {
                 SendMessageA(part, CB_SETCURSEL, choice - option_choices(i), 0);
             }
         }
@@ -65,6 +66,9 @@ static LRESULT CALLBACK page_message(HWND page, UINT message, WPARAM wparam, LPA
             DestroyWindow(page);
         } else if (HIWORD(wparam) == CBN_SELCHANGE && i >= 0 && i < OPTION_COUNT) {
             set_option(i, (int)SendMessageA((HWND)lparam, CB_GETITEMDATA, SendMessageA((HWND)lparam, CB_GETCURSEL, 0, 0), 0));
+            if (option_needs_restart(i)) {
+                return 0;
+            }
             if (i == OPTION_SCALE) {
                 view_set_scale(option(OPTION_SCALE));
             } else if (i < OPTION_SKIP_QUIT_QUESTION) {
@@ -111,6 +115,7 @@ void show_options_page(int owner)
     page = CreateWindowExA(WS_EX_CONTROLPARENT, kind, "gpm2x options", WS_POPUP | WS_CAPTION | WS_SYSMENU, 0, 0, 100, 100,
                            (HWND)owner, NULL, description.hInstance, NULL);
     if (page == NULL) {
+        DeleteObject(font);
         return;
     }
     is_open = 1;

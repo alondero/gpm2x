@@ -5,6 +5,22 @@
 #include "race_pace.h"
 
 int race_is_fast;
+int race_pace_rest;
+static unsigned int last_time;
+
+void race_pace_start(unsigned int now)
+{
+    last_time = now;
+    race_pace_rest = 0;
+}
+
+int race_pace_elapsed(unsigned int now)
+{
+    unsigned int passed = now - last_time;
+
+    last_time = now;
+    return passed < RACE_TICK ? (int)passed : RACE_TICK;
+}
 
 int race_steps_due(int milliseconds, int wanted, int *rest)
 {

@@ -21,7 +21,7 @@ Seen in Wine on Linux on 2026-12-26:
 
 ## Next
 
-1. **Windows.** Build with Visual C++, run the tests, and play with sound and on a high-DPI screen.
+1. **Windows.** Version `9c7daf2` built with Visual C++ 19.28 and passed all tests there. Still open: play with sound and on a high-DPI screen.
 2. **Compare results, not pictures.** Start both programs with the same random seed, run the same race and compare the cars at the end of each lap. This is the test that allows any later change to optimisation, floating point or types. `tests/game_test.c` already keeps the port the same as itself: a race that the computer plays out and three seasons, from fixed seeds. Still open are the comparison with the original and the race that runs lap by lap, which needs the track files.
 3. **Saved games of the original.** One has to go from the original to the port and back.
 4. **One declaration for each variable.** Files of the game declare the same variable with different types. One header with one type each, first in gpm2-decomp, then lets the compiler find mistakes.

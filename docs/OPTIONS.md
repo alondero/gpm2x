@@ -2,7 +2,9 @@
 
 Press **F10** in the game for the page with all options. gpm2x keeps them in `gpm2x.ini` beside `gpm2x.exe`; the environment variable `GPM2X_INI` can name another file.
 
-To play exactly as in 1996, switch on **Play exactly as in 1996** (`original=1`). It turns every other option off, but keeps what you chose for the day you turn it back.
+To play exactly as in 1996, switch on **Play exactly as in 1996** (`original=1`). It counts from the next start and turns every other option off, F10 included. What you chose stays in `gpm2x.ini`; to get it back, set `original=0` there.
+
+The options marked with a star on the page count from the next start. Until then the game goes on with the old choice.
 
 No option changes the rules of the game or its random numbers.
 

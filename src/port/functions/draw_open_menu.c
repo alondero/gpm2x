@@ -17,8 +17,14 @@ static char *join_lines(unsigned char **lines)
     char *end = joined;
 
     for (;; lines++) {
-        strcpy(end, (char *)*lines);
-        end += strlen(end) + 1;
+        size_t size = strlen((char *)*lines) + 1;
+
+        if (size + 2 > (size_t)(joined + sizeof(joined) - end)) { /* room for the "@" that ends every menu */
+            strcpy(end, "@");
+            return joined;
+        }
+        memcpy(end, *lines, size);
+        end += size;
         if (**lines == '@') {
             return joined;
         }

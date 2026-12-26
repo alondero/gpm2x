@@ -30,7 +30,9 @@ enum option {
 /* Before load_options every option is off. */
 int option(enum option which);
 void load_options(void);
-void set_option(enum option which, int value); /* now and in gpm2x.ini */
+/* In gpm2x.ini and at once, but for the options that need a new start: option() keeps their old value until then. */
+void set_option(enum option which, int value);
+int chosen_option(enum option which); /* what gpm2x.ini says, for the options page */
 
 /* What the options page shows: the label, and the choices with their values, ending in a NULL label. */
 struct option_choice {

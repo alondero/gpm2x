@@ -23,6 +23,7 @@
 #define PEERS 8               /* more than the game takes, because it tells the others itself that it is full */
 #define LARGEST_MESSAGE 24000 /* the game receives into 25000 bytes and does not check */
 #define MOST_WAITING (32 << 20) /* bytes that a player may be behind before the connection counts as lost */
+#define PLACES 32             /* addresses to look for games at */
 #define MARK 0x32584D47       /* "GMX2", raised when the messages change */
 #define HOST_PLAYER 1
 
@@ -47,9 +48,9 @@ struct answer { /* to a search */
     char name[64];
 };
 
-struct bytes {
+struct bytes { /* a queue: size bytes from first on */
     unsigned char *start;
-    unsigned int size, room;
+    unsigned int first, size, room;
 };
 
 struct message {
@@ -103,6 +104,13 @@ struct created { /* DPMSG_CREATEPLAYERORGROUP, as the game reads it (src/game/in
     char *names[3];
 };
 
+static volatile int is_out_of_memory; /* only in tests */
+
+void network_test_no_memory(int is_out)
+{
+    is_out_of_memory = is_out;
+}
+
 static int start_sockets(void)
 {
     static int is_started;
@@ -119,19 +127,38 @@ static void copy_text(char *target, const char *text, int size)
     snprintf(target, size, "%s", text ? text : "");
 }
 
-static int append(struct bytes *bytes, const void *data, unsigned int size)
+/* Makes room for size more bytes. If there is no memory, the queue stays as it is. */
+static int reserve(struct bytes *bytes, unsigned int size)
 {
     unsigned char *larger;
 
-    if (bytes->size + size > bytes->room) {
-        larger = realloc(bytes->start, (bytes->size + size) * 2);
+    if (bytes->first + bytes->size + size <= bytes->room) {
+        return 1;
+    }
+    if (bytes->size + size > bytes->room || bytes->first < bytes->size) { /* else moving would cost more than it frees */
+        larger = is_out_of_memory ? NULL : malloc((bytes->size + size) * 2);
         if (larger == NULL) {
             return 0;
         }
+        if (bytes->size > 0) {
+            memcpy(larger, bytes->start + bytes->first, bytes->size);
+        }
+        free(bytes->start);
         bytes->start = larger;
         bytes->room = (bytes->size + size) * 2;
+    } else {
+        memcpy(bytes->start, bytes->start + bytes->first, bytes->size);
     }
-    memcpy(bytes->start + bytes->size, data, size);
+    bytes->first = 0;
+    return 1;
+}
+
+static int append(struct bytes *bytes, const void *data, unsigned int size)
+{
+    if (!reserve(bytes, size)) {
+        return 0;
+    }
+    memcpy(bytes->start + bytes->first + bytes->size, data, size);
     bytes->size += size;
     return 1;
 }
@@ -139,24 +166,26 @@ static int append(struct bytes *bytes, const void *data, unsigned int size)
 static void drop_front(struct bytes *bytes, unsigned int size)
 {
     bytes->size -= size;
-    memmove(bytes->start, bytes->start + size, bytes->size);
+    bytes->first = bytes->size > 0 ? bytes->first + size : 0;
 }
 
 /* Queues; the caller holds the lock ------------------------------------------------------------------------------- */
 
-static void put(struct direct_play *play, unsigned int from, unsigned int to, const void *data, unsigned int size)
+static int put(struct direct_play *play, unsigned int from, unsigned int to, const void *data, unsigned int size)
 {
     struct message *message = malloc(sizeof(*message) + size);
 
-    if (message != NULL) {
-        message->next = NULL;
-        message->from = from;
-        message->to = to;
-        message->size = size;
-        memcpy(message->data, data, size);
-        *play->last = message;
-        play->last = &message->next;
+    if (message == NULL) {
+        return 0;
     }
+    message->next = NULL;
+    message->from = from;
+    message->to = to;
+    message->size = size;
+    memcpy(message->data, data, size);
+    *play->last = message;
+    play->last = &message->next;
+    return 1;
 }
 
 /* A system message: from nobody, with a name behind it. Receive sets the addresses of the name. */
@@ -173,14 +202,14 @@ static void put_event(struct direct_play *play, int type, unsigned int player, c
     put(play, 0, 0, &event, sizeof(event));
 }
 
-static void send_frame(struct peer *peer, enum kind kind, unsigned int from, unsigned int to, const void *data,
+/* The whole frame or nothing: half of one would ruin everything behind it. */
+static int send_frame(struct peer *peer, enum kind kind, unsigned int from, unsigned int to, const void *data,
                        unsigned int size)
 {
     struct frame frame = {MARK, kind, size, from, to};
 
-    if (append(&peer->out, &frame, sizeof(frame))) {
-        append(&peer->out, data, size);
-    }
+    return reserve(&peer->out, sizeof(frame) + size) && append(&peer->out, &frame, sizeof(frame))
+        && append(&peer->out, data, size);
 }
 
 static void close_peer(struct direct_play *play, struct peer *peer)
@@ -203,16 +232,13 @@ static void close_peer(struct direct_play *play, struct peer *peer)
     memset(peer, 0, sizeof(*peer));
 }
 
-/* What another computer says is checked here; it could be anybody. */
+/* What another computer says is checked here; it could be anybody. Returns 0 when its connection has to end. */
 static int take_frame(struct direct_play *play, struct peer *peer, const struct frame *frame, const unsigned char *data)
 {
     int i;
 
     if (!play->is_host) {
-        if (frame->kind == KIND_DATA) {
-            put(play, frame->from, frame->to, data, frame->size);
-        }
-        return 1;
+        return frame->kind != KIND_DATA || put(play, frame->from, frame->to, data, frame->size);
     }
     if (frame->kind == KIND_NAME && !peer->is_known && frame->size > 0 && frame->size <= sizeof(peer->name)) {
         memcpy(peer->name, data, frame->size);
@@ -226,11 +252,15 @@ static int take_frame(struct direct_play *play, struct peer *peer, const struct 
         return 0;
     }
     if (frame->to == 0 || frame->to == play->own_player) {
-        put(play, peer->player, frame->to, data, frame->size);
+        if (!put(play, peer->player, frame->to, data, frame->size)) {
+            return 0;
+        }
     }
     for (i = 0; i < PEERS; i++) {
         if (play->peers[i].is_known && &play->peers[i] != peer && (frame->to == 0 || frame->to == play->peers[i].player)) {
-            send_frame(&play->peers[i], KIND_DATA, peer->player, frame->to, data, frame->size);
+            if (!send_frame(&play->peers[i], KIND_DATA, peer->player, frame->to, data, frame->size)) {
+                close_peer(play, &play->peers[i]); /* the game relies on every message, so better none than a gap */
+            }
         }
     }
     return 1;
@@ -249,14 +279,14 @@ static int read_peer(struct direct_play *play, struct peer *peer)
         return 0;
     }
     while (peer->in.size >= sizeof(frame)) {
-        memcpy(&frame, peer->in.start, sizeof(frame));
+        memcpy(&frame, peer->in.start + peer->in.first, sizeof(frame));
         if (frame.mark != MARK || frame.size > LARGEST_MESSAGE) {
             return 0;
         }
         if (peer->in.size < sizeof(frame) + frame.size) {
             break;
         }
-        if (!take_frame(play, peer, &frame, peer->in.start + sizeof(frame))) {
+        if (!take_frame(play, peer, &frame, peer->in.start + peer->in.first + sizeof(frame))) {
             return 0;
         }
         drop_front(&peer->in, sizeof(frame) + frame.size);
@@ -268,15 +298,14 @@ static int write_peer(struct peer *peer)
 {
     int count;
 
-    if (peer->out.size == 0) {
-        return 1;
+    while (peer->out.size > 0) {
+        count = send(peer->socket, (char *)peer->out.start + peer->out.first, min(peer->out.size, 65536), 0);
+        if (count < 0) {
+            return WSAGetLastError() == WSAEWOULDBLOCK && peer->out.size < MOST_WAITING;
+        }
+        drop_front(&peer->out, count);
     }
-    count = send(peer->socket, (char *)peer->out.start, min(peer->out.size, 65536), 0);
-    if (count < 0) {
-        return WSAGetLastError() == WSAEWOULDBLOCK;
-    }
-    drop_front(&peer->out, count);
-    return peer->out.size < MOST_WAITING;
+    return 1;
 }
 
 static void accept_peer(struct direct_play *play)
@@ -296,8 +325,10 @@ static void accept_peer(struct direct_play *play)
             setsockopt(socket, SOL_SOCKET, SO_KEEPALIVE, (char *)&yes, sizeof(yes));
             play->peers[i].socket = socket;
             play->peers[i].player = play->next_player++;
-            send_frame(&play->peers[i], KIND_WELCOME, HOST_PLAYER, play->peers[i].player, play->session_name,
-                       sizeof(play->session_name));
+            if (!send_frame(&play->peers[i], KIND_WELCOME, HOST_PLAYER, play->peers[i].player, play->session_name,
+                            sizeof(play->session_name))) {
+                close_peer(play, &play->peers[i]);
+            }
             return;
         }
     }
@@ -323,11 +354,12 @@ static DWORD WINAPI move_bytes(void *object)
 {
     struct direct_play *play = object;
     struct timeval wait = {0, 10000};
-    fd_set readable;
+    fd_set readable, writable;
     int i;
 
     while (!play->is_ending) {
         FD_ZERO(&readable);
+        FD_ZERO(&writable);
         EnterCriticalSection(&play->lock);
         if (play->is_host) {
             FD_SET(play->listener, &readable);
@@ -341,6 +373,9 @@ static DWORD WINAPI move_bytes(void *object)
             }
             if (play->peers[i].player) {
                 FD_SET(play->peers[i].socket, &readable);
+                if (play->peers[i].out.size > 0) {
+                    FD_SET(play->peers[i].socket, &writable);
+                }
             }
         }
         LeaveCriticalSection(&play->lock);
@@ -348,7 +383,7 @@ static DWORD WINAPI move_bytes(void *object)
             Sleep(10);
             continue;
         }
-        if (select(0, &readable, NULL, NULL, &wait) <= 0) {
+        if (select(0, &readable, &writable, NULL, &wait) <= 0) {
             continue;
         }
         EnterCriticalSection(&play->lock);
@@ -420,7 +455,7 @@ static int join_session(struct direct_play *play)
     struct timeval five_seconds = {5, 0};
     DWORD patience = 5000, forever = 0;
     u_long nonblocking = 1, blocking = 0;
-    fd_set connected;
+    fd_set connected, failed;
     BOOL yes = TRUE;
     struct frame frame;
     SOCKET connection = socket(AF_INET, SOCK_STREAM, 0);
@@ -431,7 +466,9 @@ static int join_session(struct direct_play *play)
     connect(connection, (struct sockaddr *)&place, sizeof(place));
     FD_ZERO(&connected);
     FD_SET(connection, &connected);
-    if (select(0, NULL, &connected, NULL, &five_seconds) != 1) {
+    FD_ZERO(&failed);
+    FD_SET(connection, &failed); /* Windows reports a refusal here, not in connected */
+    if (select(0, NULL, &connected, &failed, &five_seconds) <= 0 || FD_ISSET(connection, &failed)) {
         closesocket(connection);
         return 0;
     }
@@ -560,6 +597,8 @@ static HRESULT WINAPI play_open(struct direct_play *play, const struct session *
 static HRESULT WINAPI play_create_player(struct direct_play *play, unsigned int *player, const struct player_name *name,
                                          HANDLE event, void *data, int size, int flags)
 {
+    HRESULT result = S_OK;
+
     (void)event;
     (void)data;
     (void)size;
@@ -568,13 +607,14 @@ static HRESULT WINAPI play_create_player(struct direct_play *play, unsigned int 
         return DPERR_NOCONNECTION;
     }
     EnterCriticalSection(&play->lock);
+    *player = play->own_player;
     copy_text(play->own_name, name ? name->short_name : "", sizeof(play->own_name));
     if (!play->is_host && play->peers[0].player) {
-        send_frame(&play->peers[0], KIND_NAME, play->own_player, HOST_PLAYER, play->own_name, sizeof(play->own_name));
+        result = send_frame(&play->peers[0], KIND_NAME, play->own_player, HOST_PLAYER, play->own_name,
+                            sizeof(play->own_name)) ? S_OK : E_OUTOFMEMORY;
     }
     LeaveCriticalSection(&play->lock);
-    *player = play->own_player;
-    return S_OK;
+    return result;
 }
 
 static HRESULT WINAPI play_destroy_player(struct direct_play *play, unsigned int player)
@@ -585,22 +625,22 @@ static HRESULT WINAPI play_destroy_player(struct direct_play *play, unsigned int
 }
 
 /* Every address that may have a game: in gpm2x.ini, this computer, and the local network. */
-static void ask_for_games(SOCKET socket)
+static int find_places(struct sockaddr_in *places)
 {
     struct sockaddr_in place = {AF_INET};
     struct addrinfo hint = {0}, *found;
     char hosts[500], *host, *colon;
-    unsigned int question = MARK;
+    int count = 0;
 
     place.sin_port = htons((u_short)port());
     place.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    sendto(socket, (char *)&question, sizeof(question), 0, (struct sockaddr *)&place, sizeof(place));
+    places[count++] = place;
     place.sin_addr.s_addr = htonl(INADDR_BROADCAST);
-    sendto(socket, (char *)&question, sizeof(question), 0, (struct sockaddr *)&place, sizeof(place));
+    places[count++] = place;
     GetPrivateProfileStringA("network", "hosts", "", hosts, sizeof(hosts), settings_file());
     hint.ai_family = AF_INET;
     hint.ai_socktype = SOCK_DGRAM;
-    for (host = strtok(hosts, ", "); host != NULL; host = strtok(NULL, ", ")) {
+    for (host = strtok(hosts, ", "); host != NULL && count < PLACES; host = strtok(NULL, ", ")) {
         place.sin_port = htons((u_short)port());
         colon = strchr(host, ':');
         if (colon) {
@@ -610,9 +650,10 @@ static void ask_for_games(SOCKET socket)
         if (getaddrinfo(host, NULL, &hint, &found) == 0) {
             place.sin_addr = ((struct sockaddr_in *)found->ai_addr)->sin_addr;
             freeaddrinfo(found);
-            sendto(socket, (char *)&question, sizeof(question), 0, (struct sockaddr *)&place, sizeof(place));
+            places[count++] = place;
         }
     }
+    return count;
 }
 
 typedef BOOL(CALLBACK *session_call)(const struct session *session, DWORD *timeout, DWORD flags, void *context);
@@ -620,6 +661,8 @@ typedef BOOL(CALLBACK *session_call)(const struct session *session, DWORD *timeo
 static HRESULT WINAPI play_list_sessions(struct direct_play *play, const struct session *wanted, DWORD timeout,
                                          session_call call, void *context, DWORD flags)
 {
+    struct sockaddr_in places[PLACES];
+    unsigned int question = MARK;
     unsigned char seen[16][8];
     struct session session = {sizeof(session)};
     struct sockaddr_in from;
@@ -627,7 +670,7 @@ static HRESULT WINAPI play_list_sessions(struct direct_play *play, const struct 
     struct timeval wait;
     BOOL yes = TRUE;
     DWORD start, passed;
-    int count = 0, asked = 0, from_size, i;
+    int count = 0, asked = 0, from_size, place_count, i;
     fd_set readable;
     SOCKET search;
 
@@ -639,10 +682,13 @@ static HRESULT WINAPI play_list_sessions(struct direct_play *play, const struct 
     }
     search = socket(AF_INET, SOCK_DGRAM, 0);
     setsockopt(search, SOL_SOCKET, SO_BROADCAST, (char *)&yes, sizeof(yes));
+    place_count = find_places(places); /* once, because a name that nobody knows takes seconds */
     start = GetTickCount();
     while ((passed = GetTickCount() - start) < 1200) {
         if (asked <= (int)(passed / 400)) { /* three times, since a question may get lost */
-            ask_for_games(search);
+            for (i = 0; i < place_count; i++) {
+                sendto(search, (char *)&question, sizeof(question), 0, (struct sockaddr *)&places[i], sizeof(places[i]));
+            }
             asked++;
         }
         FD_ZERO(&readable);
@@ -777,6 +823,12 @@ static HRESULT WINAPI play_receive(struct direct_play *play, unsigned int *from,
     return result;
 }
 
+/* A guest sends everything to the host, who passes it on. */
+static int is_receiver(const struct direct_play *play, const struct peer *peer, unsigned int to)
+{
+    return peer->is_known && (!play->is_host || to == 0 || peer->player == to);
+}
+
 static HRESULT WINAPI play_send(struct direct_play *play, unsigned int from, unsigned int to, DWORD flags, const void *data,
                                 DWORD size)
 {
@@ -792,16 +844,21 @@ static HRESULT WINAPI play_send(struct direct_play *play, unsigned int from, uns
     if (!play->is_open || play->is_lost) {
         result = DPERR_NOCONNECTION;
     } else if (to == play->own_player) {
-        put(play, play->own_player, to, data, size);
-        result = S_OK;
-    } else if (!play->is_host) {
-        send_frame(&play->peers[0], KIND_DATA, play->own_player, to, data, size);
-        result = S_OK;
+        result = put(play, play->own_player, to, data, size) ? S_OK : E_OUTOFMEMORY;
     } else {
+        /* First room for all: the game repeats a message that failed, and then nobody may have it yet. */
         for (i = 0; i < PEERS; i++) {
-            if (play->peers[i].is_known && (to == 0 || play->peers[i].player == to)) {
-                send_frame(&play->peers[i], KIND_DATA, play->own_player, to, data, size);
+            if (is_receiver(play, &play->peers[i], to)) {
                 result = S_OK;
+                if (!reserve(&play->peers[i].out, sizeof(struct frame) + size)) {
+                    result = E_OUTOFMEMORY;
+                    break;
+                }
+            }
+        }
+        for (i = 0; i < PEERS && result == S_OK; i++) {
+            if (is_receiver(play, &play->peers[i], to)) {
+                send_frame(&play->peers[i], KIND_DATA, play->own_player, to, data, size);
             }
         }
     }

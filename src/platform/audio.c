@@ -303,11 +303,16 @@ void audio_shut_down(void)
 {
     if (thread != NULL) {
         is_ending = 1;
-        SetEvent(wake);
-        WaitForSingleObject(thread, 1000);
-        waveOutClose(card);
-        thread = NULL;
         is_ready = 0;
+        SetEvent(wake);
+        if (WaitForSingleObject(thread, 1000) == WAIT_OBJECT_0) { /* else the thread still uses them */
+            waveOutClose(card);
+            CloseHandle(wake);
+            wake = NULL;
+            DeleteCriticalSection(&lock);
+        }
+        CloseHandle(thread);
+        thread = NULL;
     }
 }
 

@@ -1,7 +1,7 @@
 /* Replaces src/game/functions/start_race_clock.c.
  *
  * Changed: with the option smooth_race the timer of the race rings 40 times a second instead of 10. race_timer makes
- * correspondingly fewer steps.
+ * correspondingly fewer steps, counted from here.
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -30,6 +30,7 @@ int return_stalled_car(void);
 
 void start_race_clock(void)
 {
+    race_pace_start(GetTickCount());
     race_clock_needs_start = 0;
     race_clock_stopped = 1;
     if ((network.mode != 0) && (network.player != 0)) {

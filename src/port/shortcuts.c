@@ -107,6 +107,9 @@ int shortcut_pressed(unsigned int message, int key, int is_repeated)
     if (message == WM_SYSCHAR) {
         return key == VK_RETURN; /* or Windows beeps after Alt+Enter */
     }
+    if (message != WM_KEYDOWN && message != WM_SYSKEYDOWN) {
+        return 0;
+    }
     if (key == VK_F11 || (message == WM_SYSKEYDOWN && key == VK_RETURN)) {
         if (!is_repeated) {
             set_option(OPTION_FULL_SCREEN, !option(OPTION_FULL_SCREEN));

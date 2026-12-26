@@ -25,17 +25,14 @@ int write_link_packet(unsigned char kind, int size);
 /* Alone, the race follows the clock: see race_pace.c. */
 static void step_by_clock(void)
 {
-    static unsigned int last_time;
-    static int rest;
-    unsigned int now = GetTickCount();
-    int elapsed = option(OPTION_SMOOTH_RACE) ? (int)min(now - last_time, RACE_TICK) : RACE_TICK;
+    int passed = race_pace_elapsed(GetTickCount());
+    int elapsed = option(OPTION_SMOOTH_RACE) ? passed : RACE_TICK;
     int times = race_is_fast ? FAST_FORWARD : 1;
     unsigned char slider = race_speed;
     int steps;
 
-    last_time = now;
     if (race_view_on != 0) {
-        steps = race_steps_due(elapsed, max((slider - 3) >> 1, 1) * times, &rest);
+        steps = race_steps_due(elapsed, max((slider - 3) >> 1, 1) * times, &race_pace_rest);
         if (steps == 0) {
             return;
         }
@@ -47,7 +44,7 @@ static void step_by_clock(void)
         return;
     }
     /* Without the track, race_step chooses the number of steps itself. */
-    for (steps = race_steps_due(elapsed, times, &rest); steps > 0 && allocated_cars != 0 && (race_flags & 0x100) != 0; steps--) {
+    for (steps = race_steps_due(elapsed, times, &race_pace_rest); steps > 0 && allocated_cars != 0 && (race_flags & 0x100) != 0; steps--) {
         race_step();
     }
 }
