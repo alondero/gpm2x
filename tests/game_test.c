@@ -43,6 +43,8 @@
 
 extern char game_settings[], game_settings_end[], game_settings_at_start[];
 extern char currency_choice[], currency_choice_end[], currency_choice_at_start[];
+extern char game_folder[], last_file_name[];
+extern int drive_before_save, drive_before_load;
 extern char debug_kind_names[11][20], media_folder[], grouped_text[], currency_glyph, text_colour;
 extern char target_weather, weather_now, car_incident[], ui_mode;
 extern unsigned char session_type, season_number;
@@ -94,6 +96,7 @@ int straight_aids_bonus(int team, int seat);
 int team_in_position(int position);
 int write_game(int file);
 int write_game_data(int file);
+int save_or_load(int mode, char *name);
 void play_wave_file(unsigned int unused_flag, const char *name);
 void set_speech_path(const char *name);
 extern char sound_after_speech[], speech_file_name[];
@@ -624,6 +627,25 @@ static void check_save(void)
               || drivers[i].asking_price != saved_drivers[i].asking_price || drivers[i].wins != saved_drivers[i].wins;
     }
     same(wrong, 0, "drivers that differ");
+
+    /* The original never sets the drives that save_or_load returns to; its runtime only failed the change. Today's
+     * runtime ends the game when it is asked for a drive outside A to Z. */
+    {
+        char before[MAX_PATH], game[MAX_PATH], name[] = "game_test_auto.gps";
+        int saved;
+
+        GetCurrentDirectoryA(sizeof(before), before);
+        strcpy(game_folder, before);
+        strcpy(last_file_name, "none");
+        drive_before_save = drive_before_load = 0;
+        saved = save_or_load(1, name);
+        same(saved, 0, "a save with no drive to return to succeeds");
+        check(GetFileAttributesA(name) != INVALID_FILE_ATTRIBUTES, "the saved game is written");
+        check(GetCurrentDirectoryA(sizeof(game), game) != 0 && _stricmp(game, before) == 0,
+              "the folder is the same afterwards");
+        DeleteFileA(name);
+        DeleteFileA("squash.sss");
+    }
 }
 
 /* Whole games from a seed --------------------------------------------------------------------------------------- */
