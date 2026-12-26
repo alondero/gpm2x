@@ -17,6 +17,7 @@ void view_options_changed(void);
 void view_toggle_full_screen(void);
 void view_set_scale(int percent);
 int view_scale(void); /* of the main window, in percent */
+void view_repaint(HWND window);
 
 /* What the game's own calls become (compat.h, wing.c). */
 #ifndef GetClientRect /* with compat.h, windows.h has declared it under this name */
@@ -30,5 +31,6 @@ void view_fit(int width, int height, const RECT *client, RECT *shown);
 int view_to_game(int place, int start, int length, int game_length);
 void view_keep_shape(RECT *window, int edge, int frame_width, int frame_height, int width, int height);
 void view_snap(RECT *moving, const RECT *to, int distance);
+DWORD view_test_present_pixel(HWND window, int x, int y);
 
 #endif

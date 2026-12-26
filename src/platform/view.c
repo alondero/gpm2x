@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "hud.h"
 #include "options.h"
 #include "shortcuts.h"
 #include "view.h"
@@ -26,6 +27,12 @@ struct view {
     HDC copy;
     HBITMAP copy_bitmap;
     HGDIOBJ old_bitmap;
+    HDC present_dc;
+    HBITMAP present_bitmap;
+    HGDIOBJ present_old;
+    DWORD *present_bits;
+    int present_w, present_h;
+    int tracking_leave;
 };
 
 int __stdcall main_window_message(int window, int message, int wparam, int lparam);
@@ -320,8 +327,27 @@ void view_open(HWND window, int kind, int width, int height)
     }
 }
 
+static void free_present(struct view *view)
+{
+    if (view->present_dc) {
+        SelectObject(view->present_dc, view->present_old);
+        DeleteObject(view->present_bitmap);
+        DeleteDC(view->present_dc);
+        view->present_dc = NULL;
+        view->present_bitmap = NULL;
+        view->present_old = NULL;
+        view->present_bits = NULL;
+        view->present_w = 0;
+        view->present_h = 0;
+    }
+}
+
 static void close_view(struct view *view)
 {
+    if (view->window) {
+        hud_close_window(view->window);
+    }
+    free_present(view);
     if (view->copy) {
         SelectObject(view->copy, view->old_bitmap);
         DeleteObject(view->copy_bitmap);
@@ -492,17 +518,122 @@ static void show_part(const struct view *view, HDC target, int x, int y, int wid
     RestoreDC(target, saved);
 }
 
+static int ensure_present(struct view *view, HDC like, int width, int height)
+{
+    BITMAPINFO info;
+    void *bits = NULL;
+
+    if (width <= 0 || height <= 0) {
+        return 0;
+    }
+    if (view->present_dc != NULL && view->present_w == width && view->present_h == height) {
+        return 1;
+    }
+    free_present(view);
+    memset(&info, 0, sizeof(info));
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height; /* top-down 32-bit BGRA */
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    view->present_dc = CreateCompatibleDC(like);
+    view->present_bitmap = CreateDIBSection(like, &info, DIB_RGB_COLORS, &bits, NULL, 0);
+    if (view->present_dc == NULL || view->present_bitmap == NULL || bits == NULL) {
+        free_present(view);
+        return 0;
+    }
+    view->present_old = SelectObject(view->present_dc, view->present_bitmap);
+    view->present_bits = (DWORD *)bits;
+    view->present_w = width;
+    view->present_h = height;
+    return 1;
+}
+
+static int present_hd(struct view *view, HDC target)
+{
+    RECT client;
+    int cw, ch, shown_width, shown_height, whole;
+    HBRUSH bg;
+
+    GetClientRect(view->window, &client);
+    cw = client.right - client.left;
+    ch = client.bottom - client.top;
+    shown_width = view->shown.right - view->shown.left;
+    shown_height = view->shown.bottom - view->shown.top;
+    if (cw <= 0 || ch <= 0 || shown_width <= 0 || shown_height <= 0 || view->copy == NULL) {
+        return 0;
+    }
+    if (!ensure_present(view, target, cw, ch)) {
+        return 0;
+    }
+    bg = CreateSolidBrush(option(OPTION_MODERN_HUD) ? RGB(12, 14, 18) : RGB(0, 0, 0));
+    FillRect(view->present_dc, &client, bg);
+    DeleteObject(bg);
+
+    whole = shown_width % view->width == 0 && shown_height % view->height == 0;
+    if (option(OPTION_SMOOTH) && !whole) {
+        SetStretchBltMode(view->present_dc, HALFTONE);
+        SetBrushOrgEx(view->present_dc, 0, 0, NULL);
+    } else {
+        SetStretchBltMode(view->present_dc, COLORONCOLOR);
+    }
+    StretchBlt(view->present_dc, view->shown.left, view->shown.top, shown_width, shown_height, view->copy, 0, 0,
+               view->width, view->height, SRCCOPY);
+    hud_render(view->window, view->present_dc, view->present_bits, cw, ch, &view->shown, view->width, view->height,
+               view->kind == MAIN);
+    BitBlt(target, 0, 0, cw, ch, view->present_dc, 0, 0, SRCCOPY);
+    return 1;
+}
+
+void view_repaint(HWND window)
+{
+    struct view *view = find_view(window);
+    HDC dc;
+
+    if (view == NULL || view->copy == NULL) {
+        return;
+    }
+    dc = GetDC(view->window);
+    if (dc != NULL) {
+        if (hud_any_modern_option() && present_hd(view, dc)) {
+            ReleaseDC(view->window, dc);
+            return;
+        }
+        InvalidateRect(view->window, NULL, FALSE);
+        ReleaseDC(view->window, dc);
+    }
+}
+
 BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int source_x, int source_y, int source_width,
                int source_height)
 {
     struct view *view = find_view(WindowFromDC(target));
+    int modern = hud_any_modern_option();
 
-    if (view == NULL || !view->scaled || !make_copy(view, target)) {
+    if (view == NULL || (!view->scaled && !modern) || !make_copy(view, target)) {
         return draw(target, x, y, width, height, source, source_x, source_y, source_width, source_height);
     }
     draw(view->copy, x, y, width, height, source, source_x, source_y, source_width, source_height);
-    show_part(view, target, x, y, width, height);
+    if (modern && present_hd(view, target)) {
+        return TRUE;
+    }
+    if (view->scaled) {
+        show_part(view, target, x, y, width, height);
+    } else {
+        draw(target, x, y, width, height, view->copy, x, y, width, height);
+    }
     return TRUE;
+}
+
+DWORD view_test_present_pixel(HWND window, int x, int y)
+{
+    const struct view *view = find_view(window);
+
+    if (view == NULL || view->present_bits == NULL || x < 0 || y < 0 || x >= view->present_w || y >= view->present_h) {
+        return 0xFFFFFFFFu;
+    }
+    return view->present_bits[y * view->present_w + x];
 }
 
 BOOL WINAPI view_GetClientRect(HWND window, RECT *area)
@@ -583,8 +714,43 @@ static int view_message(struct view *view, UINT message, WPARAM wparam, LPARAM *
 
     *result = 0;
     if ((message >= WM_MOUSEMOVE && message <= WM_MBUTTONDBLCLK) && view->scaled) {
+        RECT client;
+        struct hud_hit_result hit;
+        GetClientRect(view->window, &client);
         x = (short)LOWORD(*lparam);
         y = (short)HIWORD(*lparam);
+        if (message == WM_MOUSEMOVE && hud_any_modern_option()) {
+            if (!view->tracking_leave) {
+                TRACKMOUSEEVENT tme;
+                tme.cbSize = sizeof(tme);
+                tme.dwFlags = TME_LEAVE;
+                tme.hwndTrack = view->window;
+                tme.dwHoverTime = 0;
+                TrackMouseEvent(&tme);
+                view->tracking_leave = 1;
+            }
+            if (hud_set_hover_pos(view->window, x, y, &client, &view->shown, view->width, view->height)) {
+                view_repaint(view->window);
+            }
+        }
+        if (view->kind == MAIN && option(OPTION_MODERN_HUD)
+            && hud_hit_test(view->window, x, y, &client, &view->shown, &hit)) {
+            if (hit.kind == HUD_HIT_MENU_TITLE || hit.kind == HUD_HIT_MENU_ROW || hit.kind == HUD_HIT_MENU_OUTSIDE) {
+                *lparam = MAKELPARAM(hit.game_x, hit.game_y);
+                return 0;
+            }
+            if (hit.kind == HUD_HIT_BAR_EMPTY) {
+                if (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN) {
+                    if (hud_dropdown_is_open(view->window)) {
+                        *lparam = MAKELPARAM(639, 459);
+                        return 0;
+                    }
+                    return 1;
+                }
+                *lparam = MAKELPARAM(hit.game_x, hit.game_y);
+                return 0;
+            }
+        }
         if ((message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN)
             && !(x >= view->shown.left && x < view->shown.right && y >= view->shown.top && y < view->shown.bottom)) {
             return 1; /* beside the picture */
@@ -592,6 +758,13 @@ static int view_message(struct view *view, UINT message, WPARAM wparam, LPARAM *
         *lparam = MAKELPARAM(view_to_game(x, view->shown.left, view->shown.right - view->shown.left, view->width),
                              view_to_game(y, view->shown.top, view->shown.bottom - view->shown.top, view->height));
         return 0;
+    }
+    if (message == WM_MOUSELEAVE) {
+        view->tracking_leave = 0;
+        if (hud_clear_hover(view->window)) {
+            view_repaint(view->window);
+        }
+        return 1;
     }
     switch (message) {
     case WM_KEYDOWN:
@@ -643,10 +816,12 @@ static int view_message(struct view *view, UINT message, WPARAM wparam, LPARAM *
         }
         return 0;
     case WM_ERASEBKGND:
-        if (!view->scaled) {
+        if (!view->scaled && !hud_any_modern_option()) {
             return 0;
         }
-        fill_bars(view, (HDC)wparam);
+        if (!hud_any_modern_option()) {
+            fill_bars(view, (HDC)wparam);
+        }
         *result = 1;
         return 1;
     }

@@ -21,6 +21,9 @@ No option changes the rules of the game or its random numbers.
 | `display` | `snap` | 1 | windows of the race stick to edges; hold Shift to prevent it |
 | `display` | `remember_places` | 1 | windows open where you left them; window and full screen each have their own places |
 | `display` | `message_scale` | 0 | size of the messages in percent: 0 follows the window |
+| `display` | `modern_hud` | 1 | reactive full-width HD top bar and dropdown menus |
+| `display` | `modern_fonts` | 1 | modern scalable TrueType fonts matching the game's motorsport style |
+| `display` | `vector_ui` | 1 | vectorised HD translucent glass buttons, panels, boxes, text fields and stat bars |
 | `game` | `skip_quit_question` | 0 | quit without being asked |
 | `game` | `shortcuts` | 1 | the keys below |
 | `game` | `smooth_race` | 1 | the cars move more often in smaller steps, at the same speed |
