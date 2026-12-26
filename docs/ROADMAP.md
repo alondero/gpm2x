@@ -10,16 +10,23 @@ Seen on Windows 11 on 2026-12-24, next to the original program with the same cli
 - Texts, dialogs and icons come from the player's `GPM2.EXE`.
 - No 256-colour mode, no CD and no compatibility settings are needed.
 
-Everything else is **not tried yet**: whole sessions, saving and loading, sound and music, films later in the game, the end of a season.
+Seen in Wine on Linux on 2026-12-26:
+
+- A race weekend through practice, qualifying, warm-up, formation lap, part of the race, the result, the podium and back to the desk with the next race. Each session was watched for a short time and then skipped.
+- Saving from the desk, the autosave, and loading it again.
+- Two copies in a network game: they find each other, share the saved game, and run free practice and qualifying with the cars at the same places.
+- Window sizes, the full screen, race windows, the page of options, the keys and a picture from a mod.
+
+**Not tried yet**: gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
 
 ## Next
 
-1. **Finish a race weekend** with `tools/run_game.py`, beside the original. Expect mistakes of the kinds listed below.
+1. **Windows.** Version `9c7daf2` built with Visual C++ 19.28 and passed all tests there. Still open: play with sound and on a high-DPI screen.
 2. **Compare results, not pictures.** Start both programs with the same random seed, run the same race and compare the cars at the end of each lap. This is the test that allows any later change to optimisation, floating point or types. `tests/game_test.c` already keeps the port the same as itself: a race that the computer plays out and three seasons, from fixed seeds. Still open are the comparison with the original and the race that runs lap by lap, which needs the track files.
-3. **Save and load.** A saved game has to go from the original to the port and back.
+3. **Saved games of the original.** One has to go from the original to the port and back.
 4. **One declaration for each variable.** Files of the game declare the same variable with different types. One header with one type each, first in gpm2-decomp, then lets the compiler find mistakes.
-5. **Comfort**: a larger window or the full screen, volume, settings in one file.
-6. **Network games.** Replace DirectPlay and the serial port with sockets, in `src/platform/network.c`.
+5. **Network games**: a whole race, a player who leaves in the middle, and checks on what arrives from other computers.
+6. **Mods**: choose them on the page of options; texts from files.
 7. **Other systems and 64 bits.** Addresses have to leave the `int` variables first. Then the platform layer can move to a library such as SDL.
 
 ## Kinds of mistakes to expect

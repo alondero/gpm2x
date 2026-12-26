@@ -1,0 +1,70 @@
+# Options
+
+Press **F10** in the game for the page with all options. gpm2x keeps them in `gpm2x.ini` beside `gpm2x.exe`; the environment variable `GPM2X_INI` can name another file.
+
+To play exactly as in 1996, switch on **Play exactly as in 1996** (`original=1`). It counts from the next start and turns every other option off, F10 included. What you chose stays in `gpm2x.ini`; to get it back, set `original=0` there.
+
+The options marked with a star on the page count from the next start. Until then the game goes on with the old choice.
+
+No option changes the rules of the game or its random numbers.
+
+| Section | Key | Default | What it does |
+|---|---|---|---|
+| `gpm2x` | `folder` | | the folder with your copy of the game |
+| `gpm2x` | `original` | 0 | 1 turns all options off (after a new start) |
+| `display` | `scale` | 0 | size of the window in percent: 0 fits the screen, 100 is the original |
+| `display` | `resize` | 1 | resize the window by its edges; the picture keeps its shape |
+| `display` | `full_screen` | 0 | full screen without a frame |
+| `display` | `smooth` | 1 | smooth pixels when the size is not a whole number |
+| `display` | `sharp_screen` | 1 | draw in real pixels when Windows enlarges programs (after a new start) |
+| `display` | `mini_windows` | 1 | the windows of the race grow with the main one and can be resized |
+| `display` | `snap` | 1 | windows of the race stick to edges; hold Shift to prevent it |
+| `display` | `remember_places` | 1 | windows open where you left them; window and full screen each have their own places |
+| `display` | `message_scale` | 0 | size of the messages in percent: 0 follows the window |
+| `game` | `skip_quit_question` | 0 | quit without being asked |
+| `game` | `shortcuts` | 1 | the keys below |
+| `game` | `smooth_race` | 1 | the cars move more often in smaller steps, at the same speed |
+| `game` | `autosave` | 3 | save at each race announcement as `SaveGame\Auto1.gps` (newest) to `Auto3.gps`; 0 to 10 |
+| `sound` | `mixer` | 1 | play music, effects and speech at the same time (after a new start) |
+| `sound` | `music`, `effects`, `speech` | 100 | volumes from 0 to 100 |
+| `network` | `sockets` | 1 | network games over TCP/IP (after a new start) |
+| `network` | `port` | 47630 | port of network games |
+| `network` | `hosts` | | addresses to look for games at, such as `192.168.1.20,example.org:47630`, besides the local network |
+| `mods` | `folders` | | folders inside `mods`, such as `season97,sounds`; the first one that has a file wins |
+
+## Keys
+
+F1 shows this list in the game.
+
+| Key | What it does |
+|---|---|
+| F10 | options |
+| F11, Alt+Enter | full screen |
+| Ctrl+1 to Ctrl+4 | window 1 to 4 times as large as the original |
+| Ctrl+S, Ctrl+O | save, open a saved game (at your desk) |
+| Pause | stop the race and go on, as Enter does |
+| F | fast forward on the track; the title of the window shows it, and each session starts without it |
+
+The game's own keys on the track stay: Enter, Left and Right, Space, P, O, W, =, 1 to 5, Escape.
+
+## Mods
+
+A mod is a folder in `mods` of the game folder. Its files take the place of those with the same name and subfolder:
+
+```
+GPM2\mods\season97\DEFAULTS.GPS
+GPM2\mods\season97\CARS\...
+```
+
+```ini
+[mods]
+folders=season97
+```
+
+Nothing in the game folder is overwritten. Texts and dialogs are inside `GPM2.EXE` and cannot be replaced this way.
+
+## Network games
+
+All players need gpm2x and the same game files. Career options → Link Play → TCP/IP; one player is Master, the others are Slaves. Games in the local network are found by themselves. Over the internet the Master opens TCP port 47630, and the others put the Master's address into `hosts`.
+
+The game trusts what the other computers send, as in 1996, and nothing is encrypted. Play only with people you know. Pause and fast forward are off, and saves of different versions do not mix.

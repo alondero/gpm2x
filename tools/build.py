@@ -75,7 +75,7 @@ def main(argv=None):
                       *([] if windows else ["-DCMAKE_TOOLCHAIN_FILE=" + str(ROOT / "cmake/linux.cmake")])])
     steps.append([cmake, "--build", str(BUILD)])
     if arguments.test:
-        steps.append([*([] if windows else ["xvfb-run", "-a"]), ctest, "--test-dir", str(BUILD), "--output-on-failure"])
+        steps.append([*([] if windows else ["xvfb-run", "-a"]), ctest, "--test-dir", str(BUILD), "--output-on-failure", "--parallel", "4"])
     for step in steps:
         done = subprocess.run(step, env=variables, shell=windows).returncode
         if done:

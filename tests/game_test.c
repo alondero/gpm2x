@@ -94,6 +94,10 @@ int straight_aids_bonus(int team, int seat);
 int team_in_position(int position);
 int write_game(int file);
 int write_game_data(int file);
+void play_wave_file(unsigned int unused_flag, const char *name);
+void set_speech_path(const char *name);
+extern char sound_after_speech[], speech_file_name[];
+extern unsigned int mixer_loaded;
 
 static int failures;
 
@@ -366,6 +370,65 @@ static void check_setup(void)
     same(straight_aids_bonus(2, 1), 0, "and not later");
 }
 
+static void make_file(const char *name)
+{
+    fclose(fopen(name, "wb"));
+}
+
+/* The game folder has the folders of the CD: wal, wav and spchexc. */
+static void check_sound_files(void)
+{
+    char before[MAX_PATH], folder[MAX_PATH];
+
+    GetCurrentDirectoryA(sizeof(before), before);
+    GetTempPathA(sizeof(folder) - 20, folder);
+    strcat(folder, "gpm2x_sounds");
+    CreateDirectoryA(folder, NULL);
+    SetCurrentDirectoryA(folder);
+    CreateDirectoryA("wal", NULL);
+    CreateDirectoryA("wav", NULL);
+    make_file("wal\\both.wav");
+    make_file("wav\\both.wav");
+    make_file("wal\\small.wav");
+    make_file("here.wav");
+
+    settings.game_options = 1;
+    play_wave_file(0, "both.wav");
+    check(_stricmp(sound_after_speech, "wal\\both.wav") == 0, "music comes from the folder wal");
+    settings.game_options = 3;
+    play_wave_file(0, "both.wav");
+    check(_stricmp(sound_after_speech, "wav\\both.wav") == 0, "better music comes from the folder wav");
+    play_wave_file(0, "small.wav");
+    check(_stricmp(sound_after_speech, "wal\\small.wav") == 0, "what is only in wal is played from there");
+    play_wave_file(0, "here.wav");
+    check(_stricmp(sound_after_speech, "here.wav") == 0, "a file in the game folder itself comes first");
+    mixer_loaded = 0;
+    set_speech_path("1.wav");
+    check(_stricmp(speech_file_name, "spchexc\\1.wav") == 0, "speech comes from the folder spchexc");
+
+    DeleteFileA("wal\\both.wav");
+    DeleteFileA("wav\\both.wav");
+    DeleteFileA("wal\\small.wav");
+    DeleteFileA("here.wav");
+    RemoveDirectoryA("wal");
+    RemoveDirectoryA("wav");
+    SetCurrentDirectoryA(before);
+    RemoveDirectoryA(folder);
+}
+
+/* reset_game_data reads past its table of 48 ids. That does no harm, because the others are numbered afterwards. */
+static void check_driver_ids(void)
+{
+    int i, wrong = 0;
+
+    new_game(1);
+    for (i = 48; i < 78; i++) {
+        wrong += drivers[i].id != i;
+    }
+    same(drivers[47].id, 0xf, "the last driver with an id from the table");
+    same(wrong, 0, "wrong ids among drivers 48 to 77");
+}
+
 static void check_network_players(void)
 {
     int i;
@@ -388,6 +451,15 @@ static void check_network_players(void)
     same(link_players[0].is_host, 1, "the new first player is the host");
     same(network.player, 1, "this computer's player moves up as well");
     network.players = network.player = 0;
+}
+
+int existing_link_service(int wanted, int count);
+
+/* Without a kind that exists, the size of the blocks of a file stays 0 and the host sends empty ones for ever. */
+static void check_link_choice(void)
+{
+    check(existing_link_service(1, 1) == 0, "a new player gets the only kind of connection, not the second one");
+    check(existing_link_service(1, 2) == 1, "a kind of connection that exists is kept");
 }
 
 static void check_small_searches(void)
@@ -496,6 +568,9 @@ static void check_functions(void)
     check_race_strength();
     check_setup();
     check_network_players();
+    check_sound_files();
+    check_driver_ids();
+    check_link_choice();
     check_small_searches();
     check_texts();
     check_pit_lane();

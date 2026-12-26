@@ -1,7 +1,16 @@
-/* The platform layer without the game: the packet check and drawing through WinG. */
+/* The platform layer without the game: the packet check, drawing through WinG, options, window sizes, the mixer, and how
+ * many steps the race makes.
+ */
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
+
+#include "../src/port/race_pace.h"
+#include "audio.h"
+#include "mods.h"
+#include "network.h"
+#include "options.h"
+#include "view.h"
 
 int __fastcall block_checksum(int count, int start, const unsigned char *data);
 HDC WINAPI WinGCreateDC(void);
@@ -50,6 +59,370 @@ static void check_colours(void)
           "they are black, red and white where the game expects them");
 }
 
+/* What view.c needs from the game. */
+int __stdcall main_window_message(int window, int message, int wparam, int lparam)
+{
+    return (int)DefWindowProcA((HWND)window, message, wparam, lparam);
+}
+
+int __stdcall child_window_message(int window, int message, int wparam, int lparam)
+{
+    return main_window_message(window, message, wparam, lparam);
+}
+
+int shortcut_pressed(unsigned int message, int key, int is_repeated)
+{
+    return 0;
+}
+
+static void check_options(void)
+{
+    char name[MAX_PATH], text[20];
+
+    check(option(OPTION_SMOOTH_RACE) == 0 && option(OPTION_SCALE) == 100 && option(OPTION_AUTOSAVE) == 0,
+          "before the options are read, everything is as in the original");
+    GetTempPathA(sizeof(name) - 20, name);
+    strcat(name, "gpm2x_test.ini");
+    DeleteFileA(name);
+    SetEnvironmentVariableA("GPM2X_INI", name);
+    load_options();
+    check(strcmp(settings_file(), name) == 0, "GPM2X_INI names the file");
+    check(option(OPTION_SMOOTH_RACE) == 1 && option(OPTION_AUTOSAVE) == 3, "without the file, the options have their defaults");
+    WritePrivateProfileStringA("display", "scale", "99999", name);
+    WritePrivateProfileStringA("sound", "music", "loud", name);
+    WritePrivateProfileStringA("game", "shortcuts", "0", name);
+    load_options();
+    check(option(OPTION_SCALE) == 800, "a number that is too high becomes the highest");
+    check(option(OPTION_MUSIC_VOLUME) == 100, "a word instead of a number changes nothing");
+    check(option(OPTION_SHORTCUTS) == 0, "an option can be turned off");
+    set_option(OPTION_MUSIC_VOLUME, 40);
+    GetPrivateProfileStringA("sound", "music", "", text, sizeof(text), name);
+    check(option(OPTION_MUSIC_VOLUME) == 40 && strcmp(text, "40") == 0, "a change counts at once and is written down");
+    set_option(OPTION_MIXER, 0);
+    GetPrivateProfileStringA("sound", "mixer", "", text, sizeof(text), name);
+    check(option(OPTION_MIXER) == 1 && strcmp(text, "0") == 0 && chosen_option(OPTION_MIXER) == 0,
+          "a change that needs a new start is only written down");
+    set_option(OPTION_ORIGINAL, 1);
+    check(option(OPTION_ORIGINAL) == 0 && option(OPTION_SCALE) == 800 && option(OPTION_NETWORK) == 1,
+          "so is original=1, and the running game keeps its options");
+    set_option(OPTION_MUSIC_VOLUME, 60);
+    check(option(OPTION_MIXER) == 1 && option(OPTION_MUSIC_VOLUME) == 60, "another change does not bring it in");
+    load_options();
+    check(option(OPTION_SCALE) == 100 && option(OPTION_MIXER) == 0 && option(OPTION_NETWORK) == 0
+              && option(OPTION_ORIGINAL) == 1, "original=1 turns everything off");
+    DeleteFileA(name);
+    load_options();
+}
+
+static int is_area(const RECT *area, int left, int top, int right, int bottom)
+{
+    return area->left == left && area->top == top && area->right == right && area->bottom == bottom;
+}
+
+static void check_view(void)
+{
+    RECT client = {0, 0, 1920, 1080}, shown, moving, fixed = {100, 100, 740, 560};
+    int i, missed = 0;
+
+    view_fit(640, 460, &client, &shown);
+    check(is_area(&shown, 208, 0, 1711, 1080), "a wide screen gets bars at the sides");
+    SetRect(&client, 0, 0, 640, 1000);
+    view_fit(640, 460, &client, &shown);
+    check(is_area(&shown, 0, 270, 640, 730), "a high one gets them above and below");
+
+    check(view_to_game(208, 208, 1503, 640) == 0 && view_to_game(1710, 208, 1503, 640) == 639, "the edges of the picture");
+    check(view_to_game(0, 208, 1503, 640) == 0 && view_to_game(1900, 208, 1503, 640) == 639, "a place beside it is its edge");
+    for (i = 0; i < 640; i++) {
+        missed += view_to_game(208 + (i * 1503 + 751) / 640, 208, 1503, 640) != i;
+    }
+    check(missed == 0, "the middle of each enlarged pixel belongs to that pixel");
+
+    SetRect(&moving, 0, 0, 1296, 700);
+    view_keep_shape(&moving, WMSZ_RIGHT, 16, 40, 640, 460);
+    check(is_area(&moving, 0, 0, 1296, 960), "the height follows the width");
+    SetRect(&moving, 0, 0, 700, 960);
+    view_keep_shape(&moving, WMSZ_BOTTOM, 16, 40, 640, 460);
+    check(is_area(&moving, 0, 0, 1296, 960), "the width follows the height");
+    SetRect(&moving, 0, 0, 1296, 1000);
+    view_keep_shape(&moving, WMSZ_TOPLEFT, 16, 40, 640, 460);
+    check(is_area(&moving, 0, 40, 1296, 1000), "the opposite corner stays where it is");
+
+    SetRect(&moving, 750, 110, 950, 310);
+    view_snap(&moving, &fixed, 14);
+    check(is_area(&moving, 740, 100, 940, 300), "a window is pulled to the right edge and the top of another one");
+    SetRect(&moving, 760, 200, 960, 400);
+    view_snap(&moving, &fixed, 14);
+    check(is_area(&moving, 760, 200, 960, 400), "but not from far away");
+    SetRect(&moving, 745, 700, 945, 900);
+    view_snap(&moving, &fixed, 14);
+    check(is_area(&moving, 745, 700, 945, 900), "nor when it is somewhere else in the other direction");
+}
+
+/* A WAV file of the game's kind: 8 bits, mono, 11025 Hz. */
+static int make_wave(unsigned char *file, int samples, unsigned char value, unsigned int claimed)
+{
+    static const unsigned char head[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0,
+        0, 1, 0, 1, 0, 0x11, 0x2B, 0, 0, 0x11, 0x2B, 0, 0, 1, 0, 8, 0, 'd', 'a', 't', 'a'};
+
+    memcpy(file, head, 44);
+    memcpy(file + 40, &claimed, 4);
+    memset(file + 44, value, samples);
+    return 44 + samples;
+}
+
+static void check_mixer(void)
+{
+    static unsigned char file[2000];
+    static short out[2 * 5000];
+    int size;
+
+    audio_test_without_card();
+    size = make_wave(file, 1000, 128 + 40, 1000);
+    check(audio_play_memory(CHANNEL_EFFECT, file, size), "a sound of the game can be played");
+    audio_mix(out, 3000);
+    check(out[0] == 40 * 256 && out[1] == 40 * 256 && out[5999] == 40 * 256, "it goes to both sides, as loud as it is");
+    audio_play_memory(CHANNEL_SPEECH, file, size);
+    audio_mix(out, 100);
+    check(out[100] == 80 * 256, "two sounds are added");
+    audio_play_memory(CHANNEL_MUSIC, file, size);
+    size = make_wave(file, 1000, 255, 1000);
+    audio_play_memory(CHANNEL_EFFECT, file, size);
+    audio_play_memory(CHANNEL_SPEECH, file, size);
+    audio_mix(out, 100);
+    check(out[100] == 32767, "too much is cut and does not turn over");
+    audio_mix(out, 5000);
+    check(out[9999] == 0 && !audio_is_playing(CHANNEL_EFFECT) && !audio_is_playing(CHANNEL_MUSIC), "1000 samples end in time");
+
+    size = make_wave(file, 1000, 128 + 40, 0x7FFFFFFF);
+    check(audio_play_memory(CHANNEL_EFFECT, file, size), "a file may claim to be longer than it is");
+    audio_pause(CHANNEL_EFFECT, 1);
+    audio_mix(out, 5000);
+    check(out[0] == 0 && audio_is_playing(CHANNEL_EFFECT), "a pause is silent and loses nothing");
+    audio_pause(CHANNEL_EFFECT, 0);
+    set_option(OPTION_EFFECTS_VOLUME, 50);
+    audio_options_changed();
+    audio_mix(out, 100);
+    check(out[50] == 20 * 256, "half the volume");
+    audio_stop(CHANNEL_EFFECT);
+    set_option(OPTION_EFFECTS_VOLUME, 100);
+    audio_options_changed();
+    check(!audio_play_memory(CHANNEL_EFFECT, "RIFF, but no sound", 18) && !audio_play_memory(CHANNEL_EFFECT, file, 30),
+          "something else is refused");
+}
+
+static void write_text(const char *name, const char *text)
+{
+    FILE *file = fopen(name, "wb");
+
+    fputs(text, file);
+    fclose(file);
+}
+
+static void check_mods(void)
+{
+    char before[MAX_PATH], folder[MAX_PATH], text[8] = "";
+    int file;
+
+    GetCurrentDirectoryA(sizeof(before), before);
+    GetTempPathA(sizeof(folder) - 20, folder);
+    strcat(folder, "gpm2x_mods");
+    CreateDirectoryA(folder, NULL);
+    SetCurrentDirectoryA(folder);
+    CreateDirectoryA("mods", NULL);
+    CreateDirectoryA("mods\\first", NULL);
+    CreateDirectoryA("mods\\second one", NULL);
+    write_text("both.pcx", "game");
+    write_text("mods\\first\\both.pcx", "1st");
+    write_text("mods\\second one\\both.pcx", "2nd");
+    write_text("mods\\second one\\new.pcx", "new");
+    WritePrivateProfileStringA("mods", "folders", "first, second one ,missing", settings_file());
+    find_mods();
+    file = mod_lopen("both.pcx", OF_READ);
+    _lread(file, text, 3);
+    _lclose(file);
+    check(strcmp(text, "1st") == 0, "the first mod with a file wins");
+    check(strstr(mod_file("new.pcx"), "second one") != NULL, "a second mod adds files");
+    check(strcmp(mod_file("none.pcx"), "none.pcx") == 0, "what no mod has is that of the game");
+    check(strcmp(mod_file("C:\\both.pcx"), "C:\\both.pcx") == 0, "a full name is left alone");
+    file = mod_lopen("both.pcx", OF_READWRITE);
+    _lread(file, text, 3);
+    _lclose(file);
+    check(strcmp(text, "gam") == 0, "a file that is written to is that of the game");
+    WritePrivateProfileStringA("mods", "folders", "..\\mods\\first", settings_file());
+    find_mods();
+    check(strcmp(mod_file("both.pcx"), "both.pcx") == 0, "a mod cannot lead out of its folder");
+    WritePrivateProfileStringA("mods", NULL, NULL, settings_file());
+    find_mods();
+    DeleteFileA("both.pcx");
+    DeleteFileA("mods\\first\\both.pcx");
+    DeleteFileA("mods\\second one\\both.pcx");
+    DeleteFileA("mods\\second one\\new.pcx");
+    RemoveDirectoryA("mods\\first");
+    RemoveDirectoryA("mods\\second one");
+    RemoveDirectoryA("mods");
+    SetCurrentDirectoryA(before);
+    RemoveDirectoryA(folder);
+}
+
+/* Network games: three players in one program, called the way the game does it, by the place in the table. */
+#define RELEASE(play) ((ULONG(WINAPI *)(void *))(*(void ***)(play))[2])(play)
+#define CREATE_PLAYER(play, id, name) \
+    ((HRESULT(WINAPI *)(void *, int *, void *, void *, void *, int, int))(*(void ***)(play))[6])(play, id, name, 0, 0, 0, 0)
+#define LIST_SESSIONS(play, call) \
+    ((HRESULT(WINAPI *)(void *, void *, int, void *, void *, int))(*(void ***)(play))[13])(play, NULL, 0, call, NULL, 0)
+#define PLAYER_NAME(play, id, name, size) \
+    ((HRESULT(WINAPI *)(void *, int, void *, int *))(*(void ***)(play))[21])(play, id, name, size)
+#define SESSION(play, session, size) ((HRESULT(WINAPI *)(void *, void *, int *))(*(void ***)(play))[22])(play, session, size)
+#define OPEN(play, session, flags) ((HRESULT(WINAPI *)(void *, void *, int))(*(void ***)(play))[24])(play, session, flags)
+#define RECEIVE(play, from, to, data, size) \
+    ((HRESULT(WINAPI *)(void *, int *, int *, int, void *, int *))(*(void ***)(play))[25])(play, from, to, 1, data, size)
+#define SEND(play, from, to, data, size) \
+    ((HRESULT(WINAPI *)(void *, int, int, int, const void *, int))(*(void ***)(play))[26])(play, from, to, 1, data, size)
+
+static int found_session[20], sessions_found;
+static char found_name[64];
+
+static BOOL CALLBACK note_session(const int *session, int *timeout, int flags, void *context)
+{
+    if ((flags & 1) == 0) {
+        memcpy(found_session + 2, session + 2, 16);
+        found_session[0] = 80;
+        strcpy(found_name, (char *)session[12]);
+        sessions_found++;
+    }
+    return TRUE;
+}
+
+static BOOL CALLBACK note_service(const void *id, const char *name, DWORD major, DWORD minor, void *context)
+{
+    strcpy(context, name);
+    return TRUE;
+}
+
+/* The next message within two seconds; returns its size, or -1. */
+static int next_message(void *play, int *from, void *data)
+{
+    int tries, size, to;
+
+    for (tries = 0; tries < 200; tries++) {
+        size = 25000;
+        if (RECEIVE(play, from, &to, data, &size) == S_OK) {
+            return size;
+        }
+        Sleep(10);
+    }
+    return -1;
+}
+
+static void check_network(void)
+{
+    static int event[7000], large[6000];
+    void *host, *first, *second;
+    int session[20] = {80, 0x44}, name[4] = {16}, id = 0, first_id = 0, second_id = 0, from, size, i;
+    int nobody[20] = {80, 0, 0x0100007F, 0x54BA}; /* 127.0.0.1, port 47700 */
+    DWORD start;
+    char text[80] = "";
+
+    WritePrivateProfileStringA("network", "port", "47699", settings_file()); /* not that of a game somebody plays */
+    set_option(OPTION_NETWORK, 0);
+    load_options();
+    DirectPlayEnumerateA_0053a048(note_service, text);
+    check(text[0] == 0 && DirectPlayCreate(NULL, &host, NULL) != S_OK, "without the option there is no network");
+    set_option(OPTION_NETWORK, 1);
+    load_options();
+    DirectPlayEnumerateA_0053a048(note_service, text);
+    check(strstr(text, "TCP") != NULL, "one kind of connection");
+    if (DirectPlayCreate(NULL, &host, NULL) != S_OK || DirectPlayCreate(NULL, &first, NULL) != S_OK
+        || DirectPlayCreate(NULL, &second, NULL) != S_OK) {
+        check(0, "a network game can be made");
+        return;
+    }
+    start = GetTickCount();
+    check(OPEN(first, nobody, 1) != S_OK && GetTickCount() - start < 4000, "a computer without a game is noticed in time");
+    session[12] = (int)"GPM2 on Test";
+    check(OPEN(host, session, 2) == S_OK, "a game can be hosted");
+    name[2] = (int)"Host";
+    CREATE_PLAYER(host, &id, name);
+    LIST_SESSIONS(first, note_session);
+    check(sessions_found == 1 && strcmp(found_name, "GPM2 on Test") == 0, "it is found once, with its name");
+    check(OPEN(first, found_session, 1) == S_OK && OPEN(second, found_session, 1) == S_OK, "two others join it");
+    name[2] = (int)"Anna";
+    CREATE_PLAYER(first, &first_id, name);
+    size = next_message(host, &from, event);
+    check(size > 0 && from == 0 && event[0] == 3 && event[2] == first_id && strcmp((char *)event[8], "Anna") == 0,
+          "the host hears who came");
+    name[2] = (int)"A name that is much longer than twenty letters";
+    CREATE_PLAYER(second, &second_id, name);
+    size = next_message(host, &from, event);
+    check(event[2] == second_id && strlen((char *)event[8]) == 19, "a long name is cut, because the game keeps 20 letters");
+    size = 80;
+    check(PLAYER_NAME(host, first_id, event, &size) == S_OK && strcmp((char *)event[2], "Anna") == 0, "names can be asked for");
+    size = 0;
+    check(SESSION(second, NULL, &size) == (HRESULT)0x8877001E && size > 80 && SESSION(second, event, &size) == S_OK
+              && strcmp((char *)event[12], "GPM2 on Test") == 0, "a guest knows the name of the game");
+
+    check(SEND(host, id, first_id, "hello", 6) == S_OK && next_message(first, &from, event) == 6 && from == id
+              && strcmp((char *)event, "hello") == 0, "the host talks to a guest");
+    SEND(first, first_id, second_id, "psst", 5);
+    check(next_message(second, &from, event) == 5 && from == first_id, "one guest talks to the other");
+    SEND(second, second_id, 0, "all", 4);
+    check(next_message(host, &from, event) == 4 && from == second_id && next_message(first, &from, event) == 4
+              && from == second_id, "a guest talks to everybody");
+    size = 25000;
+    check(RECEIVE(second, &from, &i, event, &size) == (HRESULT)0x887700BE, "and does not hear itself");
+
+    for (i = 0; i < 6000; i++) {
+        large[i] = i * 7919;
+    }
+    network_test_no_memory(1);
+    check(SEND(host, id, first_id, large, 24000) != S_OK, "a message that finds no memory is reported");
+    check(SEND(host, id, 0, large, 24000) != S_OK, "one to everybody as well");
+    network_test_no_memory(0);
+    SEND(host, id, 0, "still here", 11);
+    check(next_message(first, &from, event) == 11 && strcmp((char *)event, "still here") == 0
+              && next_message(second, &from, event) == 11, "and what is sent after it arrives whole");
+    for (i = 0; i < 200; i++) {
+        large[0] = i;
+        SEND(host, id, first_id, large, 24000);
+    }
+    for (i = 0; i < 200; i++) {
+        size = next_message(first, &from, event);
+        if (size != 24000 || event[0] != i || memcmp(event + 1, large + 1, 23996) != 0) {
+            break;
+        }
+    }
+    check(i == 200, "4.8 megabytes, as a saved game would be, arrive whole and in order");
+    check(SEND(host, id, first_id, large, 24001) != S_OK, "a message that the game could not take is refused");
+
+    RELEASE(first);
+    check(next_message(host, &from, event) > 0 && event[0] == 5 && event[2] == first_id, "the host notices that a guest left");
+    RELEASE(host);
+    check(next_message(second, &from, event) > 0 && event[0] == 5 && next_message(second, &from, event) > 0
+              && event[0] == 0x31, "and a guest that the host left");
+    check(SEND(second, second_id, id, "?", 2) != S_OK, "then nothing can be sent");
+    RELEASE(second);
+}
+
+static void check_pace(void)
+{
+    static const int times[] = {25, 16, 31, 100, 47, 0, 15, 16};
+    int rest = 0, steps = 0, milliseconds = 0, i;
+
+    for (i = 0; i < 8000; i++) {
+        steps += race_steps_due(times[i % 8], 13, &rest);
+        milliseconds += times[i % 8];
+    }
+    check(steps == milliseconds * 13 / 100, "however often the timer rings, the race makes the same steps in the same time");
+    race_pace_rest = 5;
+    race_pace_start(70000);
+    check(race_pace_rest == 0 && race_pace_elapsed(70016) == 16 && race_pace_elapsed(70041) == 25,
+          "after a pause the race goes on with the time since then");
+    rest = 0;
+    check(race_steps_due(60000, 13, &rest) == 13, "a race that stood still does not catch up");
+    check((race_speed_for(1) - 3) >> 1 == 1 && (race_speed_for(33) - 3) >> 1 == 33 && race_speed_for(1000) <= 255,
+          "race_step gets the wanted steps from its one byte");
+}
+
 int main(void)
 {
     struct { BITMAPINFOHEADER header; RGBQUAD colours[256]; } info = {0};
@@ -58,6 +431,12 @@ int main(void)
     HBITMAP bitmap;
     HDC dc;
 
+    check_options();
+    check_view();
+    check_mixer();
+    check_pace();
+    check_mods();
+    check_network();
     check_sort();
     check_colours();
     check(block_checksum(9, 0, (const unsigned char *)"123456789") == 0x31C3, "the packet check is the one of XMODEM");
@@ -78,5 +457,6 @@ int main(void)
     bits[640 * 2 + 5] = 7;
     GdiFlush();
     check(GetPixel(dc, 5, 2) == RGB(10, 20, 30), "a byte in memory is a pixel of that colour, counted from the top");
+    DeleteFileA(settings_file());
     return failures != 0;
 }

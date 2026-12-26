@@ -2,13 +2,17 @@
 
     python tools/run_game.py 2,6 --output build/shots
     python tools/run_game.py 3,5 --do 4:click:320,200 --do 4.5:key:27
+    python tools/run_game.py 3 --option display.scale=200 --option sound.mixer=0
 
 The game folder comes from GPM2_FOLDER, else from ../gpm2-decomp/GPM2. Exit code 1 means that the game ended or hung.
+The options come from a new gpm2x.ini in the output folder, not from the player's: the defaults (docs/OPTIONS.md) but for a
+window of the original size, so that places in the window are those of the pictures.
 On Linux the game runs in Wine on a screen that nobody sees. A picture shows that whole screen, and a game that hangs is
 not noticed there. Without the files of the game, the picture shows its message that they are missing.
 Saves go into the game folder, so point it to a copy when a test saves. Pictures show the original artwork: keep them out of Git.
 """
 import argparse
+import configparser
 import ctypes
 import os
 import shutil
@@ -28,7 +32,7 @@ if WINDOWS:
         function.restype = ctypes.c_void_p
 # Windows numbers of keys that have another name on Linux; letters and digits are the same.
 LINUX_KEYS = {8: "BackSpace", 9: "Tab", 13: "Return", 27: "Escape", 32: "space", 37: "Left", 38: "Up", 39: "Right",
-              40: "Down", **{111 + number: "F%d" % number for number in range(1, 13)}}
+              40: "Down", 16: "shift", 17: "ctrl", **{111 + number: "F%d" % number for number in range(1, 13)}}
 WM_KEYDOWN, WM_KEYUP, WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP = 0x100, 0x101, 0x200, 0x201, 0x202
 SRCCOPY = 0x00CC0020
 
@@ -118,36 +122,68 @@ def linux_act(action):
         x, y = value.split(",")
         command = ["mousemove", "--window", top[-1], x, y, "click", "1"]
     elif kind == "key":
-        command = ["key", LINUX_KEYS.get(int(value)) or chr(int(value)).lower()]
+        command = ["key", "+".join(LINUX_KEYS.get(int(key)) or chr(int(key)).lower() for key in value.split("+"))]
+    elif kind == "drag":
+        x, y, to_x, to_y = value.split(",")
+        command = ["mousemove", x, y, "mousedown", "1", "mousemove", to_x, to_y, "sleep", "0.2", "mouseup", "1"]
     else:
         raise SystemExit("unknown action %s" % action)
     subprocess.run(["xdotool", *command], check=True)
+
+
+def wine_name(path):
+    return "Z:" + str(Path(path).resolve()).replace("/", "\\")
+
+
+def write_options(path, lines):
+    options = configparser.ConfigParser()
+    for line in lines:
+        name, _, value = line.partition("=")
+        section, _, key = name.partition(".")
+        if not options.has_section(section):
+            options.add_section(section)
+        options.set(section, key, value)
+    with path.open("w") as file:
+        options.write(file, space_around_delimiters=False)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("seconds", help="when to take pictures, such as 2,6")
     parser.add_argument("--do", action="append", default=[], metavar="SECOND:ACTION",
-                        help="click:X,Y inside the window, or key:NUMBER of a virtual key")
+                        help="click:X,Y inside the window, or key:NUMBER of a virtual key; only on Linux key:17+83 (Ctrl+S) "
+                             "and drag:X,Y,X,Y on the screen")
+    parser.add_argument("--option", action="append", default=[], metavar="SECTION.KEY=VALUE", help="a line of gpm2x.ini")
+    parser.add_argument("--screen", default="1024x768", help="size of the unseen screen on Linux")
+    parser.add_argument("--desktop", action="store_true", help="run the window manager openbox as well, for focus and frames")
+    parser.add_argument("--keep-options", action="store_true", help="go on with the gpm2x.ini of the run before")
     parser.add_argument("--output", type=Path, default=ROOT / "build/shots")
     parser.add_argument("--program", type=Path, default=ROOT / "build/gpm2x.exe")
     arguments = parser.parse_args(argv)
+    arguments.output.mkdir(parents=True, exist_ok=True)
     if not WINDOWS and "GPM2X_SCREEN" not in os.environ:
         missing = [name for name in ("wine", "xvfb-run", "import", "xdotool") if not shutil.which(name)]
         if missing:
             raise SystemExit("missing: %s. Run: sudo bash tools/cloud/setup.sh (docs/CLOUD.md)" % ", ".join(missing))
-        return subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1024x768x24", sys.executable, __file__,
+        return subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 %sx24" % arguments.screen, sys.executable, __file__,
                                *(sys.argv[1:] if argv is None else argv)], env=dict(os.environ, GPM2X_SCREEN="1")).returncode
     plan = [(float(second), None) for second in arguments.seconds.split(",")]
     plan += [(float(text.split(":", 1)[0]), text.split(":", 1)[1]) for text in arguments.do]
     folder = os.environ.get("GPM2_FOLDER") or str(ROOT.parent / "gpm2-decomp/GPM2")
-    arguments.output.mkdir(parents=True, exist_ok=True)
+    settings = (arguments.output / "gpm2x.ini").resolve()
+    if not arguments.keep_options or not settings.exists():
+        write_options(settings, ["display.scale=100", *arguments.option])
+    desktop = None
     if WINDOWS:
-        game = subprocess.Popen([str(arguments.program)], env=dict(os.environ, GPM2_FOLDER=folder))
+        game = subprocess.Popen([str(arguments.program)], env=dict(os.environ, GPM2_FOLDER=folder, GPM2X_INI=str(settings)))
     else:
         # Wine shows the files of Linux as drive Z. It crashes when TMPDIR is set (cmake/linux.cmake).
-        variables = dict(os.environ, GPM2_FOLDER="Z:" + str(Path(folder).resolve()).replace("/", "\\"), WINEDEBUG="-all")
+        variables = dict(os.environ, GPM2_FOLDER=wine_name(folder), GPM2X_INI=wine_name(settings),
+                         WINEDEBUG=os.environ.get("WINEDEBUG", "-all"))
         variables.pop("TMPDIR", None)
+        if arguments.desktop:
+            desktop = subprocess.Popen(["openbox"], stderr=subprocess.DEVNULL)
+            time.sleep(0.5)
         game = subprocess.Popen(["wine", str(arguments.program)], env=variables)
     start, hung = time.monotonic(), False
     try:
@@ -175,6 +211,8 @@ def main(argv=None):
     finally:
         if game.poll() is None:
             game.kill()
+        if desktop:
+            desktop.kill()
 
 
 if __name__ == "__main__":

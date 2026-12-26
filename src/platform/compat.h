@@ -25,4 +25,10 @@
 #define GetSystemPaletteUse screen_GetSystemPaletteUse
 #define GetSystemPaletteEntries screen_GetSystemPaletteEntries
 
+/* The size that the game believes a window has (src/platform/view.c). */
+#define GetClientRect view_GetClientRect
+
+/* Mods may have the file (src/platform/mods.c). */
+#define _lopen mod_lopen
+
 #endif

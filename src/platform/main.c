@@ -3,6 +3,8 @@
 #include <string.h>
 #include <windows.h>
 
+#include "mods.h"
+#include "options.h"
 #include "original.h"
 
 #define TAG_PLAYER_PICTURE 0x00719A20 /* virtual address in the original */
@@ -25,7 +27,7 @@ static int is_game_folder(const char *folder)
 /* The folder in GPM2_FOLDER, the folder in gpm2x.ini beside the program, the program's own folder, the current folder. */
 static int enter_game_folder(void)
 {
-    char own[MAX_PATH], settings[MAX_PATH], folder[MAX_PATH];
+    char own[MAX_PATH], folder[MAX_PATH];
     char *end;
 
     if (GetEnvironmentVariableA("GPM2_FOLDER", folder, sizeof(folder)) != 0 && is_game_folder(folder)) {
@@ -36,11 +38,9 @@ static int enter_game_folder(void)
     if (end) {
         *end = 0;
     }
-    if (snprintf(settings, sizeof(settings), "%s\\gpm2x.ini", own) < (int)sizeof(settings)) {
-        GetPrivateProfileStringA("gpm2x", "folder", "", folder, sizeof(folder), settings);
-        if (is_game_folder(folder)) {
-            return SetCurrentDirectoryA(folder);
-        }
+    GetPrivateProfileStringA("gpm2x", "folder", "", folder, sizeof(folder), settings_file());
+    if (is_game_folder(folder)) {
+        return SetCurrentDirectoryA(folder);
     }
     if (is_game_folder(own)) {
         return SetCurrentDirectoryA(own);
@@ -48,15 +48,29 @@ static int enter_game_folder(void)
     return is_game_folder(".");
 }
 
+/* Else Windows enlarges the finished picture on a screen with many pixels, which blurs it. */
+static void ask_for_sharp_windows(void)
+{
+    BOOL(WINAPI * set_aware)(void) = (void *)GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDPIAware");
+
+    if (option(OPTION_SHARP_SCREEN) && set_aware != NULL) {
+        set_aware();
+    }
+}
+
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, LPSTR text, int show_command)
 {
     const char *problem = "The files of Grand Prix Manager 2 were not found.\n\nPut gpm2x.exe into the folder with "
                           "GPM2.EXE, or name that folder in gpm2x.ini:\n\n[gpm2x]\nfolder=C:\\GPM2";
 
+    load_options();
+    ask_for_sharp_windows();
     if (!enter_game_folder() || !open_original(&problem)) {
         MessageBoxA(NULL, problem, "gpm2x", MB_ICONERROR);
         return 1;
     }
+    find_mods();
+    CreateDirectoryA("SaveGame", NULL); /* the original's installer made it, and the game saves there */
     memcpy(game_settings, game_settings_at_start, game_settings_end - game_settings);
     memcpy(currency_choice, currency_choice_at_start, currency_choice_end - currency_choice);
     read_original(TAG_PLAYER_PICTURE, tag_player_picture, sizeof(tag_player_picture));

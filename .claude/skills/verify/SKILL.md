@@ -39,6 +39,8 @@ python3 tools/run_game.py 10.5,13,15,17,19,21,23,25,27,40 --output build/shots \
 | 27 | the track, no car yet | the three lights at the lower right |
 | 40 | a small blue car on the circuit | |
 
+The game runs with the default options, but for a window of the original size. `--option display.scale=200` sets one, `--screen 1600x1200` makes the screen larger, `--desktop` adds a window manager (package `openbox`), which dragging and the focus of race windows need, and `--option gpm2x.original=1` must look and behave as in 1996.
+
 Look at every picture: exit code 0 only says that the game did not end. Places are inside the window of 640 by 460, and `--do 5:key:13` presses a key. On Linux a picture shows the whole screen of 1024 by 768, with the window at 195,148; `convert 27.png -crop 640x460+195+148 +repage track.png` cuts it out.
 
 Pictures show original artwork. Keep them and the copy of the game under `build/`, which Git ignores, or outside the repository.
@@ -52,6 +54,8 @@ If the change was not meant to alter results, it is a mistake: fix the change, n
 ## Traps
 
 - A test that runs into its time limit usually waits for a message box. The game shows one when a team belongs to a player (`teams[i].control == 1`).
+- Places for clicks count from the first window called Grand Prix Manager 2. In a network game the chat window has that name as well.
+- The buttons beside the telephone on the track change with `=`; keys 1 to 5 press those on show.
 - `cars` is a pointer that `allocate_race` fills; texts are empty without `GPM2.EXE`.
 - One page behind in the pictures? A click came while a page was still fading and was spent on the page before. The title page also leaves by itself after 7 seconds. Move the times apart; the game is not at fault.
 - Speckled blue on the car of the main desk is in the original picture `MAIN3.PCX`.

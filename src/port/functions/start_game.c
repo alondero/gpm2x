@@ -2,7 +2,7 @@
  *
  * Changed: the game no longer asks for a screen with 256 colours. It draws into bitmaps with a colour table of their
  * own, which Windows shows on any screen. The window is as large as the picture of 640 by 460 needs with the borders
- * of today, and can be minimised.
+ * of today, and can be minimised. src/platform/view.c then shows that picture in any size.
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -12,6 +12,7 @@
 #define time time_hidden
 #include <windows.h>
 #include <time.h>
+#include "../../platform/view.h"
 #undef WinGGetDIBPointer
 #undef srand
 #undef strcpy
@@ -32,7 +33,6 @@ extern unsigned int old_bitmap;
 extern unsigned int command_line_save;
 extern char app_title[];
 int set_dib_colours(void);
-LRESULT main_window_message();
 int use_game_palette(void);
 int load_common_pictures(void);
 int find_game_folder(void);
@@ -84,7 +84,7 @@ unsigned int start_game(HINSTANCE instance, int previous_instance, int show_comm
         window_class_8.hbrBackground = (HBRUSH)0x6;
         window_class_8.hInstance = instance;
         window_class_8.style = 0x1003;
-        window_class_8.lpfnWndProc = (void *)main_window_message;
+        window_class_8.lpfnWndProc = view_main_proc;
         window_class_8.cbWndExtra = 0;
         window_class_8.cbClsExtra = 0;
         if ((unsigned int)RegisterClassA(&window_class_8) == 0) {
@@ -100,6 +100,7 @@ unsigned int start_game(HINSTANCE instance, int previous_instance, int show_comm
     AdjustWindowRect(&frame, WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
     main_window = CreateWindowExA(0, app_title, app_title, WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT,
         CW_USEDEFAULT, frame.right - frame.left, frame.bottom - frame.top, (HWND)0x0, (HMENU)0x0, instance, (LPVOID)0x0);
+    view_open((HWND)main_window, 0, 0x280, 0x1cc);
     window_dc = GetDC(main_window);
     ShowWindow(main_window, show_command);
     memory_dc = create_memory_dc();

@@ -33,6 +33,10 @@ foreach(source IN LISTS port_sources)
     list(REMOVE_ITEM game_sources "${imported}")
 endforeach()
 
+# Beside the replacements, src/port/ has parts of the game that the original did not have.
+file(GLOB added_sources CONFIGURE_DEPENDS src/port/*.c)
+list(APPEND port_sources ${added_sources})
+
 # src/game/variables.asm holds these records in their place; see src/platform/main.c.
 set_source_files_properties(src/game/data/season.c PROPERTIES COMPILE_DEFINITIONS
     "game_settings=game_settings_at_start;currency_choice=currency_choice_at_start")
@@ -79,16 +83,18 @@ add_library(platform OBJECT ${platform_sources})
 if(NOT MSVC)
     target_compile_options(platform PRIVATE -fms-extensions) # for the linker names in src/platform/clang.c
 endif()
-set(windows_libraries user32 gdi32 winmm comdlg32 shell32 kernel32 $<$<BOOL:${MSVC}>:legacy_stdio_definitions>)
+set(windows_libraries ws2_32 user32 gdi32 winmm comdlg32 shell32 kernel32 $<$<BOOL:${MSVC}>:legacy_stdio_definitions>)
 add_executable(gpm2x WIN32 $<TARGET_OBJECTS:platform> $<TARGET_OBJECTS:game>)
 target_link_libraries(gpm2x PRIVATE ${windows_libraries})
 target_link_options(gpm2x PRIVATE ${program_layout} ${program_map})
 set_target_properties(gpm2x PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 enable_testing()
-add_executable(platform_test tests/platform_test.c src/platform/runtime.c src/platform/screen.c src/platform/wing.c)
+add_executable(platform_test tests/platform_test.c src/platform/runtime.c src/platform/screen.c src/platform/wing.c
+    src/platform/view.c src/platform/options.c src/platform/audio.c src/platform/mods.c src/platform/network.c
+    src/port/race_pace.c)
 target_include_directories(platform_test PRIVATE src/platform)
-target_link_libraries(platform_test PRIVATE user32 gdi32)
+target_link_libraries(platform_test PRIVATE ws2_32 user32 gdi32 winmm)
 add_test(NAME platform COMMAND platform_test)
 add_executable(layout_test tests/layout_test.c ${variables})
 target_include_directories(layout_test PRIVATE src/game/include)
