@@ -20,10 +20,21 @@ static int folder_length(const char *folder)
 int is_game_folder(const char *folder)
 {
     char name[MAX_PATH];
+    const char *separator;
+    DWORD attributes;
     int length = folder_length(folder);
+    int written;
 
-    return length != 0 && snprintf(name, sizeof(name), "%.*s\\GPM2.EXE", length, folder) < (int)sizeof(name)
-        && GetFileAttributesA(name) != INVALID_FILE_ATTRIBUTES;
+    if (length == 0) {
+        return 0;
+    }
+    separator = folder[length - 1] == '\\' || folder[length - 1] == '/' ? "" : "\\";
+    written = snprintf(name, sizeof(name), "%.*s%sGPM2.EXE", length, folder, separator);
+    if (written <= 0 || written >= (int)sizeof(name)) {
+        return 0;
+    }
+    attributes = GetFileAttributesA(name);
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
 /* The first word of text, without the quotes around a path that has spaces. */
@@ -32,6 +43,9 @@ static int first_word(const char *text, char *word, int size)
     const char *at = text;
     int length = 0;
 
+    if (text == NULL) {
+        return 0;
+    }
     while (*at == ' ' || *at == '\t') {
         at++;
     }
@@ -55,52 +69,57 @@ static int first_word(const char *text, char *word, int size)
     return length != 0;
 }
 
-int game_folder_from_command_line(const char *text, char *folder, int size)
+int named_game_folder(const char *path, char *folder, int size)
 {
-    char word[MAX_PATH];
+    const char *base;
     char *end, *slash;
-    DWORD attributes;
     int length;
 
-    if (!first_word(text, word, sizeof(word))) {
+    if (path == NULL || path[0] == 0) {
         return 0;
     }
-    if (is_game_folder(word)) {
-        length = folder_length(word);
-        if (length >= size) {
-            return 0;
-        }
-        memcpy(folder, word, length);
-        folder[length] = 0;
-        return 1;
-    }
-    attributes = GetFileAttributesA(word);
-    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        return 0;
-    }
-    /* GPM2.EXE itself names the folder that holds it. */
-    end = strrchr(word, '\\');
-    slash = strrchr(word, '/');
+    end = strrchr(path, '\\');
+    slash = strrchr(path, '/');
     if (slash != NULL && (end == NULL || slash > end)) {
         end = slash;
     }
-    if (end == NULL) {
-        if (_stricmp(word, "GPM2.EXE") != 0 || size < 2) {
-            return 0;
+    base = end == NULL ? path : end + 1;
+    if (_stricmp(base, "GPM2.EXE") == 0) {
+        /* GPM2.EXE itself names the folder that holds it; the separator belongs to a drive root. */
+        if (end == NULL) {
+            if (size < 2) {
+                return 0;
+            }
+            memcpy(folder, ".", 2);
+            return 1;
         }
-        memcpy(folder, ".", 2);
-        return is_game_folder(folder);
+        length = (int)(end - path) + 1;
+    } else {
+        length = (int)strlen(path);
     }
-    if (_stricmp(end + 1, "GPM2.EXE") != 0) {
-        return 0;
-    }
-    length = end == word ? 1 : (int)(end - word);
     if (length >= size) {
         return 0;
     }
-    memcpy(folder, word, length);
+    memcpy(folder, path, length);
     folder[length] = 0;
     length = folder_length(folder);
     folder[length] = 0;
-    return is_game_folder(folder);
+    return 1;
+}
+
+int game_folder_from_command_line(const char *text, char *folder, int size)
+{
+    char word[MAX_PATH], candidate[MAX_PATH];
+    int length;
+
+    if (!first_word(text, word, sizeof(word)) || !named_game_folder(word, candidate, sizeof(candidate))
+        || !is_game_folder(candidate)) {
+        return 0;
+    }
+    length = (int)strlen(candidate);
+    if (length >= size) {
+        return 0;
+    }
+    memcpy(folder, candidate, length + 1);
+    return 1;
 }

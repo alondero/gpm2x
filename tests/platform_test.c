@@ -267,7 +267,8 @@ static void check_mods(void)
 
 static void check_folder(void)
 {
-    char base[MAX_PATH], game[MAX_PATH], exe[MAX_PATH], other[MAX_PATH], quoted[MAX_PATH + 4], found[MAX_PATH], tiny[4];
+    char base[MAX_PATH], game[MAX_PATH], spaced[MAX_PATH], exe[MAX_PATH], other[MAX_PATH], bad[MAX_PATH], bad_exe[MAX_PATH];
+    char quoted[MAX_PATH + 4], found[MAX_PATH], tiny[4];
 
     GetTempPathA(sizeof(base) - 20, base);
     strcat(base, "gpm2x_folder");
@@ -278,12 +279,23 @@ static void check_folder(void)
     write_text(exe, "");
     snprintf(other, sizeof(other), "%s\\OTHER.EXE", game);
     write_text(other, "");
-    check(is_game_folder(game) && !is_game_folder(base), "a folder is the game folder when it holds GPM2.EXE");
+    snprintf(spaced, sizeof(spaced), "%s\\spaced game", base);
+    CreateDirectoryA(spaced, NULL);
+    snprintf(exe, sizeof(exe), "%s\\GPM2.EXE", spaced);
+    write_text(exe, "");
+    snprintf(bad, sizeof(bad), "%s\\bad", base);
+    CreateDirectoryA(bad, NULL);
+    snprintf(bad_exe, sizeof(bad_exe), "%s\\GPM2.EXE", bad);
+    CreateDirectoryA(bad_exe, NULL);
+    check(is_game_folder(game) && !is_game_folder(base) && !is_game_folder(bad),
+          "a folder is the game folder when it holds GPM2.EXE as a file");
     check(game_folder_from_command_line(game, found, sizeof(found)) && _stricmp(found, game) == 0,
           "the command line names the folder of the game");
-    snprintf(quoted, sizeof(quoted), " \"%s\" save.gps", game);
-    check(game_folder_from_command_line(quoted, found, sizeof(found)) && _stricmp(found, game) == 0,
+    snprintf(quoted, sizeof(quoted), " \"%s\" save.gps", spaced);
+    check(game_folder_from_command_line(quoted, found, sizeof(found)) && _stricmp(found, spaced) == 0,
           "quotes around a path with spaces are allowed and the rest of the line is ignored");
+    check(!game_folder_from_command_line(spaced, found, sizeof(found)),
+          "an unquoted path with spaces ends at the space and is not the folder");
     snprintf(exe, sizeof(exe), "%s\\GPM2.EXE", game);
     check(game_folder_from_command_line(exe, found, sizeof(found)) && _stricmp(found, game) == 0,
           "the command line names GPM2.EXE and finds the folder that holds it");
@@ -295,7 +307,8 @@ static void check_folder(void)
           "a folder path with a trailing separator is the same folder");
     check(!game_folder_from_command_line("save.gps", found, sizeof(found))
               && !game_folder_from_command_line("", found, sizeof(found))
-              && !game_folder_from_command_line("   ", found, sizeof(found)),
+              && !game_folder_from_command_line("   ", found, sizeof(found))
+              && !game_folder_from_command_line(NULL, found, sizeof(found)),
           "what is not a path to the game stays the save to load");
     check(!game_folder_from_command_line(base, found, sizeof(found)),
           "a folder without GPM2.EXE is not the game folder");
@@ -306,10 +319,22 @@ static void check_folder(void)
           "a path that does not exist is not the game folder");
     check(!game_folder_from_command_line(game, tiny, sizeof(tiny)),
           "a folder name that does not fit is not used");
+    snprintf(exe, sizeof(exe), "%s\\GPM2.EXE", game);
+    check(!game_folder_from_command_line(exe, tiny, sizeof(tiny)),
+          "a GPM2.EXE path whose folder does not fit is not used");
+    check(named_game_folder("C:\\GPM2.EXE", found, sizeof(found)) && strcmp(found, "C:\\") == 0
+              && named_game_folder("C:/GPM2.EXE", found, sizeof(found)) && strcmp(found, "C:/") == 0,
+          "GPM2.EXE at the root of a drive names the root with its separator, not the folder on it");
+    check(!named_game_folder("C:\\GPM2.EXE", found, 3), "a drive root that does not fit is not used");
 
     snprintf(exe, sizeof(exe), "%s\\GPM2.EXE", game);
     DeleteFileA(exe);
     DeleteFileA(other);
+    snprintf(exe, sizeof(exe), "%s\\GPM2.EXE", spaced);
+    DeleteFileA(exe);
+    RemoveDirectoryA(bad_exe);
+    RemoveDirectoryA(bad);
+    RemoveDirectoryA(spaced);
     RemoveDirectoryA(game);
     RemoveDirectoryA(base);
 }
