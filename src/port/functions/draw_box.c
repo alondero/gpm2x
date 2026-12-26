@@ -31,7 +31,7 @@ void draw_box(int x, int y, int width, int height, int style)
         shade = 0x700;
         break;
     }
-    if (option(OPTION_VECTOR_UI)) {
+    if (option(OPTION_VECTOR_UI) && option(OPTION_MODERN_FONTS)) {
         hud_add_shaded_box(hud_current_window_handle(), x, y, width, height, shade, 1, (int)light, (int)dark);
         return;
     }

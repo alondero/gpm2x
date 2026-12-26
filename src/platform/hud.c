@@ -39,7 +39,7 @@ struct hud_item {
     int a, b, c, d;
     int e, f;
     COLORREF rgb1, rgb2;
-    char text[160];
+    char text[256];
 };
 
 struct hud_dropdown_row {
@@ -68,14 +68,16 @@ struct hud_topbar_state {
 struct hud_snapshot {
     int valid;
     int count;
-    struct hud_item items[HUD_MAX_ITEMS];
+    int capacity;
+    struct hud_item *items;
     struct hud_topbar_state topbar;
 };
 
 struct hud_surface {
     HWND window;
     int count;
-    struct hud_item items[HUD_MAX_ITEMS];
+    int capacity;
+    struct hud_item *items;
     struct hud_topbar_state topbar;
     struct hud_snapshot saved_screen;
     int area_depth;
@@ -342,19 +344,62 @@ static struct hud_surface *find_surface(HWND window, int create)
     return NULL;
 }
 
+static int ensure_items(struct hud_item **items, int *capacity, int needed)
+{
+    int next_cap;
+    struct hud_item *grown;
+
+    if (needed <= *capacity) {
+        return 1;
+    }
+    if (needed > HUD_MAX_ITEMS) {
+        needed = HUD_MAX_ITEMS;
+    }
+    next_cap = *capacity > 0 ? *capacity : 64;
+    while (next_cap < needed) {
+        next_cap *= 2;
+    }
+    if (next_cap > HUD_MAX_ITEMS) {
+        next_cap = HUD_MAX_ITEMS;
+    }
+    grown = (struct hud_item *)realloc(*items, (size_t)next_cap * sizeof(struct hud_item));
+    if (grown == NULL) {
+        return 0;
+    }
+    *items = grown;
+    *capacity = next_cap;
+    return 1;
+}
+
+static void free_snapshot(struct hud_snapshot *snap)
+{
+    free(snap->items);
+    memset(snap, 0, sizeof(*snap));
+}
+
 void hud_close_window(HWND window)
 {
     struct hud_surface *s = find_surface(window, 0);
+    int i;
 
     if (s != NULL) {
+        free(s->items);
+        free_snapshot(&s->saved_screen);
+        for (i = 0; i < HUD_SAVE_DEPTH; i++) {
+            free_snapshot(&s->saved_areas[i]);
+        }
         memset(s, 0, sizeof(*s));
     }
 }
 
 void hud_clear(HWND window)
 {
-    struct hud_surface *s = find_surface(window, 1);
+    struct hud_surface *s;
 
+    if (!hud_any_modern_option()) {
+        return;
+    }
+    s = find_surface(window, 1);
     if (s == NULL) {
         return;
     }
@@ -395,10 +440,14 @@ static int item_covered_by_rect(const struct hud_item *it, int rx, int ry, int r
 
 void hud_clear_rect(HWND window, int x, int y, int width, int height)
 {
-    struct hud_surface *s = find_surface(window, 0);
+    struct hud_surface *s;
     int i, out = 0;
 
-    if (s == NULL || width <= 0 || height <= 0) {
+    if (!hud_any_modern_option() || width <= 0 || height <= 0) {
+        return;
+    }
+    s = find_surface(window, 0);
+    if (s == NULL) {
         return;
     }
     if (x <= 0 && y <= 0 && width >= 640 && height >= 459) {
@@ -427,9 +476,16 @@ void hud_clear_rect(HWND window, int x, int y, int width, int height)
 
 void hud_save_screen(HWND window)
 {
-    struct hud_surface *s = find_surface(window, 1);
+    struct hud_surface *s;
 
+    if (!hud_any_modern_option()) {
+        return;
+    }
+    s = find_surface(window, 1);
     if (s == NULL) {
+        return;
+    }
+    if (s->count > 0 && !ensure_items(&s->saved_screen.items, &s->saved_screen.capacity, s->count)) {
         return;
     }
     s->saved_screen.valid = 1;
@@ -442,9 +498,16 @@ void hud_save_screen(HWND window)
 
 void hud_restore_screen(HWND window)
 {
-    struct hud_surface *s = find_surface(window, 0);
+    struct hud_surface *s;
 
+    if (!hud_any_modern_option()) {
+        return;
+    }
+    s = find_surface(window, 0);
     if (s == NULL || !s->saved_screen.valid) {
+        return;
+    }
+    if (s->saved_screen.count > 0 && !ensure_items(&s->items, &s->capacity, s->saved_screen.count)) {
         return;
     }
     s->count = s->saved_screen.count;
@@ -458,9 +521,13 @@ void hud_restore_screen(HWND window)
 
 void hud_restore_area(HWND window, int x, int y, int width, int height)
 {
-    struct hud_surface *s = find_surface(window, 0);
+    struct hud_surface *s;
     int i;
 
+    if (!hud_any_modern_option()) {
+        return;
+    }
+    s = find_surface(window, 0);
     if (s == NULL) {
         return;
     }
@@ -470,6 +537,9 @@ void hud_restore_area(HWND window, int x, int y, int width, int height)
     }
     for (i = 0; i < s->saved_screen.count && s->count < HUD_MAX_ITEMS; i++) {
         if (item_covered_by_rect(&s->saved_screen.items[i], x, y, width + 1, height + 1)) {
+            if (!ensure_items(&s->items, &s->capacity, s->count + 1)) {
+                break;
+            }
             s->items[s->count++] = s->saved_screen.items[i];
         }
     }
@@ -477,21 +547,31 @@ void hud_restore_area(HWND window, int x, int y, int width, int height)
 
 void hud_save_area(HWND window, int x, int y, int width, int height)
 {
-    struct hud_surface *s = find_surface(window, 1);
+    struct hud_surface *s;
     struct hud_snapshot *slot;
 
     (void)x;
     (void)y;
     (void)width;
     (void)height;
+    if (!hud_any_modern_option()) {
+        return;
+    }
+    s = find_surface(window, 1);
     if (s == NULL) {
         return;
     }
     if (s->area_depth >= HUD_SAVE_DEPTH) {
+        free_snapshot(&s->saved_areas[0]);
         memmove(&s->saved_areas[0], &s->saved_areas[1], (HUD_SAVE_DEPTH - 1) * sizeof(s->saved_areas[0]));
+        memset(&s->saved_areas[HUD_SAVE_DEPTH - 1], 0, sizeof(s->saved_areas[0]));
         s->area_depth = HUD_SAVE_DEPTH - 1;
     }
-    slot = &s->saved_areas[s->area_depth++];
+    slot = &s->saved_areas[s->area_depth];
+    if (s->count > 0 && !ensure_items(&slot->items, &slot->capacity, s->count)) {
+        return;
+    }
+    s->area_depth++;
     slot->valid = 1;
     slot->count = s->count;
     if (s->count > 0) {
@@ -502,14 +582,21 @@ void hud_save_area(HWND window, int x, int y, int width, int height)
 
 void hud_restore_saved_area(HWND window)
 {
-    struct hud_surface *s = find_surface(window, 0);
+    struct hud_surface *s;
     struct hud_snapshot *slot;
 
+    if (!hud_any_modern_option()) {
+        return;
+    }
+    s = find_surface(window, 0);
     if (s == NULL || s->area_depth <= 0) {
         return;
     }
     slot = &s->saved_areas[--s->area_depth];
     if (!slot->valid) {
+        return;
+    }
+    if (slot->count > 0 && !ensure_items(&s->items, &s->capacity, slot->count)) {
         return;
     }
     s->count = slot->count;
@@ -523,8 +610,12 @@ void hud_restore_saved_area(HWND window)
 
 void hud_discard_saved_area(HWND window)
 {
-    struct hud_surface *s = find_surface(window, 0);
+    struct hud_surface *s;
 
+    if (!hud_any_modern_option()) {
+        return;
+    }
+    s = find_surface(window, 0);
     if (s != NULL && s->area_depth > 0) {
         s->area_depth--;
     }
@@ -541,6 +632,8 @@ static struct hud_item *append_item(HWND window, enum hud_item_kind kind)
     if (s->count >= HUD_MAX_ITEMS) {
         memmove(&s->items[0], &s->items[1], (HUD_MAX_ITEMS - 1) * sizeof(s->items[0]));
         s->count = HUD_MAX_ITEMS - 1;
+    } else if (!ensure_items(&s->items, &s->capacity, s->count + 1)) {
+        return NULL;
     }
     it = &s->items[s->count++];
     memset(it, 0, sizeof(*it));
@@ -1843,7 +1936,7 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
             break;
 
         case HUD_ITEM_PANEL_BOX:
-            if (!use_vec) {
+            if (!use_vec || !use_fonts) {
                 break;
             }
             {
@@ -1924,7 +2017,7 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
                     draw_hd_text(present_dc, it->text,
                                  shown->left + round_i((it->c + (pressed ? 1 : 0)) * sx),
                                  shown->top + round_i((it->d + (pressed ? 1 : 0)) * sy),
-                                 it->w - 10, it->b, tc, sx, sy, ul, centered || 1, &br);
+                                 it->w - 10, it->b, tc, sx, sy, ul, centered, &br);
                 }
             }
             break;
@@ -2065,7 +2158,7 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
             break;
 
         case HUD_ITEM_CAR_STRIP:
-            if (!use_vec) {
+            if (!use_vec || !use_fonts) {
                 break;
             }
             {
@@ -2108,7 +2201,7 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
             break;
 
         case HUD_ITEM_SHADED_BOX:
-            if (!use_vec) {
+            if (!use_vec || !use_fonts) {
                 break;
             }
             {
@@ -2249,7 +2342,7 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
             break;
 
         case HUD_ITEM_MENU_ROW:
-            if (!use_vec && !option(OPTION_MODERN_HUD)) {
+            if (!use_fonts || (!use_vec && !option(OPTION_MODERN_HUD))) {
                 break;
             }
             if (it->a) {

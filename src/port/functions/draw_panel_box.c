@@ -18,7 +18,7 @@ void draw_panel_box(int x, int y, int tiles_across, int tiles_down, unsigned int
     int j;
     int i;
 
-    if (option(OPTION_VECTOR_UI)) {
+    if (option(OPTION_VECTOR_UI) && option(OPTION_MODERN_FONTS)) {
         hud_add_panel_box(hud_current_window_handle(), x, y, tiles_across * 0x20, tiles_down * 0x20,
             (const char *)text);
         text_colour = 10;

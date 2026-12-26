@@ -33,7 +33,7 @@ int draw_text(unsigned char *text, int x, int y, int font)
     int i;
 
     if (option(OPTION_MODERN_FONTS) && text != 0 && !has_special_glyphs(text)) {
-        char line[160];
+        char line[256];
         int len = 0;
         int line_x = x;
         int line_w = 0;

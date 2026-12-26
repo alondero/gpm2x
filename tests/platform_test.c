@@ -254,11 +254,75 @@ static void check_hud(void)
         hud_render(fake_hwnd, dc, bits, 1280, 920, &shown, 640, 460, 1);
         changed = (bits[260 * 1280 + 100] != 0x00808080);
         check(!changed, "hud_restore_screen removes overlays drawn after save_screen");
+
+        /* With modern_fonts=0 and vector_ui/modern_hud=1, overlay containers must not obscure framebuffer text. */
+        set_option(OPTION_MODERN_FONTS, 0);
+        hud_clear(fake_hwnd);
+        hud_add_menu_row(fake_hwnd, 40, 40, 120, 16, 1);
+        hud_add_panel_box(fake_hwnd, 40, 100, 160, 96, "Panel");
+        hud_add_shaded_box(fake_hwnd, 240, 100, 120, 60, 0x700, 1, 10, 11);
+        hud_add_car_strip(fake_hwnd, 240, 200, 128, 26);
+        for (i = 0; i < 1280 * 920; i++) {
+            bits[i] = 0x00808080;
+        }
+        hud_render(fake_hwnd, dc, bits, 1280, 920, &shown, 640, 460, 0);
+        check(bits[96 * 1280 + 160] == 0x00808080 && bits[260 * 1280 + 160] == 0x00808080
+                  && bits[240 * 1280 + 540] == 0x00808080 && bits[420 * 1280 + 540] == 0x00808080,
+              "overlay containers do not obscure framebuffer text when modern_fonts=0");
+        set_option(OPTION_MODERN_FONTS, 1);
+        hud_render(fake_hwnd, dc, bits, 1280, 920, &shown, 640, 460, 0);
+        check(bits[96 * 1280 + 160] != 0x00808080 && bits[260 * 1280 + 160] != 0x00808080,
+              "overlay containers render when modern_fonts=1");
+
         SelectObject(dc, old);
         DeleteObject(bmp);
         DeleteDC(dc);
     }
     hud_close_window(fake_hwnd);
+
+    /* Unscaled race mini-windows (display.mini_windows=0) must still composite HD overlays via view_blit. */
+    {
+        WNDCLASSA wc;
+        HWND child;
+        HDC target_dc, src_dc;
+        HBITMAP src_bmp;
+        HGDIOBJ src_old;
+        HBRUSH grey;
+        RECT r = {0, 0, 200, 120};
+        DWORD px;
+
+        memset(&wc, 0, sizeof(wc));
+        wc.lpfnWndProc = view_child_proc;
+        wc.hInstance = GetModuleHandleA(NULL);
+        wc.lpszClassName = "gpm2x_test_mini";
+        RegisterClassA(&wc);
+        set_option(OPTION_MINI_WINDOWS, 0);
+        set_option(OPTION_MODERN_FONTS, 1);
+        set_option(OPTION_VECTOR_UI, 1);
+        child = CreateWindowExA(0, "gpm2x_test_mini", "mini", WS_POPUP, 0, 0, 200, 120, NULL, NULL, wc.hInstance, NULL);
+        check(child != NULL, "unscaled child window can be created for HUD test");
+        if (child != NULL) {
+            view_open(child, 7, 200, 120);
+            hud_add_glass_button(child, 20, 20, 120, 26, 0, 0, 0, "Pit", 60, 26, 11, 0, 0, 1);
+            target_dc = GetDC(child);
+            src_dc = CreateCompatibleDC(target_dc);
+            src_bmp = CreateCompatibleBitmap(target_dc, 200, 120);
+            src_old = SelectObject(src_dc, src_bmp);
+            grey = CreateSolidBrush(RGB(128, 128, 128));
+            FillRect(src_dc, &r, grey);
+            DeleteObject(grey);
+            view_blit(target_dc, 0, 0, 200, 120, src_dc, 0, 0, 200, 120);
+            px = view_test_present_pixel(child, 30, 32);
+            check(px != 0xFFFFFFFFu && (px & 0xFF) < 0x60,
+                  "unscaled race mini-window composites HD overlays when mini_windows=0");
+            SelectObject(src_dc, src_old);
+            DeleteObject(src_bmp);
+            DeleteDC(src_dc);
+            ReleaseDC(child, target_dc);
+            DestroyWindow(child);
+        }
+        set_option(OPTION_MINI_WINDOWS, 1);
+    }
 }
 
 /* A WAV file of the game's kind: 8 bits, mono, 11025 Hz. */

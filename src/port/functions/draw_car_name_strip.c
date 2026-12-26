@@ -24,7 +24,7 @@ void draw_car_name_strip(int control, int count)
         h = h - 0x20;
     }
     h = h + 0x20;
-    if (option(OPTION_VECTOR_UI)) {
+    if (option(OPTION_VECTOR_UI) && option(OPTION_MODERN_FONTS)) {
         int tiles = count < 1 ? 2 : count + 1;
         hud_add_car_strip(hud_current_window_handle(), h, i, tiles * 0x20, 0x1a);
         return;

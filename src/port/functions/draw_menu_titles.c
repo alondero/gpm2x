@@ -29,9 +29,9 @@ void draw_menu_titles(void)
     the_old_colour = (int)text_colour;
     draw_menu_strip();
     if (option(OPTION_MODERN_HUD)) {
-        strcpy(file_label, load_text(0x2522));
-        strcpy(options_label, load_text(0x2523));
-        strcpy(help_label, load_text(0x2524));
+        sprintf(file_label, "\\&%s", load_text(0x2522));
+        sprintf(options_label, "\\&%s", load_text(0x2523));
+        sprintf(help_label, "\\&%s", load_text(0x2524));
         hud_topbar_set_menu_titles(hud_main_window_handle(), file_label, options_label, help_label);
         text_colour = (unsigned char)the_old_colour;
         return;

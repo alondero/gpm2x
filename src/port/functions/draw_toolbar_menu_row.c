@@ -44,7 +44,7 @@ void draw_toolbar_menu_row(int row, int redraw)
     if (menu_row != row) {
         shade_area(i, j, the_width, 0x10, 0x600);
         draw_shadowed_picture(this_picture + 1, i, j, 0x10, 0x10, &toolbar_menu_pictures);
-        if (option(OPTION_VECTOR_UI) || option(OPTION_MODERN_HUD)) {
+        if (option(OPTION_MODERN_FONTS) && (option(OPTION_VECTOR_UI) || option(OPTION_MODERN_HUD))) {
             if (the_width > 17) {
                 hud_add_menu_row(hud_current_window_handle(), i + 17, j, the_width - 17, 0x10, 0);
             }
@@ -54,7 +54,7 @@ void draw_toolbar_menu_row(int row, int redraw)
     else {
         fill_area(i, j, the_width, 0x10, 0xb);
         draw_shadowed_picture(this_picture, i, j, 0x10, 0x10, &toolbar_menu_pictures);
-        if (option(OPTION_VECTOR_UI) || option(OPTION_MODERN_HUD)) {
+        if (option(OPTION_MODERN_FONTS) && (option(OPTION_VECTOR_UI) || option(OPTION_MODERN_HUD))) {
             if (the_width > 17) {
                 hud_add_menu_row(hud_current_window_handle(), i + 17, j, the_width - 17, 0x10, 1);
             }

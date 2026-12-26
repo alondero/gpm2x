@@ -550,7 +550,7 @@ static int ensure_present(struct view *view, HDC like, int width, int height)
     return 1;
 }
 
-static void present_hd(struct view *view, HDC target)
+static int present_hd(struct view *view, HDC target)
 {
     RECT client;
     int cw, ch, shown_width, shown_height, whole;
@@ -562,10 +562,10 @@ static void present_hd(struct view *view, HDC target)
     shown_width = view->shown.right - view->shown.left;
     shown_height = view->shown.bottom - view->shown.top;
     if (cw <= 0 || ch <= 0 || shown_width <= 0 || shown_height <= 0 || view->copy == NULL) {
-        return;
+        return 0;
     }
     if (!ensure_present(view, target, cw, ch)) {
-        return;
+        return 0;
     }
     bg = CreateSolidBrush(option(OPTION_MODERN_HUD) ? RGB(12, 14, 18) : RGB(0, 0, 0));
     FillRect(view->present_dc, &client, bg);
@@ -583,6 +583,7 @@ static void present_hd(struct view *view, HDC target)
     hud_render(view->window, view->present_dc, view->present_bits, cw, ch, &view->shown, view->width, view->height,
                view->kind == MAIN);
     BitBlt(target, 0, 0, cw, ch, view->present_dc, 0, 0, SRCCOPY);
+    return 1;
 }
 
 void view_repaint(HWND window)
@@ -595,11 +596,11 @@ void view_repaint(HWND window)
     }
     dc = GetDC(view->window);
     if (dc != NULL) {
-        if (view->scaled && hud_any_modern_option()) {
-            present_hd(view, dc);
-        } else {
-            InvalidateRect(view->window, NULL, FALSE);
+        if (hud_any_modern_option() && present_hd(view, dc)) {
+            ReleaseDC(view->window, dc);
+            return;
         }
+        InvalidateRect(view->window, NULL, FALSE);
         ReleaseDC(view->window, dc);
     }
 }
@@ -608,17 +609,31 @@ BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int 
                int source_height)
 {
     struct view *view = find_view(WindowFromDC(target));
+    int modern = hud_any_modern_option();
 
-    if (view == NULL || !view->scaled || !make_copy(view, target)) {
+    if (view == NULL || (!view->scaled && !modern) || !make_copy(view, target)) {
         return draw(target, x, y, width, height, source, source_x, source_y, source_width, source_height);
     }
     draw(view->copy, x, y, width, height, source, source_x, source_y, source_width, source_height);
-    if (hud_any_modern_option()) {
-        present_hd(view, target);
-    } else {
+    if (modern && present_hd(view, target)) {
+        return TRUE;
+    }
+    if (view->scaled) {
         show_part(view, target, x, y, width, height);
+    } else {
+        draw(target, x, y, width, height, view->copy, x, y, width, height);
     }
     return TRUE;
+}
+
+DWORD view_test_present_pixel(HWND window, int x, int y)
+{
+    const struct view *view = find_view(window);
+
+    if (view == NULL || view->present_bits == NULL || x < 0 || y < 0 || x >= view->present_w || y >= view->present_h) {
+        return 0xFFFFFFFFu;
+    }
+    return view->present_bits[y * view->present_w + x];
 }
 
 BOOL WINAPI view_GetClientRect(HWND window, RECT *area)
@@ -801,7 +816,7 @@ static int view_message(struct view *view, UINT message, WPARAM wparam, LPARAM *
         }
         return 0;
     case WM_ERASEBKGND:
-        if (!view->scaled) {
+        if (!view->scaled && !hud_any_modern_option()) {
             return 0;
         }
         if (!hud_any_modern_option()) {
