@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
 if WINDOWS:
     user, gdi = ctypes.windll.user32, ctypes.windll.gdi32
+    user.SetProcessDPIAware()
     for function in (user.GetDC, gdi.CreateCompatibleDC, gdi.CreateCompatibleBitmap, gdi.SelectObject):
         function.restype = ctypes.c_void_p
 # Windows numbers of keys that have another name on Linux; letters and digits are the same.

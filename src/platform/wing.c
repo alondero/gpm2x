@@ -1,6 +1,7 @@
 /* WinG, the drawing library of Windows 3.1, on top of what every Windows since then has. Only the functions the game calls. */
 #include <windows.h>
 
+#include "hud.h"
 #include "view.h"
 
 HDC WINAPI WinGCreateDC(void)
@@ -51,6 +52,7 @@ void * WINAPI WinGGetDIBPointer(HBITMAP bitmap, BITMAPINFO *format)
 
 UINT WINAPI WinGSetDIBColorTable(HDC dc, UINT start, UINT entries, RGBQUAD *colors)
 {
+    hud_set_palette(start, entries, colors);
     return SetDIBColorTable(dc, start, entries, colors);
 }
 

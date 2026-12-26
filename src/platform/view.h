@@ -17,6 +17,7 @@ void view_options_changed(void);
 void view_toggle_full_screen(void);
 void view_set_scale(int percent);
 int view_scale(void); /* of the main window, in percent */
+void view_repaint(HWND window);
 
 /* What the game's own calls become (compat.h, wing.c). */
 #ifndef GetClientRect /* with compat.h, windows.h has declared it under this name */

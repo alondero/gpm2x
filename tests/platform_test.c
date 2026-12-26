@@ -8,6 +8,7 @@
 #include "../src/port/race_pace.h"
 #include "audio.h"
 #include "folder.h"
+#include "hud.h"
 #include "mods.h"
 #include "network.h"
 #include "options.h"
@@ -80,7 +81,8 @@ static void check_options(void)
 {
     char name[MAX_PATH], text[20];
 
-    check(option(OPTION_SMOOTH_RACE) == 0 && option(OPTION_SCALE) == 100 && option(OPTION_AUTOSAVE) == 0,
+    check(option(OPTION_SMOOTH_RACE) == 0 && option(OPTION_SCALE) == 100 && option(OPTION_AUTOSAVE) == 0
+              && option(OPTION_MODERN_HUD) == 0 && option(OPTION_MODERN_FONTS) == 0 && option(OPTION_VECTOR_UI) == 0,
           "before the options are read, everything is as in the original");
     GetTempPathA(sizeof(name) - 20, name);
     strcat(name, "gpm2x_test.ini");
@@ -88,7 +90,9 @@ static void check_options(void)
     SetEnvironmentVariableA("GPM2X_INI", name);
     load_options();
     check(strcmp(settings_file(), name) == 0, "GPM2X_INI names the file");
-    check(option(OPTION_SMOOTH_RACE) == 1 && option(OPTION_AUTOSAVE) == 3, "without the file, the options have their defaults");
+    check(option(OPTION_SMOOTH_RACE) == 1 && option(OPTION_AUTOSAVE) == 3
+              && option(OPTION_MODERN_HUD) == 1 && option(OPTION_MODERN_FONTS) == 1 && option(OPTION_VECTOR_UI) == 1,
+          "without the file, the options have their defaults");
     WritePrivateProfileStringA("display", "scale", "99999", name);
     WritePrivateProfileStringA("sound", "music", "loud", name);
     WritePrivateProfileStringA("game", "shortcuts", "0", name);
@@ -110,6 +114,7 @@ static void check_options(void)
     check(option(OPTION_MIXER) == 1 && option(OPTION_MUSIC_VOLUME) == 60, "another change does not bring it in");
     load_options();
     check(option(OPTION_SCALE) == 100 && option(OPTION_MIXER) == 0 && option(OPTION_NETWORK) == 0
+              && option(OPTION_MODERN_HUD) == 0 && option(OPTION_MODERN_FONTS) == 0 && option(OPTION_VECTOR_UI) == 0
               && option(OPTION_ORIGINAL) == 1, "original=1 turns everything off");
     DeleteFileA(name);
     load_options();
@@ -157,6 +162,103 @@ static void check_view(void)
     SetRect(&moving, 745, 700, 945, 900);
     view_snap(&moving, &fixed, 14);
     check(is_area(&moving, 745, 700, 945, 900), "nor when it is somewhere else in the other direction");
+}
+
+static void check_hud(void)
+{
+    static const char *titles[3] = {"File", "Options", "Help"};
+    static const char menu_lines_joined[] = "&Open...\0&Save\0~\0E&xit\0@";
+    struct hud_topbar_layout lo;
+    struct hud_hit_result hit;
+    RECT client, shown;
+    HWND fake_hwnd = (HWND)(INT_PTR)0x12345;
+    BITMAPINFO bi;
+    HDC dc;
+    HBITMAP bmp;
+    HGDIOBJ old;
+    DWORD *bits = NULL;
+    int i, changed = 0;
+
+    /* Reactive layout at 1920x1080 widescreen: top bar spans full client width beyond pillarboxed 4:3 game area. */
+    SetRect(&client, 0, 0, 1920, 1080);
+    view_fit(640, 460, &client, &shown);
+    hud_topbar_compute_layout(&client, &shown, HUD_TOPBAR_MENU, titles, "Next Race: Melbourne", "$20,000,000", &lo);
+    check(lo.visible && lo.bar.left == 0 && lo.bar.right == 1920 && lo.bar.top == 0
+              && lo.menu_rect[0].left < shown.left && lo.cash_rect.right > shown.right
+              && lo.center_rect.left > lo.menu_rect[2].right && lo.center_rect.right < lo.cash_rect.left,
+          "widescreen top bar spans full window with menus left, race centred, cash right");
+
+    /* Reactive layout at narrow 480x345: menus, center label, and cash never collide. */
+    SetRect(&client, 0, 0, 480, 345);
+    view_fit(640, 460, &client, &shown);
+    hud_topbar_compute_layout(&client, &shown, HUD_TOPBAR_MENU, titles, "Next Race: Melbourne", "$20,000,000", &lo);
+    check(lo.visible && lo.bar.right == 480 && lo.menu_rect[2].right <= lo.center_rect.left
+              && lo.center_rect.right <= lo.cash_rect.left,
+          "narrow window keeps top bar menus, race label, and cash free of overlap");
+
+    /* Reactive hit-testing in widescreen pillarbox region and dropdown rows (skipping separator). */
+    SetRect(&client, 0, 0, 1920, 1080);
+    view_fit(640, 460, &client, &shown);
+    hud_clear(fake_hwnd);
+    hud_topbar_set_menu_titles(fake_hwnd, "File", "Options", "Help");
+    hud_topbar_set_next_race(fake_hwnd, "Next Race:", "Melbourne");
+    hud_topbar_set_cash(fake_hwnd, "$20,000,000");
+    hud_topbar_compute_layout(&client, &shown, HUD_TOPBAR_MENU, titles, "Next Race: Melbourne", "$20,000,000", &lo);
+    check(hud_hit_test(fake_hwnd, (lo.menu_rect[0].left + lo.menu_rect[0].right) / 2,
+                       (lo.bar.top + lo.bar.bottom) / 2, &client, &shown, &hit)
+              && hit.kind == HUD_HIT_MENU_TITLE && hit.index == 1 && hit.game_x == 20,
+          "clicking File in widescreen pillarbox maps to File menu");
+
+    hud_dropdown_open(fake_hwnd, 1, menu_lines_joined);
+    hud_dropdown_set_row_rect(fake_hwnd, 0, 7, 28, 119, 43);
+    hud_dropdown_set_row_rect(fake_hwnd, 1, 7, 44, 119, 59);
+    hud_dropdown_set_row_rect(fake_hwnd, 2, 7, 70, 119, 85);
+    check(hud_dropdown_is_open(fake_hwnd), "dropdown menu state tracks open menu");
+    check(hud_hit_test(fake_hwnd, lo.menu_rect[0].left + 20, lo.bar.bottom + 14, &client, &shown, &hit)
+              && hit.kind == HUD_HIT_MENU_ROW && hit.index == 0 && hit.game_y == 35,
+          "clicking first dropdown row maps to game menu_lines[0]");
+    check(hud_hit_test(fake_hwnd, 1500, 500, &client, &shown, &hit) && hit.kind == HUD_HIT_MENU_OUTSIDE,
+          "clicking outside an open dropdown reports outside");
+    hud_dropdown_close(fake_hwnd);
+
+    /* Snapshot save/restore and 32-bit HD compositor rendering check. */
+    hud_save_screen(fake_hwnd);
+    hud_add_glass_button(fake_hwnd, 40, 120, 192, 26, 0, 0, 0, "Quick Start", 96, 128, 11, 0, 6, 1);
+    hud_add_stat_bar(fake_hwnd, 40, 200, 100, 16, 750, 0, HUD_BAR_GRADIENT, 0x17, 0x21, 1, "75 %", 146, 200);
+    memset(&bi, 0, sizeof(bi));
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = 1280;
+    bi.bmiHeader.biHeight = -920;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    dc = CreateCompatibleDC(NULL);
+    bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+    check(dc != NULL && bmp != NULL && bits != NULL, "32-bit HD compositor DIB can be created");
+    if (dc && bmp && bits) {
+        old = SelectObject(dc, bmp);
+        for (i = 0; i < 1280 * 920; i++) {
+            bits[i] = 0x00808080;
+        }
+        SetRect(&client, 0, 0, 1280, 920);
+        SetRect(&shown, 0, 0, 1280, 920);
+        hud_render(fake_hwnd, dc, bits, 1280, 920, &shown, 640, 460, 1);
+        /* Top bar left motorsport accent + glass button translucent dark fill should alter the grey canvas. */
+        check((bits[10 * 1280 + 1] & 0xFF0000) > 0xA00000 && (bits[260 * 1280 + 100] & 0xFF) < 0x60,
+              "HD compositor renders metallic top bar and translucent glass button");
+        /* Restoring saved screen removes the button added after save_screen. */
+        hud_restore_screen(fake_hwnd);
+        for (i = 0; i < 1280 * 920; i++) {
+            bits[i] = 0x00808080;
+        }
+        hud_render(fake_hwnd, dc, bits, 1280, 920, &shown, 640, 460, 1);
+        changed = (bits[260 * 1280 + 100] != 0x00808080);
+        check(!changed, "hud_restore_screen removes overlays drawn after save_screen");
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+    }
+    hud_close_window(fake_hwnd);
 }
 
 /* A WAV file of the game's kind: 8 bits, mono, 11025 Hz. */
@@ -509,6 +611,7 @@ int main(void)
     check_options();
     check_folder();
     check_view();
+    check_hud();
     check_mixer();
     check_pace();
     check_mods();
