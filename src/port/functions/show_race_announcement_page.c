@@ -1,6 +1,7 @@
 /* Replaces src/game/functions/show_race_announcement_page.c.
  *
- * Changed: with the option autosave the game is saved at the start of a race weekend. The original did that for the host of
+ * Changed: with the option modern_career the career takes over what is new (src/port/career.c).
+ * With the option autosave the game is saved at the start of a race weekend. The original did that for the host of
  * a network game only.
  */
 #define WIN32_LEAN_AND_MEAN
@@ -12,6 +13,7 @@
 #include "message_type.h"
 #include "settings.h"
 #include "../autosave.h"
+#include "../career.h"
 
 extern unsigned char players_at_announcement;
 extern unsigned char teams_received;
@@ -104,6 +106,7 @@ void show_race_announcement_page(void)
             }
         }
         if (network.mode == 0 && page_choice_1 == 0) {
+            career_refresh(); /* the calendar of this season, which the game replaces after the last race */
             autosave();
         }
     }

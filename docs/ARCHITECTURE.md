@@ -3,6 +3,7 @@
 ```
 gpm2-decomp ──tools/import_decomp.py──> src/game/        the game, never edited here
                                         src/port/        functions that replace imported ones
+                                        src/modern/      records, saves and network of the modern career
                                         src/platform/    what Windows no longer has, and where the program starts
 ```
 
@@ -20,9 +21,13 @@ gpm2-decomp ──tools/import_decomp.py──> src/game/        the game, never
 
 A file here takes the place of the imported file with the same name. Its first comment says what it replaces and what changed. The build stops if there is nothing to replace.
 
-`src/port/*.c` holds what several replacements share: `shortcuts.c` (keys), `race_pace.c` (steps of the race by the clock) and `autosave.c`.
+`src/port/*.c` holds what several replacements share: `shortcuts.c` (keys), `race_pace.c` (steps of the race by the clock), `autosave.c`, and `career.c` (the modern career beside the 1996 game).
 
 After an import, look at the changes in `src/game/functions/` for every function that has a replacement; the importer lists them.
+
+## src/modern/
+
+The modern career: records with numbers of their own, its saved games and its network protocol, without the game and without Windows. `docs/MODERN.md` has the design and the rules for changes.
 
 ## src/platform/
 

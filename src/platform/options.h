@@ -22,6 +22,7 @@ enum option {
     OPTION_SHORTCUTS,
     OPTION_SMOOTH_RACE,
     OPTION_AUTOSAVE,         /* how many files to keep */
+    OPTION_MODERN_CAREER,    /* keep a modern career beside the 1996 game and save it (src/port/career.c) */
     OPTION_MIXER,
     OPTION_MUSIC_VOLUME,     /* percent */
     OPTION_EFFECTS_VOLUME,

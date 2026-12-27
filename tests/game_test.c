@@ -5,6 +5,7 @@
  *     game_test save         a game that is written and read again is the same game
  *     game_test race         a race that the computer plays out, from a fixed random seed
  *     game_test career       three seasons from a fixed random seed
+ *     game_test modern       the modern career beside the same seasons, and its saved games
  *
  * The last two compare whole tables with digests that were taken from this program. They stay the same as long as the
  * game rolls the same random numbers in the same order and does the same with them. When a change is meant to alter
@@ -21,6 +22,9 @@
 #include <string.h>
 #include <windows.h>
 
+#include "../src/modern/save.h"
+#include "../src/platform/options.h"
+#include "../src/port/career.h"
 #include "car.h"
 #include "chassis.h"
 #include "control.h"
@@ -912,10 +916,346 @@ static void check_career(void)
     }
 }
 
+/* The modern career --------------------------------------------------------------------------------------------- */
+
+static void choose_modern_career(int is_on)
+{
+    set_option(OPTION_MODERN_CAREER, is_on); /* writes into the file that GPM2X_INI names */
+}
+
+/* The computer plays out race_index, and the game counts it as finish_race and its events do. */
+void record_race_result(void);
+extern char finished_race, raced_track, finished_track[];
+
+static void run_race(void)
+{
+    put_cars_on_grid();
+    play_out_race();
+    finished_race = (char)race_index;
+    raced_track = (char)rules.season_tracks[race_index];
+    memcpy(finished_track, &current_track, sizeof(current_track));
+    session_type = 0;
+    race_index++;
+    record_race_result();
+}
+
+static int count_results(const struct model *model, record_id person)
+{
+    int i, count = 0;
+
+    for (i = 0; i < model_count(model, TABLE_RESULT); i++) {
+        count += ((struct result_row *)model_at(model, TABLE_RESULT, i))->person == person;
+    }
+    return count;
+}
+
+static const struct person_row *person_named(const struct model *model, int role, const char *name)
+{
+    int i;
+
+    for (i = 0; i < model_count(model, TABLE_PERSON); i++) {
+        const struct person_row *person = model_at(model, TABLE_PERSON, i);
+
+        if (person->role == role && strcmp(person->name, name) == 0) {
+            return person;
+        }
+    }
+    return NULL;
+}
+
+/* A game without a player, whose drivers have names. */
+extern char driver_names[], original_driver_names[], designer_names[];
+
+static void new_named_game(int seed)
+{
+    int i;
+
+    new_game(seed);
+    for (i = 0; i < 78; i++) {
+        sprintf(driver_names + i * 21, "Driver %d", i);
+    }
+    for (i = 0; i < 13; i++) {
+        teams[i].control = 0;
+    }
+}
+
+static int engine_state_is(const char *name, unsigned int expected)
+{
+    struct bytes file = {0};
+    char why[WHY_SIZE];
+    int is_same = save_read_file(name, &file, why) && digest(file.data, (int)file.size) == expected;
+
+    bytes_free(&file);
+    return is_same;
+}
+
+int write_save_file(int name, int mode, int show_errors);
+int read_save_file(int name, int mode, int show_errors);
+
+static void check_modern(void)
+{
+    static const char ini[] = ".\\game_test_modern.ini", plain[] = "game_test_plain.sss";
+    static char name[] = "game_test_modern.gps", old_name[] = "game_test_1996.gps";
+    static struct team saved_teams[15];
+    static struct driver saved_drivers[78];
+    char why[WHY_SIZE] = "", winner[TEXT_SIZE];
+    const struct model *model;
+    const struct person_row *person;
+    const struct event_row *event;
+    struct bytes bytes = {0};
+    unsigned int plain_digest;
+    uint64_t before;
+    record_id id, venue;
+    int i, slot, random_with, random_without, first_calendar;
+
+    remove(ini);
+    SetEnvironmentVariableA("GPM2X_INI", ini);
+    load_options();
+    same(option(OPTION_MODERN_CAREER), 0, "without a choice of the player there is no modern career");
+    new_named_game(7);
+    career_refresh();
+    check(career_model() == NULL, "and nobody keeps one");
+
+    /* The game does not notice that somebody watches. A new game leaves some values of the last one in the tables, so the
+     * first game of the program differs from the later ones: play one that does not count. */
+    for (i = 0; i < 2; i++) {
+        new_named_game(7);
+        run_race();
+        start_new_season();
+    }
+    random_without = rand();
+    memcpy(saved_teams, teams, sizeof(teams));
+    memcpy(saved_drivers, drivers, sizeof(drivers));
+    choose_modern_career(1);
+    new_named_game(7);
+    career_refresh();
+    run_race();
+    career_refresh();
+    start_new_season();
+    career_refresh();
+    random_with = rand();
+    same(random_with, random_without, "the career rolls no random number of the game");
+    check(memcmp(saved_teams, teams, sizeof(teams)) == 0 && memcmp(saved_drivers, drivers, sizeof(drivers)) == 0,
+          "and changes no table");
+
+    /* A season with races. */
+    new_named_game(7);
+    check(career_model() == NULL, "a new game ends the old career");
+    career_refresh();
+    model = career_model();
+    check(model != NULL && model_check(model, why, sizeof(why)), "the career of a new game is right");
+    same(model_count(model, TABLE_EVENT), rules.races_in_season, "races of the season");
+    before = model_digest(model);
+    career_refresh();
+    check(model_digest(model) == before, "a second look changes nothing");
+
+    /* Another folder of mods: the records of the packs are new ones, with numbers that no pack had before. */
+    id = ((struct pack_row *)model_at(model, TABLE_PACK, model_count(model, TABLE_PACK) - 1))->id;
+    WritePrivateProfileStringA("mods", "folders", "first, second", ini);
+    career_refresh();
+    same(model_count(model, TABLE_PACK), 3, "two mods and the game");
+    check(strcmp(((struct pack_row *)model_at(model, TABLE_PACK, 0))->name, "first") == 0
+              && strcmp(((struct pack_row *)model_at(model, TABLE_PACK, 1))->name, "second") == 0, "in their order");
+    check(((struct pack_row *)model_at(model, TABLE_PACK, 0))->id > id, "with numbers that no pack had before");
+    before = model_digest(model);
+    career_refresh();
+    check(model_digest(model) == before, "the same mods change nothing");
+    WritePrivateProfileStringA("mods", "folders", "second, first", ini);
+    career_refresh();
+    check(strcmp(((struct pack_row *)model_at(model, TABLE_PACK, 0))->name, "second") == 0, "another order is another choice");
+    WritePrivateProfileStringA("mods", "folders", NULL, ini);
+    career_refresh();
+    same(model_count(model, TABLE_PACK), 1, "without mods only the game is left");
+    first_calendar = rules.season_tracks[0];
+    for (i = 0; i < 3; i++) {
+        run_race();
+    }
+    career_refresh();
+    for (slot = 0; drivers[slot].result[2] != 0; slot++) {
+    }
+    sprintf(winner, "Driver %d", (unsigned char)drivers[slot].id);
+    person = person_named(model, ROLE_DRIVER, winner);
+    check(person != NULL, "the winner is in the career");
+    id = person->id;
+    i = count_results(model, id);
+    check(i >= 1, "with a result");
+
+    /* The game moves drivers inside its table. The career must not take them for others. */
+    {
+        struct driver kept = drivers[slot];
+
+        before = model_digest(model);
+        drivers[slot] = drivers[77];
+        drivers[77] = kept;
+        career_refresh();
+        check(model_digest(model) == before, "a driver in another place of the table is the same driver");
+        drivers[77] = drivers[slot];
+        drivers[slot] = kept;
+    }
+
+    /* The last race: the calendar of the next season is there before the season ends. */
+    race_index = rules.races_in_season - 1;
+    career_refresh();
+    run_race();
+    race_index = 0;
+    venue = ((struct event_row *)model_find(model, TABLE_EVENT, offsetof(struct event_row, round), 1))->venue;
+    rules.season_tracks[0] = first_calendar == 5 ? 6 : 5;
+    career_refresh();
+    event = model_find(model, TABLE_EVENT, offsetof(struct event_row, round), 1);
+    same(event->venue, venue, "the season that ended keeps its calendar");
+    check(count_results(model, id) >= i, "and its results");
+    i = count_results(model, id);
+    start_new_season();
+    career_refresh();
+    same(model_count(model, TABLE_SEASON), 2, "a new season begins");
+    same(((struct season_row *)model_at(model, TABLE_SEASON, 0))->progress, PROGRESS_FINISHED, "the first one is over");
+    same(count_results(model, id), i, "the results of the first season stay, though the game cleared them");
+    check(drivers[slot].result[0] == 0xff, "(it did)");
+    event = model_find(model, TABLE_EVENT, offsetof(struct event_row, round), 1);
+    check(event->season == ((struct season_row *)model_at(model, TABLE_SEASON, 1))->id && event->venue != venue,
+          "the new season has the new calendar");
+
+    /* A whole career, in which drivers retire and change teams, and staff is hired. */
+    {
+        int season, race, wrong = 0, seconds = 0, people, driver_count;
+
+        new_named_game(11);
+        for (season = 0; season < 10; season++) {
+            for (race = 0; race < 2; race++) {
+                career_refresh();
+                run_race();
+            }
+            career_refresh();
+            model = career_model();
+            before = model_digest(model);
+            career_refresh();
+            seconds += model_digest(model) != before;
+            wrong += !model_check(model, why, sizeof(why));
+            race_index = 0;
+            start_new_season();
+        }
+        career_refresh();
+        same(wrong, 0, "seasons with something wrong in the career");
+        same(seconds, 0, "seasons where a second look changes something");
+        same(model_count(model, TABLE_SEASON), 10, "ten seasons");
+        same(((struct career_row *)model_at(model, TABLE_CAREER, 0))->phase, PHASE_ENDED, "and then the career is over");
+        for (i = 0, people = driver_count = 0; i < model_count(model, TABLE_PERSON); i++) {
+            person = model_at(model, TABLE_PERSON, i);
+            people += person->role == ROLE_DRIVER;
+            driver_count += person->role == ROLE_DRIVER && person->state == PERSON_EMPLOYED;
+        }
+        same(people, 78, "nobody of the 78 drivers got lost, and nobody is there twice");
+        check(driver_count >= 26 && driver_count <= 39, "the teams have their drivers");
+        same(model_count(model, TABLE_DRIVER), 78, "with one record each");
+        for (i = 0, wrong = 0; i < model_count(model, TABLE_SEASON); i++) {
+            id = ((struct season_row *)model_at(model, TABLE_SEASON, i))->id;
+            wrong += model_find_two(model, TABLE_STANDING, offsetof(struct standing_row, season), id,
+                                    offsetof(struct standing_row, position), 1) == NULL;
+        }
+        same(wrong, 0, "seasons without a champion");
+        new_named_game(7);
+        career_refresh();
+        run_race();
+        race_index = 0;
+        start_new_season();
+        career_refresh();
+        model = career_model();
+    }
+
+    /* Someone invented takes place 32 of the staff, and then somebody else does. */
+    strcpy(designer_names + 32 * 20, "First Invented");
+    designers[4].id = 32;
+    career_refresh();
+    person = person_named(model, ROLE_DESIGNER, "First Invented");
+    check(person != NULL, "an invented designer is in the career");
+    id = person ? person->id : 0;
+    strcpy(designer_names + 32 * 20, "Second Invented");
+    career_refresh();
+    person = person_named(model, ROLE_DESIGNER, "Second Invented");
+    check(person != NULL && person->id != id && person_named(model, ROLE_DESIGNER, "First Invented") != NULL,
+          "the next one is somebody else");
+    check(model_check(model, why, sizeof(why)), "the career is still right");
+
+    /* Saving and loading through the game's own function. */
+    GetCurrentDirectoryA(MAX_PATH, game_folder);
+    strcpy(last_file_name, "none");
+    same(save_or_load(1, name), 0, "the career is saved");
+    check(is_modern_save(name), "as a modern save");
+    same(write_save_file((int)plain, 1, 0), 0, "the state of the 1996 game is written for comparison");
+    same(save_read_file(plain, &bytes, why), 1, "and read");
+    plain_digest = digest(bytes.data, (int)bytes.size);
+    before = model_digest(model);
+    choose_modern_career(0);
+    same(save_or_load(1, old_name), 0, "without the option the game is saved");
+    check(!is_modern_save(old_name), "as in 1996");
+
+    choose_modern_career(1);
+    new_named_game(99);
+    career_refresh();
+    check(career_open(name, plain, why), "the modern save is opened");
+    check(engine_state_is(plain, plain_digest), "it has the state of the 1996 game, byte for byte");
+    new_named_game(99);
+    same(read_save_file((int)plain, 8, 0), 0, "the 1996 game takes it");
+    career_loaded(1);
+    model = career_model();
+    check(model_digest(model) == before, "the career is the one that was saved, and the tables agree with it");
+    same(season_number, 1, "in the second season");
+
+    /* A game of 1996 becomes a career: the end of the first season is all that it kept. */
+    teams[3].history[0].position = 2;
+    teams[3].history[0].points = 40;
+    teams[3].history[0].seats[0].driver = 5;
+    teams[3].history[0].seats[0].position = 0;
+    teams[3].history[0].seats[0].points = 30;
+    teams[3].history[0].seats[1].driver = teams[3].history[0].seats[2].driver = 0xff;
+    career_loaded(0);
+    model = career_model();
+    check(model != NULL && model_check(model, why, sizeof(why)), "a game of 1996 becomes a career");
+    same(model_count(model, TABLE_SEASON), 2, "with the season before");
+    check(((struct season_row *)model_at(model, TABLE_SEASON, 0))->is_summary, "as a summary");
+    person = person_named(model, ROLE_DRIVER, "Driver 5");
+    id = ((struct season_row *)model_at(model, TABLE_SEASON, 0))->id;
+    {
+        const struct standing_row *standing = model_find_two(model, TABLE_STANDING, offsetof(struct standing_row, season), id,
+                                                             offsetof(struct standing_row, person), person->id);
+        check(standing != NULL && standing->position == 1 && standing->points == 30, "whose champion is there");
+    }
+    before = model_digest(model);
+    career_loaded(0);
+    check(model_digest(career_model()) == before, "the same game always becomes the same career");
+
+    /* What is not a whole save changes nothing. */
+    bytes_free(&bytes);
+    same(save_read_file(name, &bytes, why), 1, "the save is read");
+    bytes.data[bytes.size / 2] ^= 4;
+    same(save_write_file("game_test_damaged.gps", &bytes, why), 1, "and damaged");
+    check(!career_open("game_test_damaged.gps", plain, why) && strstr(why, "damaged") != NULL, "it is not opened");
+    check(engine_state_is(plain, plain_digest) && model_digest(career_model()) == before, "and nothing changed");
+    same(career_save(name, "no_such_file.sss", why), 0, "without the state of the game nothing is saved");
+    check(is_modern_save(name), "and the old save stays");
+
+    /* In a network game the file goes to the others. */
+    network.mode = 1;
+    DeleteFileA(old_name);
+    same(save_or_load(1, old_name), 0, "a network game is saved");
+    check(!is_modern_save(old_name), "in the format that all players know");
+    network.mode = 0;
+
+    bytes_free(&bytes);
+    career_forget();
+    DeleteFileA(name);
+    DeleteFileA(old_name);
+    DeleteFileA(plain);
+    DeleteFileA("game_test_damaged.gps");
+    DeleteFileA("squash.sss");
+    DeleteFileA(ini);
+}
+
 int main(int count, char **arguments)
 {
     static const struct { const char *name; void (*run)(void); } parts[] = {
         {"functions", check_functions}, {"save", check_save}, {"race", check_race}, {"career", check_career},
+        {"modern", check_modern},
     };
     int i;
 
@@ -927,6 +1267,6 @@ int main(int count, char **arguments)
             return failures != 0;
         }
     }
-    printf("usage: game_test functions|save|race|career\n");
+    printf("usage: game_test functions|save|race|career|modern\n");
     return 2;
 }

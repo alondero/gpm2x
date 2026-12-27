@@ -28,6 +28,7 @@ No option changes the rules of the game or its random numbers.
 | `game` | `shortcuts` | 1 | the keys below |
 | `game` | `smooth_race` | 1 | the cars move more often in smaller steps, at the same speed |
 | `game` | `autosave` | 3 | save at each race announcement as `SaveGame\Auto1.gps` (newest) to `Auto3.gps`; 0 to 10 |
+| `game` | `modern_career` | 0 | keep a career with full history beside the game, and save it in a format of gpm2x that `GPM2.EXE` cannot load (`docs/MODERN.md`) |
 | `sound` | `mixer` | 1 | play music, effects and speech at the same time (after a new start) |
 | `sound` | `music`, `effects`, `speech` | 100 | volumes from 0 to 100 |
 | `network` | `sockets` | 1 | network games over TCP/IP (after a new start) |
