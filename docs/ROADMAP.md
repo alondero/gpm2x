@@ -17,6 +17,8 @@ Seen in Wine on Linux on 2026-12-26:
 - Two copies in a network game: they find each other, share the saved game, and run free practice and qualifying with the cars at the same places.
 - Window sizes, the full screen, race windows, the page of options, the keys and a picture from a mod.
 
+Seen in Wine on Linux on 2026-12-27, with `modern_career=1`: a career saved at the desk, loaded again in a new start, and taken to free practice at Melbourne. `tests/game_test.c modern` plays ten seasons with it.
+
 **Not tried yet**: gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
 
 ## Next
@@ -27,7 +29,8 @@ Seen in Wine on Linux on 2026-12-26:
 4. **One declaration for each variable.** Files of the game declare the same variable with different types. One header with one type each, first in gpm2-decomp, then lets the compiler find mistakes.
 5. **Network games**: a whole race, a player who leaves in the middle, and checks on what arrives from other computers.
 6. **Mods**: choose them on the page of options; texts from files.
-7. **Other systems and 64 bits.** Addresses have to leave the `int` variables first. Then the platform layer can move to a library such as SDL.
+7. **The modern career** (`docs/MODERN.md`, issue #14). The records, the saves and the network protocol are there. Next, longer careers and history (#8) take over the season. Still open: the pages of a network game use the protocol of 1996, not `src/modern/session.c`.
+8. **Other systems and 64 bits.** Addresses have to leave the `int` variables first. Then the platform layer can move to a library such as SDL.
 
 ## Kinds of mistakes to expect
 

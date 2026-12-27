@@ -2,10 +2,12 @@
  *
  * Changed: the original reads the local variable other_seat before it has a value. It starts as 3 here, the value
  * it has for every team after the first. The original probably meant seat 0.
+ * With the option modern_career, the career keeps the season (src/port/career.c) before it is cleared.
  */
 #include "network_state.h"
 #include "driver.h"
 #include "team.h"
+#include "../career.h"
 
 extern unsigned char season_number;
 int roll_new_driver_ratings(void);
@@ -29,6 +31,8 @@ void start_new_season(void)
     int driver_2;
     int driver_a;
     int other_seat = 3;
+
+    career_close_season();
 
     for (team = 0; team < 0xd; team = team + 1) {
         if ((teams[team].control == 1) &&

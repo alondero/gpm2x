@@ -3,8 +3,14 @@
  * Changed: changes to a drive only if it is one from A to Z. The original never sets drive_before_save or
  * drive_before_load, and the C runtime of 1996 only failed _chdrive for such a number; the runtime of today ends the game
  * for an invalid parameter.
+ * With the option modern_career, a game that is saved outside a network game is a modern save (src/port/career.c). Such a
+ * save can be loaded unless the option original is on. In a network game the file goes to the other players, so it stays in
+ * the format of 1996.
  */
 
+#include "../../modern/save.h"
+#include "../../platform/options.h"
+#include "../career.h"
 #include "network_state.h"
 #include "text.h"
 #include "message_type.h"
@@ -72,6 +78,8 @@ int save_or_load(int mode, char *name)
     int show_errors;
     int session;
     int flag_a;
+    int is_modern = 0;
+    char why[WHY_SIZE];
 
     the_result = 4;
     show_errors = 0;
@@ -176,7 +184,13 @@ int save_or_load(int mode, char *name)
         sprintf((int)this_text, "%s\\squash.sss", (int)game_folder);
         the_result = write_save_file((int)this_text, mode, show_errors);
         if (the_result == 0) {
-            if (compress_file((int)this_text, (int)wanted_file_name) == 0) {
+            if (option(OPTION_MODERN_CAREER) && network.mode == 0) {
+                the_result = !career_save(wanted_file_name, this_text, why);
+                if (the_result != 0 && show_errors != 0) {
+                    show_message(main_window, (int)why, app_title, 0);
+                }
+            }
+            else if (compress_file((int)this_text, (int)wanted_file_name) == 0) {
                 the_result = 1;
             }
             else {
@@ -216,10 +230,22 @@ int save_or_load(int mode, char *name)
         break;
     case 8:
         sprintf((int)this_text, "%s\\squash.sss", (int)game_folder);
-        the_result = expand_file((int)wanted_file_name, (int)this_text);
+        is_modern = !option(OPTION_ORIGINAL) && is_modern_save(wanted_file_name);
+        if (is_modern) {
+            the_result = career_open(wanted_file_name, this_text, why);
+            if (the_result == 0) {
+                show_message(main_window, (int)why, app_title, 0);
+                the_result = 2;
+                break;
+            }
+        }
+        else {
+            the_result = expand_file((int)wanted_file_name, (int)this_text);
+        }
         if (the_result != 0) {
             the_result = read_save_file((int)this_text, mode, show_errors);
             if (the_result == 0) {
+                career_loaded(is_modern);
                 if (ui_mode == 0xa) {
                     close_panel(4);
                 }
