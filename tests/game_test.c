@@ -14,6 +14,7 @@
  * where the game wants to tell the player something.
  */
 #include <float.h>
+#include <malloc.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +53,10 @@ extern short track_points, track_path[], track_path_y[], first_finisher, laps_to
 extern short leader_lap, cars_finished, race_view_on;
 extern int control_count[], framebuffer, saved_screen, track_picture, panel_x, panel_y;
 extern int control_sheet_mono;
+extern unsigned short race_flags;
+extern unsigned char race_speed, said_qualifying_opening;
+extern short ticks_between_cars, cars_on_track;
+extern int session_over_ticks;
 
 void allocate_race(void);
 void keep_original_names(void);
@@ -61,6 +66,7 @@ void reset_game_data(void);
 void start_season(void);
 void start_new_season(void);
 void play_out_race(void);
+void race_step(void);
 char finish_lap(int car);
 unsigned int read_game(HFILE file);
 unsigned int read_game_data(HFILE file);
@@ -562,6 +568,40 @@ static void check_pit_lane(void)
     }
 }
 
+/* Outside a race, race_step writes the position of a car number 39, which does not exist. In the memory behind the cars
+ * that hits the header of the next block, and Windows ends the game in qualifying. */
+static void check_step_of_qualifying(void)
+{
+    enum { BEHIND = 2 * sizeof(struct car) };
+    struct car *real = cars;
+    int size = (int)_msize(real), i, changed = 0;
+    unsigned char *copy = malloc(size + BEHIND);
+
+    memset(copy, 0, size);
+    memset(copy + size, 0xAA, BEHIND);
+    cars = (struct car *)copy;
+    for (i = 0; i < CARS; i++) {
+        cars[i].team = (short)(i / 3);
+        cars[i].seat = (unsigned char)(i % 3);
+        cars[i].state = CAR_IN_GARAGE;
+        cars[i].status = STATUS_QUALIFYING;
+    }
+    session_type = 2;
+    race_flags = 0;
+    race_view_on = 1;
+    race_speed = 5; /* one step */
+    car_count = CARS;
+    cars_on_track = ticks_between_cars = session_over_ticks = 0;
+    said_qualifying_opening = 1;
+    race_step();
+    for (i = 0; i < BEHIND; i++) {
+        changed += copy[size + i] != 0xAA;
+    }
+    same(changed, 0, "bytes behind the cars that a step of qualifying changes");
+    cars = real;
+    free(copy);
+}
+
 static void check_functions(void)
 {
     new_game(1);
@@ -577,6 +617,7 @@ static void check_functions(void)
     check_small_searches();
     check_texts();
     check_pit_lane();
+    check_step_of_qualifying();
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */

@@ -17,6 +17,7 @@ Each one is in the source that gpm2-decomp proved exact. "Handled" means that th
 | `race_strength` | uses the number of the car as the seat in `chassis` | kept |
 | `reset_game_data` | reads past its table of driver ids | kept: `set_up_unknown_drivers` numbers those drivers again right after it |
 | `race_step` | reads and writes past `stop_was_sent` | kept by the layout of the variables |
+| `race_step` | outside a race, writes the position of car 39, one behind the last, in every step; that damages the heap, and Windows ends the game in practice, qualifying or warm-up | fixed: `allocate_race` makes room for a spare car |
 | `start_season` | reads up to 17 values from a row of 12 in `season_day_shifts` | open: harmless while zeros follow the table |
 | pit stops | a refuelling problem shows the text about tyres | kept |
 | `cull_packets` | looks for `ACTION_WEATHER` two bytes too early and throws weather packets away | kept |
