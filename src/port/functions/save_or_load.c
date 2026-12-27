@@ -79,7 +79,7 @@ int save_or_load(int mode, char *name)
     int session;
     int flag_a;
     int is_modern = 0;
-    char why[WHY_SIZE];
+    char why[WHY_SIZE] = ""; /* what the modern save says about a failure */
 
     the_result = 4;
     show_errors = 0;
@@ -186,9 +186,6 @@ int save_or_load(int mode, char *name)
         if (the_result == 0) {
             if (option(OPTION_MODERN_CAREER) && network.mode == 0) {
                 the_result = !career_save(wanted_file_name, this_text, why);
-                if (the_result != 0 && show_errors != 0) {
-                    show_message(main_window, (int)why, app_title, 0);
-                }
             }
             else if (compress_file((int)this_text, (int)wanted_file_name) == 0) {
                 the_result = 1;
@@ -205,7 +202,7 @@ int save_or_load(int mode, char *name)
                 show_message(main_window, load_text(0x2409), load_title(0x1175), 0);
             }
             else {
-                show_message(main_window, load_text(0x240a), load_title(0x1175), 0);
+                show_message(main_window, why[0] != 0 ? (int)why : load_text(0x240a), load_title(0x1175), 0);
             }
             if (mode == 4) {
                 mode = 1;

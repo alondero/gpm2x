@@ -134,6 +134,47 @@ static void check_records(void)
     same((long)strlen(text), 46, "and not in the middle of a letter");
 }
 
+/* Changes that would let a number be given out twice, and texts that are not UTF-8. */
+static void check_bad_records(void)
+{
+    static const char *const good[] = {"\xc3\xa3", "\xe0\xa0\x80", "\xed\x9f\xbf", "\xee\x80\x80", "\xf0\x90\x80\x80",
+                                       "\xf4\x8f\xbf\xbf"};
+    static const char *const bad[] = {"\xc1\xbf", "\xe0\x9f\xbf", "\xed\xa0\x80", "\xed\xbf\xbf", "\xf0\x8f\xbf\xbf",
+                                      "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "\xe2\x82", "\x80"};
+    struct model model;
+    struct team_row *team;
+    char why[WHY_SIZE];
+    int next_id, i, refused = 0, accepted = 0;
+
+    make_career(&model, 1, 0); /* teams 1 to 18 */
+    for (next_id = TEAMS; next_id <= TEAMS + 1; next_id++) {
+        struct bytes changes = {0};
+
+        put_byte(&changes, TABLE_TEAM + 1);
+        put_number(&changes, next_id);
+        put_number(&changes, 0); /* none gone, none changed */
+        put_number(&changes, 0);
+        put_byte(&changes, 0);
+        same(model_apply_changes(&model, read_from(changes.data, changes.size)), next_id > TEAMS,
+             next_id > TEAMS ? "a next number above all records is taken" : "a next number that a record has already is refused");
+        bytes_free(&changes);
+    }
+    team = model_at(&model, TABLE_TEAM, 0);
+    for (i = 0; i < (int)(sizeof(good) / sizeof(*good)); i++) {
+        memset(team->name, 0, TEXT_SIZE);
+        strcpy(team->name, good[i]);
+        refused += !model_check(&model, why, sizeof(why));
+    }
+    for (i = 0; i < (int)(sizeof(bad) / sizeof(*bad)); i++) {
+        memset(team->name, 0, TEXT_SIZE);
+        strcpy(team->name, bad[i]);
+        accepted += model_check(&model, why, sizeof(why));
+    }
+    same(refused, 0, "letters at the limits of UTF-8 that are refused");
+    same(accepted, 0, "texts that are not UTF-8 and are taken");
+    model_free(&model);
+}
+
 static void check_random(void)
 {
     static struct model model, other;
@@ -222,6 +263,14 @@ static void check_save(void)
     bytes_free(&read);
     check(save_read_file("modern_test.gps.bak", &read, why) && read.size == file.size
               && memcmp(read.data, file.data, file.size) == 0, "and the first one stays as a backup");
+#ifdef _WIN32 /* elsewhere an open file can be replaced */
+    output = fopen(name, "rb");
+    check(!save_write_file(name, &file, why), "a save that another program has open is not replaced");
+    fclose(output);
+    bytes_free(&read);
+    check(save_read_file(name, &read, why) && read.size == again.size && memcmp(read.data, again.data, again.size) == 0,
+          "and stays as it was");
+#endif
     check(!save_write_file("no_such_folder/modern_test.gps", &file, why), "a file that cannot be written gives 0");
     output = fopen(name, "wb");
     fputs("X12", output);
@@ -377,6 +426,28 @@ static void drop_packets(void)
     }
 }
 
+/* Gives a guest each waiting packet with one byte too many, and throws them away. The number of those that it takes, or -1
+ * if one changed something in the guest. */
+static int deliver_too_long(int guest)
+{
+    struct guest before = wire.guests[guest];
+    int i, taken = 0;
+
+    for (i = 0; i < wire.count; i++) {
+        if (wire.queue[i].to == guest + 1) {
+            unsigned char packet[PACKET_SIZE] = {0};
+
+            if (wire.queue[i].size >= sizeof(packet)) {
+                continue;
+            }
+            memcpy(packet, wire.queue[i].data, wire.queue[i].size);
+            taken += guest_receive(&wire.guests[guest], packet, wire.queue[i].size + 1);
+        }
+    }
+    drop_packets();
+    return memcmp(&before, &wire.guests[guest], sizeof(before)) == 0 ? taken : -1;
+}
+
 /* Player n may rename team n and nothing else. */
 static int act(void *context, struct model *model, int player, uint32_t kind, const void *data, size_t size)
 {
@@ -413,7 +484,8 @@ static enum refusal join_with(struct setup *setup, char detail[TEXT_SIZE])
 
 static void check_network(void)
 {
-    struct model model;
+    struct model model, small_model;
+    struct host small_host;
     struct setup setup, other;
     struct shared_control control = {1, 400, 0};
     struct stream_row dice = {0};
@@ -460,6 +532,30 @@ static void check_network(void)
     deliver();
     check((int)wire.guests[1].answered_action == k && !wire.guests[1].last_action_was_allowed
               && model_digest(&model) == before, "what the host refuses changes nothing");
+
+    /* Messages with something behind their end: control, answer, refusal, and welcome with the career. */
+    control.speed = 200;
+    host_set_control(&wire.host, &control);
+    same(deliver_too_long(1), 0, "a control message that is too long is refused");
+    guest_act(&wire.guests[1], 2, "x", 1);
+    host_receive(&wire.host, wire.queue[0].from, wire.queue[0].data, wire.queue[0].size);
+    same(deliver_too_long(1), 0, "an answer that is too long too");
+    wire.host.is_open = 0;
+    guest_start(&wire.guests[2], &setup, "Late", 0, guest_sends, &wire.guests[2]);
+    guest_join(&wire.guests[2]);
+    host_receive(&wire.host, wire.queue[0].from, wire.queue[0].data, wire.queue[0].size);
+    same(deliver_too_long(2), 0, "a refusal too");
+    wire.host.is_open = 1;
+    make_career(&small_model, 5, 0);
+    setup_start(&other, 0, 1234, &small_model);
+    check(host_start(&small_host, &small_model, &other, 1, 99, host_sends, NULL), "a second host starts");
+    guest_start(&wire.guests[2], &other, "Late", 0, guest_sends, &wire.guests[2]);
+    guest_join(&wire.guests[2]);
+    host_receive(&small_host, wire.queue[0].from, wire.queue[0].data, wire.queue[0].size);
+    check(wire.count >= 3, "it answers with a welcome and the career");
+    same(deliver_too_long(2), 0, "a welcome and a career too");
+    host_free(&small_host);
+    model_free(&small_model);
 
     ((struct team_row *)model_get(&wire.guests[0].model, TABLE_TEAM, 5))->manager[0] = '?';
     ((struct team_row *)model_get(&model, TABLE_TEAM, 6))->manager[0] = 'A';
@@ -540,6 +636,7 @@ int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     check_records();
+    check_bad_records();
     check_random();
     check_later_members();
     check_save();

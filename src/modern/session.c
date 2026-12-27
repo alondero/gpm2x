@@ -498,12 +498,22 @@ static void receive_changes(struct guest *guest, struct reader *reader)
     send_to_host(guest, &message);
 }
 
+/* Nothing is missing and nothing is left over. */
+static int is_whole(const struct reader *reader)
+{
+    return !reader->has_failed && bytes_left(reader) == 0;
+}
+
 int guest_receive(struct guest *guest, const void *packet, size_t size)
 {
     int state = take_packet(&guest->incoming, packet, size, LARGEST_FROM_HOST), is_good = 1;
     struct bytes message;
     struct reader reader;
+    struct shared_control control;
+    char detail[TEXT_SIZE];
     unsigned int value;
+    uint64_t token;
+    uint32_t action;
 
     if (state <= 0) {
         return state == 0;
@@ -514,13 +524,22 @@ int guest_receive(struct guest *guest, const void *packet, size_t size)
     switch (get_byte(&reader)) {
     case MESSAGE_REFUSE:
         value = get_byte(&reader);
-        guest->refusal = value > REFUSED_NOT && value < REFUSED_COUNT ? (enum refusal)value : REFUSED_VERSION;
-        get_text(&reader, guest->refusal_detail);
-        guest->state = GUEST_REFUSED;
+        get_text(&reader, detail);
+        is_good = is_whole(&reader);
+        if (is_good) {
+            guest->refusal = value > REFUSED_NOT && value < REFUSED_COUNT ? (enum refusal)value : REFUSED_VERSION;
+            memcpy(guest->refusal_detail, detail, sizeof(detail));
+            guest->state = GUEST_REFUSED;
+        }
         break;
     case MESSAGE_WELCOME:
-        guest->player = get_byte(&reader);
-        guest->token = get_u64(&reader);
+        value = get_byte(&reader);
+        token = get_u64(&reader);
+        is_good = is_whole(&reader);
+        if (is_good) {
+            guest->player = value;
+            guest->token = token;
+        }
         break;
     case MESSAGE_ALL:
         is_good = receive_all(guest, &reader);
@@ -529,18 +548,26 @@ int guest_receive(struct guest *guest, const void *packet, size_t size)
         receive_changes(guest, &reader);
         break;
     case MESSAGE_ANSWER:
-        guest->answered_action = get_u32(&reader);
-        guest->last_action_was_allowed = get_byte(&reader);
+        action = get_u32(&reader);
+        value = get_byte(&reader);
+        is_good = is_whole(&reader);
+        if (is_good) {
+            guest->answered_action = action;
+            guest->last_action_was_allowed = value;
+        }
         break;
     case MESSAGE_CONTROL:
-        guest->control.is_paused = get_byte(&reader);
-        guest->control.speed = (int)get_number(&reader);
-        guest->control.is_saving = get_byte(&reader);
+        control.is_paused = get_byte(&reader);
+        control.speed = (int)get_number(&reader);
+        control.is_saving = get_byte(&reader);
+        is_good = is_whole(&reader);
+        if (is_good) {
+            guest->control = control;
+        }
         break;
     default:
         is_good = 0;
     }
-    is_good &= !reader.has_failed;
     bytes_free(&message);
     return is_good;
 }

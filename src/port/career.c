@@ -108,26 +108,45 @@ static int is_between_seasons(void)
 
 /* Things that stay ----------------------------------------------------------------------------------------------- */
 
+/* What is in use now, in the order in which files are looked for. Other packs than before are new records: a pack that is
+ * gone takes its number with it. */
 static void refresh_packs(void)
 {
+    static const struct pack_row empty = {0};
+    static struct pack_row packs[251]; /* names has room for 250 folders */
     char names[500], *name;
-    struct pack_row *pack;
+    int count = 0, i, is_same;
 
-    while (model_count(&career, TABLE_PACK) > 0) { /* what is in use now, in the order in which files are looked for */
-        model_remove(&career, TABLE_PACK, ((struct pack_row *)model_at(&career, TABLE_PACK, 0))->id);
-    }
-    career.tables[TABLE_PACK].next_id = 0;
     GetPrivateProfileStringA("mods", "folders", "", names, sizeof(names), settings_file());
     for (name = strtok(names, ","); name != NULL; name = strtok(NULL, ",")) {
         name += strspn(name, " ");
         if (name[0] != 0) {
-            pack = model_add(&career, TABLE_PACK);
-            take_text(pack->name, name, TEXT_SIZE);
+            packs[count] = empty;
+            take_text(packs[count++].name, name, TEXT_SIZE);
         }
     }
-    pack = model_add(&career, TABLE_PACK);
-    set_text(pack->name, "Grand Prix Manager 2");
-    set_text(pack->version, "1.02b");
+    packs[count] = empty;
+    set_text(packs[count].name, "Grand Prix Manager 2");
+    set_text(packs[count++].version, "1.02b");
+
+    is_same = count == model_count(&career, TABLE_PACK);
+    for (i = 0; i < count && is_same; i++) {
+        const struct pack_row *old = model_at(&career, TABLE_PACK, i);
+
+        is_same = strcmp(old->name, packs[i].name) == 0 && strcmp(old->version, packs[i].version) == 0;
+    }
+    if (is_same) {
+        return;
+    }
+    while (model_count(&career, TABLE_PACK) > 0) {
+        model_remove(&career, TABLE_PACK, ((struct pack_row *)model_at(&career, TABLE_PACK, 0))->id);
+    }
+    for (i = 0; i < count; i++) {
+        struct pack_row *pack = model_add(&career, TABLE_PACK);
+
+        packs[i].id = pack->id;
+        *pack = packs[i];
+    }
 }
 
 static void refresh_venues(void)

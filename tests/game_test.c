@@ -1048,6 +1048,24 @@ static void check_modern(void)
     before = model_digest(model);
     career_refresh();
     check(model_digest(model) == before, "a second look changes nothing");
+
+    /* Another folder of mods: the records of the packs are new ones, with numbers that no pack had before. */
+    id = ((struct pack_row *)model_at(model, TABLE_PACK, model_count(model, TABLE_PACK) - 1))->id;
+    WritePrivateProfileStringA("mods", "folders", "first, second", ini);
+    career_refresh();
+    same(model_count(model, TABLE_PACK), 3, "two mods and the game");
+    check(strcmp(((struct pack_row *)model_at(model, TABLE_PACK, 0))->name, "first") == 0
+              && strcmp(((struct pack_row *)model_at(model, TABLE_PACK, 1))->name, "second") == 0, "in their order");
+    check(((struct pack_row *)model_at(model, TABLE_PACK, 0))->id > id, "with numbers that no pack had before");
+    before = model_digest(model);
+    career_refresh();
+    check(model_digest(model) == before, "the same mods change nothing");
+    WritePrivateProfileStringA("mods", "folders", "second, first", ini);
+    career_refresh();
+    check(strcmp(((struct pack_row *)model_at(model, TABLE_PACK, 0))->name, "second") == 0, "another order is another choice");
+    WritePrivateProfileStringA("mods", "folders", NULL, ini);
+    career_refresh();
+    same(model_count(model, TABLE_PACK), 1, "without mods only the game is left");
     first_calendar = rules.season_tracks[0];
     for (i = 0; i < 3; i++) {
         run_race();

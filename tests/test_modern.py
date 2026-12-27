@@ -9,6 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODERN = ROOT / "src/modern"
+# Headers of Windows define these words, so no name in src/modern/ may be one of them.
+WINDOWS_WORDS = ["-Dsmall=char", "-Dhyper=__int64", "-Dnear=", "-Dfar=", "-Dinterface=struct"]
 OPTIONS = ["-std=c99", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-D_POSIX_C_SOURCE=200809L"]
 CHECKS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
 
@@ -44,7 +46,7 @@ class Modern(unittest.TestCase):
                 self.skipTest("no compiler with the address sanitizer")
             program = Path(folder, "modern_test")
             sources = [str(path) for path in sorted(MODERN.glob("*.c"))] + [str(ROOT / "tests/modern_test.c")]
-            built = subprocess.run([compiler, *OPTIONS, *CHECKS, *sources, "-o", str(program)], capture_output=True, text=True)
+            built = subprocess.run([compiler, *OPTIONS, *WINDOWS_WORDS, *CHECKS, *sources, "-o", str(program)], capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             done = subprocess.run([str(program)], cwd=folder, capture_output=True, text=True, timeout=50)
             self.assertEqual(done.returncode, 0, "\n".join(

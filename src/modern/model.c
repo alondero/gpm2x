@@ -254,6 +254,7 @@ const char *table_tag(enum table_kind table)
 
 /* Checking ------------------------------------------------------------------------------------------------------ */
 
+/* UTF-8 in its shortest form, without control characters, halves of UTF-16 pairs and numbers above 0x10ffff. */
 static int is_good_text(const char *text)
 {
     const unsigned char *letter = (const unsigned char *)text, *end = memchr(text, 0, TEXT_SIZE);
@@ -262,6 +263,9 @@ static int is_good_text(const char *text)
         return 0;
     }
     while (letter < end) {
+        /* After these four first bytes, not every second byte is allowed. */
+        int lowest = *letter == 0xe0 ? 0xa0 : *letter == 0xf0 ? 0x90 : 0x80;
+        int highest = *letter == 0xed ? 0x9f : *letter == 0xf4 ? 0x8f : 0xbf;
         int more = *letter < 0x20 ? -1 : *letter < 0x7f ? 0 : *letter < 0xc2 ? -1 : *letter < 0xe0 ? 1
                  : *letter < 0xf0 ? 2 : *letter < 0xf5 ? 3 : -1;
 
@@ -269,9 +273,12 @@ static int is_good_text(const char *text)
             return 0;
         }
         for (letter++; more > 0; more--) {
-            if ((*letter++ & 0xc0) != 0x80) { /* the 0 at the end stops this too */
+            if (*letter < lowest || *letter > highest) { /* the 0 at the end stops this too */
                 return 0;
             }
+            letter++;
+            lowest = 0x80;
+            highest = 0xbf;
         }
     }
     return 1;
@@ -594,6 +601,9 @@ int model_apply_changes(struct model *model, struct reader reader)
             if (!read_row(model, table, &reader, &last)) {
                 return 0;
             }
+        }
+        if (model->tables[table].count != 0) { /* also a record that these changes do not name */
+            last = id_of(model->tables[table].rows[model->tables[table].count - 1]);
         }
         if (last != 0 && last >= next_id) {
             return 0;

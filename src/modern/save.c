@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <io.h>
 #else
@@ -35,18 +36,18 @@ static int fail(char why[WHY_SIZE], const char *text)
 
 static void add_section(const char *tag, const void *data, size_t size, struct bytes *list, struct bytes *contents)
 {
-    struct bytes small = {0};
+    struct bytes squeezed = {0};
     int is_smaller;
 
-    squeeze(data, size, &small);
-    is_smaller = !small.has_failed && small.size < size;
+    squeeze(data, size, &squeezed);
+    is_smaller = !squeezed.has_failed && squeezed.size < size;
     put_data(list, tag, 4);
     put_u32(list, is_smaller ? CODEC_SQUEEZED : CODEC_PLAIN);
-    put_u32(list, (uint32_t)(is_smaller ? small.size : size));
+    put_u32(list, (uint32_t)(is_smaller ? squeezed.size : size));
     put_u32(list, (uint32_t)size);
-    put_u32(list, checksum(is_smaller ? small.data : data, is_smaller ? small.size : size));
-    put_data(contents, is_smaller ? small.data : data, is_smaller ? small.size : size);
-    bytes_free(&small);
+    put_u32(list, checksum(is_smaller ? squeezed.data : data, is_smaller ? squeezed.size : size));
+    put_data(contents, is_smaller ? squeezed.data : data, is_smaller ? squeezed.size : size);
+    bytes_free(&squeezed);
 }
 
 int save_encode(const struct model *model, const void *engine, size_t engine_size, struct bytes *file, char why[WHY_SIZE])
@@ -113,7 +114,7 @@ static int decode(const void *file, size_t size, struct model *model, struct byt
     struct reader reader = read_from(file, size);
     const unsigned char *start = get_data(&reader, sizeof(mark));
     char seen[TABLE_COUNT + 1] = {0}, problem[WHY_SIZE - 40];
-    uint32_t format, schema, count, i;
+    uint32_t format, schema, count, sum, i;
     uint64_t features;
 
     if (start == NULL || memcmp(start, mark, sizeof(mark)) != 0) {
@@ -145,7 +146,8 @@ static int decode(const void *file, size_t size, struct model *model, struct byt
         sections[i].size = get_u32(&reader);
         sections[i].sum = get_u32(&reader);
     }
-    if (reader.has_failed || checksum(file, reader.place) != get_u32(&reader) || reader.has_failed) {
+    sum = checksum(file, reader.place); /* of all before it, so before get_u32 moves the place */
+    if (get_u32(&reader) != sum || reader.has_failed) {
         return fail(why, damaged);
     }
     for (i = 0; i < count; i++) {
@@ -219,12 +221,29 @@ static int flush_to_disk(FILE *file)
 #endif
 }
 
-static int move_file(const char *name, const char *new_name)
+/* The new file takes the name, and the old one, if there is one, stays as old_name. In one step: a game that ends in the
+ * middle leaves the old file or the new one under the name. */
+static int replace_file(const char *name, const char *new_name, const char *old_name)
 {
 #ifdef _WIN32
-    return MoveFileExA(name, new_name, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    if (GetFileAttributesA(name) == INVALID_FILE_ATTRIBUTES) {
+        return MoveFileExA(new_name, name, MOVEFILE_WRITE_THROUGH) != 0;
+    }
+    if (ReplaceFileA(name, new_name, old_name, REPLACEFILE_IGNORE_MERGE_ERRORS, NULL, NULL)) {
+        return 1;
+    }
+    if (GetLastError() == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2) { /* the old file has its new name already */
+        MoveFileExA(old_name, name, MOVEFILE_WRITE_THROUGH);
+    }
+    return 0;
 #else
-    return rename(name, new_name) == 0;
+    if (access(name, F_OK) == 0) {
+        remove(old_name);
+        if (link(name, old_name) != 0) {
+            return 0;
+        }
+    }
+    return rename(new_name, name) == 0;
 #endif
 }
 
@@ -232,7 +251,7 @@ int save_write_file(const char *name, const struct bytes *file, char why[WHY_SIZ
 {
     char new_name[1024], old_name[1024];
     FILE *output;
-    int is_written, had_old;
+    int is_written;
 
     if (snprintf(new_name, sizeof(new_name), "%s.tmp", name) >= (int)sizeof(new_name)
         || snprintf(old_name, sizeof(old_name), "%s.bak", name) >= (int)sizeof(old_name)) {
@@ -248,11 +267,7 @@ int save_write_file(const char *name, const struct bytes *file, char why[WHY_SIZ
         remove(new_name);
         return fail(why, "The file cannot be written. Is the disk full?");
     }
-    had_old = move_file(name, old_name);
-    if (!move_file(new_name, name)) {
-        if (had_old) {
-            move_file(old_name, name);
-        }
+    if (!replace_file(name, new_name, old_name)) {
         remove(new_name);
         return fail(why, "The saved game cannot be replaced. Is it open in another program?");
     }
