@@ -274,6 +274,40 @@ static void check_hud(void)
         check(bits[96 * 1280 + 160] != 0x00808080 && bits[260 * 1280 + 160] != 0x00808080,
               "overlay containers render when modern_fonts=1");
 
+        /* What the game draws into its page after a box (icons, lines) lies on the box, not under it. */
+        {
+            static const unsigned char icon[4] = {5, 0, 0, 7}; /* 2 by 2, two of the pixels see-through */
+            static const unsigned char half[8] = {0, 5, 0, 0, 0, 0, 7, 0}; /* 2 by 2, each made of two bytes */
+
+            hud_clear(fake_hwnd);
+            hud_drawn_on_page(fake_hwnd, 250, 110, 10, 10, NULL, 0, 1); /* before the box: under it */
+            hud_add_shaded_box(fake_hwnd, 240, 100, 120, 60, 0x700, 1, 10, 11);
+            hud_drawn_on_page(fake_hwnd, 270, 110, 2, 2, icon, 2, 1);
+            hud_drawn_on_page(fake_hwnd, 280, 110, 2, 2, half, 4, 2);
+            hud_add_panel_box(fake_hwnd, 40, 100, 160, 96, "");
+            hud_drawn_on_page(fake_hwnd, 60, 150, 10, 10, NULL, 0, 1);
+            hud_save_screen(fake_hwnd);
+            hud_clear_rect(fake_hwnd, 270, 110, 2, 2);
+            for (i = 0; i < 1280 * 920; i++) {
+                bits[i] = 0x00808080;
+            }
+            hud_render(fake_hwnd, dc, bits, 1280, 920, &shown, 640, 460, 0);
+            check(bits[220 * 1280 + 540] != 0x00808080, "a shaded part of the page takes its icon away");
+            hud_restore_area(fake_hwnd, 268, 108, 6, 6);
+            for (i = 0; i < 1280 * 920; i++) {
+                bits[i] = 0x00808080;
+            }
+            hud_render(fake_hwnd, dc, bits, 1280, 920, &shown, 640, 460, 0);
+            check(bits[220 * 1280 + 540] == 0x00808080 && bits[223 * 1280 + 543] == 0x00808080
+                      && bits[220 * 1280 + 560] == 0x00808080 && bits[222 * 1280 + 562] == 0x00808080
+                      && bits[310 * 1280 + 130] == 0x00808080,
+                  "an icon drawn on a box or panel keeps its colours");
+            check(bits[220 * 1280 + 542] != 0x00808080 && bits[222 * 1280 + 540] != 0x00808080
+                      && bits[220 * 1280 + 562] != 0x00808080,
+                  "the box shows through the see-through pixels of an icon");
+            check(bits[230 * 1280 + 510] != 0x00808080, "a box covers what was drawn before it");
+        }
+
         SelectObject(dc, old);
         DeleteObject(bmp);
         DeleteDC(dc);
