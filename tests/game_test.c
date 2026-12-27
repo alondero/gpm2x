@@ -70,6 +70,8 @@ void race_step(void);
 char finish_lap(int car);
 unsigned int read_game(HFILE file);
 unsigned int read_game_data(HFILE file);
+int write_race_state(int file);
+void read_race_state(HFILE file);
 int find_driver(unsigned int team, unsigned int seat);
 
 int book_payment(unsigned int team, int item, int amount);
@@ -576,6 +578,11 @@ static void check_step_of_qualifying(void)
     struct car *real = cars;
     int size = (int)_msize(real), i, changed = 0;
     unsigned char *copy = malloc(size + BEHIND);
+    unsigned char session_before = session_type, speed_before = race_speed, said_before = said_qualifying_opening;
+    unsigned short flags_before = race_flags;
+    short view_before = race_view_on, count_before = car_count, on_track_before = cars_on_track;
+    short ticks_before = ticks_between_cars;
+    int over_before = session_over_ticks;
 
     memset(copy, 0, size);
     memset(copy + size, 0xAA, BEHIND);
@@ -600,6 +607,15 @@ static void check_step_of_qualifying(void)
     same(changed, 0, "bytes behind the cars that a step of qualifying changes");
     cars = real;
     free(copy);
+    session_type = session_before;
+    race_speed = speed_before;
+    said_qualifying_opening = said_before;
+    race_flags = flags_before;
+    race_view_on = view_before;
+    car_count = count_before;
+    cars_on_track = on_track_before;
+    ticks_between_cars = ticks_before;
+    session_over_ticks = over_before;
 }
 
 static void check_functions(void)
@@ -621,6 +637,46 @@ static void check_functions(void)
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */
+
+/* A game saved during a race weekend. The original makes room for 39 cars and reads as many bytes as the file says, so
+ * a file with more would write past them. The sizes are those of the original. */
+static void check_save_of_race(void)
+{
+    enum { CARS_SIZE = 60138, FILE_SIZE = 78808 };
+    static const char name[] = "game_test_race.gps";
+    unsigned char *saved = malloc(CARS_SIZE);
+    unsigned short size = 0;
+    HFILE file;
+    int i;
+
+    same(CARS * sizeof(struct car), CARS_SIZE, "size of 39 cars");
+    allocate_race();
+    for (i = 0; i < CARS_SIZE; i++) {
+        saved[i] = (unsigned char)(i * 7 + i / 256);
+    }
+    memcpy(cars, saved, CARS_SIZE);
+    laps_to_run = 58;
+    file = _lcreat(name, 0);
+    check(file != HFILE_ERROR, "the file of a race is made");
+    same(write_race_state(file), 1, "the state of the race is written");
+    same(_llseek(file, 0, FILE_CURRENT), FILE_SIZE, "size of the state of a race");
+    _llseek(file, 4, FILE_BEGIN);
+    _lread(file, &size, 2);
+    same(size, CARS_SIZE, "size of the cars in the file");
+    _lclose(file);
+    same(write_race_state(HFILE_ERROR), 0, "a state that cannot be written gives 0");
+
+    memset(cars, 0, CARS_SIZE);
+    laps_to_run = 0;
+    file = _lopen(name, OF_READ);
+    read_race_state(file);
+    same(_llseek(file, 0, FILE_CURRENT), FILE_SIZE, "all of the state is read");
+    _lclose(file);
+    DeleteFileA(name);
+    check(memcmp(cars, saved, CARS_SIZE) == 0, "the cars of the race");
+    same(laps_to_run, 58, "the laps of the race");
+    free(saved);
+}
 
 static void check_save(void)
 {
@@ -687,6 +743,8 @@ static void check_save(void)
         DeleteFileA(name);
         DeleteFileA("squash.sss");
     }
+
+    check_save_of_race();
 }
 
 /* Whole games from a seed --------------------------------------------------------------------------------------- */

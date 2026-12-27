@@ -3,7 +3,7 @@
  * Changed: the memory has room for one car more than the 39 of the game. In every step of practice, qualifying and
  * warm-up, race_step writes the position of car number 39, one behind the last. In the original that fell into the memory
  * behind the cars and did no harm. Today it damages the header of the next block, and Windows ends the game when it
- * notices. Nothing reads the spare car, so the game plays as before.
+ * notices. write_race_state leaves the spare car out of saved games, so they keep the size of the original's.
  */
 #include "car.h"
 
