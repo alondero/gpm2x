@@ -139,5 +139,13 @@ int hud_hit_test(HWND window, int client_x, int client_y, const RECT *client, co
                  struct hud_hit_result *out);
 void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int client_h,
                 const RECT *shown, int game_w, int game_h, int is_main);
+/* The same, but only inside part (client pixels), which must hold the bare picture of the game. The caller sets the
+ * clipping of present_dc. */
+void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, int client_h,
+                     const RECT *shown, int game_w, int game_h, int is_main, const RECT *part);
+/* Where the HUD differs from the last hud_mark_shown, as rectangles in client pixels. Returns how many, or -1 when the
+ * whole window has to be drawn. */
+int hud_changed_parts(HWND window, const RECT *shown, int game_w, int game_h, RECT *parts, int most);
+void hud_mark_shown(HWND window);
 
 #endif

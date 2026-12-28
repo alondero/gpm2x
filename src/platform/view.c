@@ -16,6 +16,7 @@
 #define VIEWS 8
 #define MAIN 0
 #define SNAP_DISTANCE 14
+#define MOST_PARTS 96 /* of the HUD that change between two pictures; with more, the whole window is drawn */
 
 struct view {
     HWND window;
@@ -32,6 +33,7 @@ struct view {
     HGDIOBJ present_old;
     DWORD *present_bits;
     int present_w, present_h;
+    RECT presented; /* shown, when present_bitmap was drawn */
     int tracking_leave;
 };
 
@@ -40,6 +42,7 @@ int __stdcall child_window_message(int window, int message, int wparam, int lpar
 
 static struct view views[VIEWS];
 static int is_full_screen, is_moving_all, is_dragging;
+static long long composed_pixels;
 static WINDOWPLACEMENT place_before_full_screen;
 static LONG style_before_full_screen;
 
@@ -489,24 +492,33 @@ static BOOL draw(HDC target, int x, int y, int width, int height, HDC source, in
     return result;
 }
 
+/* Where the part (x, y, width, height) of the game's picture is in the window. A smooth picture mixes neighbours, so a
+ * changed pixel reaches two further on each side. */
+static void shown_part(const struct view *view, int x, int y, int width, int height, RECT *part)
+{
+    int shown_width = view->shown.right - view->shown.left, shown_height = view->shown.bottom - view->shown.top;
+    int right = min(x + width + 2, view->width), bottom = min(y + height + 2, view->height);
+
+    SetRect(part, view->shown.left + max(0, x - 2) * shown_width / view->width,
+            view->shown.top + max(0, y - 2) * shown_height / view->height,
+            view->shown.left + (right * shown_width + view->width - 1) / view->width,
+            view->shown.top + (bottom * shown_height + view->height - 1) / view->height);
+}
+
 static void show_part(const struct view *view, HDC target, int x, int y, int width, int height)
 {
     int shown_width = view->shown.right - view->shown.left, shown_height = view->shown.bottom - view->shown.top;
     int whole = shown_width % view->width == 0 && shown_height % view->height == 0;
-    int right = min(x + width, view->width), bottom = min(y + height, view->height);
     int saved;
+    RECT part;
 
-    x = max(x, 0);
-    y = max(y, 0);
-    if (x >= right || y >= bottom || shown_width <= 0 || shown_height <= 0) {
+    if (max(x, 0) >= min(x + width, view->width) || max(y, 0) >= min(y + height, view->height) || shown_width <= 0
+        || shown_height <= 0) {
         return;
     }
+    shown_part(view, x, y, width, height, &part);
     saved = SaveDC(target);
-    /* A smooth picture mixes neighbours, so a changed pixel reaches one further on each side. */
-    IntersectClipRect(target, view->shown.left + max(0, x - 1) * shown_width / view->width,
-                      view->shown.top + max(0, y - 1) * shown_height / view->height,
-                      view->shown.left + (min(right + 1, view->width) * shown_width + view->width - 1) / view->width,
-                      view->shown.top + (min(bottom + 1, view->height) * shown_height + view->height - 1) / view->height);
+    IntersectClipRect(target, part.left, part.top, part.right, part.bottom);
     if (option(OPTION_SMOOTH) && !whole) {
         SetStretchBltMode(target, HALFTONE);
         SetBrushOrgEx(target, 0, 0, NULL);
@@ -550,28 +562,23 @@ static int ensure_present(struct view *view, HDC like, int width, int height)
     return 1;
 }
 
-static int present_hd(struct view *view, HDC target)
+/* The picture of the game with the HUD on it, inside one rectangle of the window. */
+static void compose(struct view *view, HDC target, const RECT *client, const RECT *wanted)
 {
-    RECT client;
-    int cw, ch, shown_width, shown_height, whole;
-    HBRUSH bg;
+    int shown_width = view->shown.right - view->shown.left, shown_height = view->shown.bottom - view->shown.top;
+    int whole = shown_width % view->width == 0 && shown_height % view->height == 0;
+    int saved;
+    HBRUSH background;
+    RECT part;
 
-    GetClientRect(view->window, &client);
-    cw = client.right - client.left;
-    ch = client.bottom - client.top;
-    shown_width = view->shown.right - view->shown.left;
-    shown_height = view->shown.bottom - view->shown.top;
-    if (cw <= 0 || ch <= 0 || shown_width <= 0 || shown_height <= 0 || view->copy == NULL) {
-        return 0;
+    if (!IntersectRect(&part, wanted, client)) {
+        return;
     }
-    if (!ensure_present(view, target, cw, ch)) {
-        return 0;
-    }
-    bg = CreateSolidBrush(option(OPTION_MODERN_HUD) ? RGB(12, 14, 18) : RGB(0, 0, 0));
-    FillRect(view->present_dc, &client, bg);
-    DeleteObject(bg);
-
-    whole = shown_width % view->width == 0 && shown_height % view->height == 0;
+    saved = SaveDC(view->present_dc);
+    IntersectClipRect(view->present_dc, part.left, part.top, part.right, part.bottom);
+    background = CreateSolidBrush(option(OPTION_MODERN_HUD) ? RGB(12, 14, 18) : RGB(0, 0, 0));
+    FillRect(view->present_dc, &part, background);
+    DeleteObject(background);
     if (option(OPTION_SMOOTH) && !whole) {
         SetStretchBltMode(view->present_dc, HALFTONE);
         SetBrushOrgEx(view->present_dc, 0, 0, NULL);
@@ -580,9 +587,80 @@ static int present_hd(struct view *view, HDC target)
     }
     StretchBlt(view->present_dc, view->shown.left, view->shown.top, shown_width, shown_height, view->copy, 0, 0,
                view->width, view->height, SRCCOPY);
-    hud_render(view->window, view->present_dc, view->present_bits, cw, ch, &view->shown, view->width, view->height,
-               view->kind == MAIN);
-    BitBlt(target, 0, 0, cw, ch, view->present_dc, 0, 0, SRCCOPY);
+    hud_render_part(view->window, view->present_dc, view->present_bits, client->right, client->bottom, &view->shown,
+                    view->width, view->height, view->kind == MAIN, &part);
+    RestoreDC(view->present_dc, saved);
+    BitBlt(target, part.left, part.top, part.right - part.left, part.bottom - part.top, view->present_dc, part.left,
+           part.top, SRCCOPY);
+    composed_pixels += (long long)(part.right - part.left) * (part.bottom - part.top);
+}
+
+static long long area_of(const RECT *area)
+{
+    return (long long)(area->right - area->left) * (area->bottom - area->top);
+}
+
+/* Adds a rectangle to those that will be composed. Two become one where that is no more work, as for lines of text whose
+ * rectangles overlap. */
+static void add_part(RECT *parts, int *count, RECT part, const RECT *client)
+{
+    int i = 0;
+
+    if (!IntersectRect(&part, &part, client)) {
+        return;
+    }
+    while (i < *count) {
+        RECT both;
+
+        UnionRect(&both, &parts[i], &part);
+        if (area_of(&both) <= area_of(&parts[i]) + area_of(&part)) {
+            part = both;
+            parts[i] = parts[--*count];
+            i = 0; /* the larger one may now go with one that was passed over */
+        } else {
+            i++;
+        }
+    }
+    parts[(*count)++] = part;
+}
+
+/* Shows a part of the game's picture, and what changed of the HUD since the last time. The race asks for two small parts
+ * for each car at each step, so the work has to follow the size of the part and not that of the window. */
+static int present_hd(struct view *view, HDC target, int x, int y, int width, int height)
+{
+    RECT client, blitted, changed[MOST_PARTS], parts[MOST_PARTS + 1];
+    int i, count = 0, changes = -1;
+    long long work = 0;
+
+    GetClientRect(view->window, &client);
+    if (IsRectEmpty(&client) || IsRectEmpty(&view->shown) || view->copy == NULL) {
+        return 0;
+    }
+    if (view->present_dc == NULL || view->present_w != client.right || view->present_h != client.bottom
+        || !EqualRect(&view->shown, &view->presented)) {
+        if (!ensure_present(view, target, client.right, client.bottom)) {
+            return 0;
+        }
+    } else if (x > 0 || y > 0 || x + width < view->width || y + height < view->height) {
+        changes = hud_changed_parts(view->window, &view->shown, view->width, view->height, changed, MOST_PARTS);
+        shown_part(view, x, y, width, height, &blitted);
+        add_part(parts, &count, blitted, &client);
+    }
+    for (i = 0; i < changes; i++) {
+        add_part(parts, &count, changed[i], &client);
+    }
+    for (i = 0; i < count; i++) {
+        work += area_of(&parts[i]);
+    }
+    if (changes < 0 || work >= area_of(&client)) {
+        parts[0] = client;
+        count = 1;
+    }
+    for (i = 0; i < count; i++) {
+        compose(view, target, &client, &parts[i]);
+    }
+    view->presented = view->shown;
+    hud_mark_shown(view->window);
     return 1;
 }
 
@@ -596,7 +674,7 @@ void view_repaint(HWND window)
     }
     dc = GetDC(view->window);
     if (dc != NULL) {
-        if (hud_any_modern_option() && present_hd(view, dc)) {
+        if (hud_any_modern_option() && present_hd(view, dc, 0, 0, view->width, view->height)) {
             ReleaseDC(view->window, dc);
             return;
         }
@@ -615,7 +693,7 @@ BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int 
         return draw(target, x, y, width, height, source, source_x, source_y, source_width, source_height);
     }
     draw(view->copy, x, y, width, height, source, source_x, source_y, source_width, source_height);
-    if (modern && present_hd(view, target)) {
+    if (modern && present_hd(view, target, x, y, width, height)) {
         return TRUE;
     }
     if (view->scaled) {
@@ -634,6 +712,23 @@ DWORD view_test_present_pixel(HWND window, int x, int y)
         return 0xFFFFFFFFu;
     }
     return view->present_bits[y * view->present_w + x];
+}
+
+const DWORD *view_test_present_bits(HWND window, int *width, int *height)
+{
+    const struct view *view = find_view(window);
+
+    if (view == NULL || view->present_bits == NULL) {
+        return NULL;
+    }
+    *width = view->present_w;
+    *height = view->present_h;
+    return view->present_bits;
+}
+
+long long view_test_composed_pixels(void)
+{
+    return composed_pixels;
 }
 
 BOOL WINAPI view_GetClientRect(HWND window, RECT *area)
@@ -813,6 +908,11 @@ static int view_message(struct view *view, UINT message, WPARAM wparam, LPARAM *
         if (!is_dragging && GetTickCount() - view->opened > 1000
             && (((WINDOWPOS *)*lparam)->flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE)) {
             remember_place(view);
+        }
+        return 0;
+    case WM_PAINT:
+        if (hud_any_modern_option()) {
+            InvalidateRect(view->window, NULL, FALSE); /* present_hd takes what it draws for shown, so all of it must get there */
         }
         return 0;
     case WM_ERASEBKGND:

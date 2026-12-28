@@ -35,7 +35,7 @@ The modern career: records with numbers of their own, its saved games and its ne
 - `original.c`: texts, dialogs, menus, icons and one picture from the player's `GPM2.EXE`. `compat.h` sends the calls for resources here.
 - `wing.c`: WinG, the drawing library of Windows 3.1, on top of GDI (the drawing functions of Windows).
 - `options.c`: the table of all options, from `gpm2x.ini`; `option(OPTION_...)` asks for one. `options_page.c` shows the table. A new option is one line there.
-- `view.c`: the window layer. The game draws its page of 640 by 460; the view shows it in any size, turns places of the mouse back, and looks after the race windows.
+- `view.c`: the window layer. The game draws its page of 640 by 460; the view shows it in any size, turns places of the mouse back, and looks after the race windows. The race shows two small pictures for each car at each step, so `view_blit` composes only what changed: the part it is given, and what `hud_changed_parts` finds different in the HUD.
 - `audio.c`: mixes music, films, speech and effects for one sound device.
 - `mods.c`: opens the file of a mod in place of the game's. `compat.h` sends `_lopen` here.
 - `network.c`: DirectPlay on top of sockets. The Master relays between the others, and the game's own network code runs as it was. The serial port still fails.
