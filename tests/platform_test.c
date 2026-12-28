@@ -2,6 +2,7 @@
  * many steps the race makes.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 
@@ -416,6 +417,163 @@ static void check_hud(void)
     }
 }
 
+static int same_as_whole_repaint(HWND window, DWORD *before)
+{
+    int width = 0, height = 0;
+    const DWORD *bits;
+
+    GdiFlush();
+    bits = view_test_present_bits(window, &width, &height);
+    if (bits == NULL || width != 700 || height != 560) {
+        return 0;
+    }
+    memcpy(before, bits, 700 * 560 * sizeof(DWORD));
+    view_repaint(window);
+    GdiFlush();
+    return memcmp(before, bits, 700 * 560 * sizeof(DWORD)) == 0;
+}
+
+/* One change of the kind the game makes between two pictures. */
+static void change_hud(HWND window, int step)
+{
+    static const char *const names[] = {"Wing", "1:23.456", "Mechanics", "W", "Pit lane closed"};
+    const char *name = names[rand() % 5];
+    int x = rand() % 560, y = 24 + rand() % 400;
+
+    switch (step % 18) {
+    case 0: hud_add_text(window, name, x, y, 60, rand() % 12, 11, step % 3 - 1); break;
+    case 1: hud_add_glass_button(window, x, y, 90, 26, rand() % 2, rand() % 2, 0, name, x + 20, y + 6, 11, 0, 6, rand() % 2); break;
+    case 2: hud_add_toggle_button(window, x, y, 90, 26, rand() % 2, 0, name, x + 36, y + 6, 0, 6); break;
+    case 3: hud_add_stat_bar(window, x, y, 60, 14, 600, 0, HUD_BAR_GRADIENT, 0x17, 0x21, 1, name, x + 64, y); break;
+    case 4: hud_add_panel_box(window, x, y, 140, 90, name); break;
+    case 5: hud_add_bevel(window, x, y, x + 7, y + 7, 0xe0, 0xe0, 0); break;
+    case 6: hud_add_text_field(window, x, y, x + 80, y + 18, 1, 1, 1, name, x + 4, y + 2, 1, x + 40, 8); break;
+    case 7: hud_add_tooltip(window, x, y, 80, 16, name); break;
+    case 8: hud_add_pitboard_text(window, name, x, y, 60, 24); break;
+    case 9: hud_add_dropdown_button(window, x, y, 120, 26, name); break;
+    case 10: hud_add_small_button(window, x, y, 18, 18, rand() % 3, rand() % 2); break;
+    case 11: hud_clear_rect(window, x, y, 120, 80); break;
+    case 12: hud_restore_area(window, x, y, 120, 80); break;
+    case 13: hud_topbar_set_cash(window, name); break;
+    case 14: hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, name, x, y, 60, 44, rand() % 4); break;
+    case 15: hud_add_star(window, 0x80 + rand() % 4, x, y); break;
+    case 16: hud_add_known_icon(window, ICON_CROSS, ICON_PLATE_PAGE, "", x, y, 30, 24, 0); break;
+    case 17: hud_clear_rect(window, x, y, 40, 30); break; /* covers a part of an icon */
+    }
+}
+
+/* In qualifying every car asks for two small pictures at each step. */
+static void check_small_pictures(int smooth)
+{
+    WNDCLASSA wc;
+    HWND window;
+    HDC target, source;
+    HBITMAP bitmap;
+    HGDIOBJ old;
+    DWORD *before = malloc(700 * 560 * sizeof(DWORD));
+    long long start, composed;
+    RECT frame = {0, 0, 700, 560};
+    int i, wrong = -1;
+
+    set_option(OPTION_SMOOTH, smooth);
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = view_child_proc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "gpm2x_test_small";
+    RegisterClassA(&wc);
+    window = CreateWindowExA(0, "gpm2x_test_small", "small", WS_POPUP, 0, 0, 640, 460, NULL, NULL, wc.hInstance, NULL);
+    check(window != NULL && before != NULL, "window for small pictures can be created");
+    if (window == NULL || before == NULL) {
+        return;
+    }
+    view_open(window, 0, 640, 460);
+    /* No whole multiple of the game's size, and bars above and below. */
+    AdjustWindowRectEx(&frame, GetWindowLongA(window, GWL_STYLE), FALSE, GetWindowLongA(window, GWL_EXSTYLE));
+    SetWindowPos(window, NULL, 0, 0, frame.right - frame.left, frame.bottom - frame.top,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    target = GetDC(window);
+    source = CreateCompatibleDC(target);
+    bitmap = CreateCompatibleBitmap(target, 640, 460);
+    old = SelectObject(source, bitmap);
+    srand(1);
+    for (i = 0; i < 300; i++) {
+        RECT box;
+        HBRUSH brush = CreateSolidBrush(RGB(rand() % 256, rand() % 256, rand() % 256));
+        SetRect(&box, rand() % 600, rand() % 420, 640, 460);
+        FillRect(source, &box, brush);
+        DeleteObject(brush);
+    }
+    hud_clear(window);
+    hud_topbar_set_menu_titles(window, "File", "Options", "Help");
+    hud_topbar_set_cash(window, "$ 1,000");
+    hud_add_panel_box(window, 100, 100, 200, 120, "Lap times");
+    hud_add_text(window, "Best lap", 110, 140, 60, 0, 11, -1);
+    hud_save_screen(window);
+    view_blit(target, 0, 0, 640, 460, source, 0, 0, 640, 460);
+
+    start = view_test_composed_pixels();
+    for (i = 0; i < 52; i++) {
+        int x = 10 + i * 11, y = 30 + i * 7;
+        view_blit(target, x, y, 12, 12, source, x, y, 12, 12);
+    }
+    composed = view_test_composed_pixels() - start;
+    check(composed > 0 && composed < 700 * 560 / 4, "the small pictures of 26 cars do not compose the whole window each");
+    check(same_as_whole_repaint(window, before), "small pictures over a translucent panel leave what a whole repaint shows");
+
+    /* The page of qualifying times shows itself without its last row, after it wrote all lines anew. */
+    for (i = 0; i < 40; i++) {
+        hud_add_text(window, "01:32.801", 20 + i % 2 * 300, 60 + i / 2 * 16, 60, 0, 11, -1);
+    }
+    start = view_test_composed_pixels();
+    view_blit(target, 0, 0, 640, 459, source, 0, 0, 640, 459);
+    composed = view_test_composed_pixels() - start;
+    check(composed <= 700 * 560, "a page full of new text is composed once");
+    check(same_as_whole_repaint(window, before), "and looks like a whole repaint");
+    hud_restore_screen(window);
+
+    /* The strip below the track: its symbols lie over the page from beside them, which small pictures change too. */
+    for (i = 0; i < 12; i++) {
+        hud_add_known_icon(window, ICON_TICK, ICON_PLATE_PAGE, "", 20 + i * 50, 420, 30, 24, 0);
+    }
+    view_repaint(window);
+    start = view_test_composed_pixels();
+    for (i = 0; i < 52 && wrong < 0; i++) {
+        int x = 10 + i * 11, y = 400 + i % 5 * 11;
+        view_blit(target, x, y, 12, 12, source, (x + 300) % 620, y - 200, 12, 12);
+        if (i % 13 == 12 && !same_as_whole_repaint(window, before)) {
+            wrong = i;
+        }
+    }
+    composed = view_test_composed_pixels() - start - 4 * 700 * 560;
+    check(wrong < 0, "a small picture beside a symbol of the page leaves what a whole repaint shows");
+    check(composed < 700 * 560 / 2, "and does not compose the whole window");
+    wrong = -1;
+    set_option(OPTION_MODERN_ICONS, 0);
+    view_blit(target, 10, 10, 12, 12, source, 10, 10, 12, 12);
+    check(same_as_whole_repaint(window, before), "modern_icons shows at once when it changes");
+    set_option(OPTION_MODERN_ICONS, 1);
+    view_blit(target, 10, 10, 12, 12, source, 10, 10, 12, 12);
+
+    for (i = 0; i < 180 && wrong < 0; i++) {
+        int x = rand() % 620, y = rand() % 440;
+        change_hud(window, i);
+        view_blit(target, x, y, 20, 20, source, (x + i) % 620, (y + i) % 440, 20, 20);
+        if (!same_as_whole_repaint(window, before)) {
+            wrong = i;
+        }
+    }
+    if (wrong >= 0) {
+        printf("step %d (kind %d) differs\n", wrong, wrong % 18);
+    }
+    check(wrong < 0, "a small picture also shows every change of the HUD elsewhere");
+    SelectObject(source, old);
+    DeleteObject(bitmap);
+    DeleteDC(source);
+    ReleaseDC(window, target);
+    DestroyWindow(window);
+    free(before);
+}
+
 /* A WAV file of the game's kind: 8 bits, mono, 11025 Hz. */
 static int make_wave(unsigned char *file, int samples, unsigned char value, unsigned int claimed)
 {
@@ -755,7 +913,7 @@ static void check_pace(void)
           "race_step gets the wanted steps from its one byte");
 }
 
-int main(void)
+int main(int count, char **arguments)
 {
     struct { BITMAPINFOHEADER header; RGBQUAD colours[256]; } info = {0};
     RGBQUAD colour = {30, 20, 10, 0};
@@ -763,6 +921,13 @@ int main(void)
     HBITMAP bitmap;
     HDC dc;
 
+    if (count > 1) { /* a test of its own in CMakeLists.txt, because it takes long */
+        DeleteFileA(settings_file());
+        load_options();
+        check_small_pictures(strcmp(arguments[1], "smooth") == 0);
+        DeleteFileA(settings_file());
+        return failures != 0;
+    }
     check_options();
     check_folder();
     check_view();

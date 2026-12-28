@@ -89,6 +89,11 @@ struct hud_surface {
     int hover_game_x;
     int hover_game_y;
     int has_hover;
+    struct hud_snapshot shown; /* what the window shows, for hud_changed_parts */
+    int shown_hover_x;
+    int shown_hover_y;
+    int shown_has_hover;
+    int shown_options;
 };
 
 struct font_entry {
@@ -118,6 +123,7 @@ static char ui_font_face[64];
 static char display_font_face[64];
 static char letter_font_face[64];
 static int fonts_probed;
+static RECT drawn_part; /* hud_render_part changes no pixel outside */
 
 /* Utility --------------------------------------------------------------------------------------------------------- */
 
@@ -398,6 +404,7 @@ void hud_close_window(HWND window)
     if (s != NULL) {
         free(s->items);
         free_snapshot(&s->saved_screen);
+        free_snapshot(&s->shown);
         for (i = 0; i < HUD_SAVE_DEPTH; i++) {
             free_snapshot(&s->saved_areas[i]);
         }
@@ -1543,7 +1550,8 @@ static void blend_pixel(DWORD *px, int w, int h, int x, int y, int r, int g, int
     DWORD dst;
     int dr, dg, db, ia;
 
-    if (x < 0 || y < 0 || x >= w || y >= h || a <= 0) {
+    (void)h;
+    if (x < drawn_part.left || y < drawn_part.top || x >= drawn_part.right || y >= drawn_part.bottom || a <= 0) {
         return;
     }
     if (a >= 255) {
@@ -1568,10 +1576,11 @@ static void blend_rect(DWORD *px, int w, int h, int x0, int y0, int x1, int y1, 
     if (a <= 0) {
         return;
     }
-    x0 = clamp_int(x0, 0, w);
-    y0 = clamp_int(y0, 0, h);
-    x1 = clamp_int(x1, 0, w);
-    y1 = clamp_int(y1, 0, h);
+    (void)h;
+    x0 = clamp_int(x0, drawn_part.left, drawn_part.right);
+    y0 = clamp_int(y0, drawn_part.top, drawn_part.bottom);
+    x1 = clamp_int(x1, drawn_part.left, drawn_part.right);
+    y1 = clamp_int(y1, drawn_part.top, drawn_part.bottom);
     if (x0 >= x1 || y0 >= y1) {
         return;
     }
@@ -1607,8 +1616,8 @@ static void blend_vgrad(DWORD *px, int w, int h, int x0, int y0, int x1, int y1,
     if (span <= 0) {
         return;
     }
-    cy0 = clamp_int(y0, 0, h);
-    cy1 = clamp_int(y1, 0, h);
+    cy0 = clamp_int(y0, drawn_part.top, drawn_part.bottom);
+    cy1 = clamp_int(y1, drawn_part.top, drawn_part.bottom);
     for (y = cy0; y < cy1; y++) {
         int t = (y - y0) * 256 / span;
         int r = r0 + ((r1 - r0) * t) / 256;
@@ -1627,8 +1636,8 @@ static void blend_hgrad(DWORD *px, int w, int h, int x0, int y0, int x1, int y1,
     if (span <= 0) {
         return;
     }
-    cx0 = clamp_int(x0, 0, w);
-    cx1 = clamp_int(x1, 0, w);
+    cx0 = clamp_int(x0, drawn_part.left, drawn_part.right);
+    cx1 = clamp_int(x1, drawn_part.left, drawn_part.right);
     for (x = cx0; x < cx1; x++) {
         int t = (x - x0) * 256 / span;
         int r = r0 + ((r1 - r0) * t) / 256;
@@ -1878,7 +1887,7 @@ static void render_topbar(struct hud_topbar_state *tb, HDC dc, DWORD *px, int cw
     titles[1] = tb->titles[1];
     titles[2] = tb->titles[2];
     hud_topbar_compute_layout(client, shown, tb->mode, titles, tb->center_text, tb->cash_text, &lo);
-    if (!lo.visible) {
+    if (!lo.visible || (tb->open_menu == 0 && (drawn_part.top >= lo.bar.bottom || drawn_part.bottom <= lo.bar.top))) {
         return;
     }
     t = max(1, (lo.bar.bottom - lo.bar.top) / 20);
@@ -2065,7 +2074,7 @@ static const unsigned *icon_image(int icon, int width, int height)
     return pixels;
 }
 
-static void blend_icon(DWORD *px, int w, int h, int icon, int x0, int y0, int x1, int y1)
+static void blend_icon(DWORD *px, int w, int icon, int x0, int y0, int x1, int y1)
 {
     const unsigned *image;
     int x, y, width = x1 - x0, height = y1 - y0;
@@ -2073,8 +2082,8 @@ static void blend_icon(DWORD *px, int w, int h, int icon, int x0, int y0, int x1
     if (icon == ICON_COUNT || width < 4 || height < 4 || (image = icon_image(icon, width, height)) == NULL) {
         return;
     }
-    for (y = max(0, -y0); y < height && y0 + y < h; y++) {
-        for (x = max(0, -x0); x < width && x0 + x < w; x++) {
+    for (y = max(0, drawn_part.top - y0); y < height && y0 + y < drawn_part.bottom; y++) {
+        for (x = max(0, drawn_part.left - x0); x < width && x0 + x < drawn_part.right; x++) {
             DWORD from = image[y * width + x], *to = &px[(y0 + y) * w + x0 + x];
             DWORD keep = 255 - (from >> 24), rb, g;
             if (keep == 255) {
@@ -2131,7 +2140,7 @@ static void render_icon(const struct hud_item *it, HDC dc, DWORD *px, int w, int
         side = above = below = 1;
         break;
     }
-    blend_icon(px, w, h, it->b, x0 + round_i(side * sx) + shift_x, y0 + round_i(above * sy) + shift_y,
+    blend_icon(px, w, it->b, x0 + round_i(side * sx) + shift_x, y0 + round_i(above * sy) + shift_y,
                x1 - round_i(side * sx) + shift_x, y1 - round_i(below * sy) + shift_y);
     if (it->text[0] != '\0') {
         RECT word;
@@ -2148,7 +2157,7 @@ static void hide_symbol(const struct hud_item *it, const DWORD *page, DWORD *px,
 {
     int aside = round_i(it->d * sx), rows = max(1, round_i(it->e * sy)), x, y;
 
-    for (y = max(0, y0); y < y1 && y < h; y++) {
+    for (y = max(y0, drawn_part.top); y < y1 && y < drawn_part.bottom; y++) {
         int from = y;
         if (it->d == 0) { /* mirrored at the nearer edge, there and back if the clean rows are few */
             int far_in = y - y0 < y1 - 1 - y ? y - y0 : y1 - 1 - y;
@@ -2156,7 +2165,7 @@ static void hide_symbol(const struct hud_item *it, const DWORD *page, DWORD *px,
             if (far_in >= rows) far_in = 2 * rows - 1 - far_in;
             from = clamp_int(y - y0 < y1 - 1 - y ? y0 - 1 - far_in : y1 + far_in, 0, h - 1);
         }
-        for (x = max(0, x0); x < x1 && x < w; x++) {
+        for (x = max(x0, drawn_part.left); x < x1 && x < drawn_part.right; x++) {
             px[y * w + x] = page[from * w + clamp_int(x + aside, 0, w - 1)];
         }
     }
@@ -2164,19 +2173,195 @@ static void hide_symbol(const struct hud_item *it, const DWORD *page, DWORD *px,
 
 /* Main Compositor ------------------------------------------------------------------------------------------------- */
 
+static int is_hovered(const struct hud_item *it, int has_hover, int x, int y)
+{
+    return has_hover && x >= it->x && x < it->x + it->w && y >= it->y && y < it->y + it->h;
+}
+
+static int text_room(const char *text, int letter)
+{
+    return (int)strlen(text) * letter;
+}
+
+/* A rectangle that holds everything hud_render_part draws for an item, in client pixels. Rather too large than too small:
+ * shadows and frames reach beyond the item, and so do labels, whose real width only the font knows. */
+static void item_extent(const struct hud_item *it, const RECT *shown, double sx, double sy, RECT *extent)
+{
+    int margin = round_i(12.0 * max(sx, sy)) + 4;
+    int left = it->x, top = it->y, right = it->x + it->w, bottom = it->y + it->h;
+    int room = 0;
+
+    switch (it->kind) {
+    case HUD_ITEM_PITBOARD:
+        room = text_room(it->text, max(15, round_i(it->h * 1.1 * sy)));
+        break;
+    case HUD_ITEM_TOGGLE_BUTTON:
+    case HUD_ITEM_DROPDOWN_BUTTON:
+        right = max(right, it->x + 32);
+        bottom = max(bottom, it->y + 26);
+        /* fall through */
+    case HUD_ITEM_GLASS_BUTTON:
+    case HUD_ITEM_TEXT_FIELD:
+    case HUD_ITEM_STAT_BAR:
+        if (it->kind != HUD_ITEM_DROPDOWN_BUTTON && (it->text[0] != '\0' || it->kind == HUD_ITEM_TEXT_FIELD)) {
+            left = min(left, it->c);
+            top = min(top, it->d);
+            right = max(right, it->c);
+            bottom = max(bottom, it->d + 32);
+        }
+        if (it->kind == HUD_ITEM_TEXT_FIELD && (it->a & 8) != 0) {
+            left = min(left, it->e);
+            right = max(right, it->e + max(4, it->f));
+        }
+        /* fall through */
+    default:
+        /* Labels shrink to the width they have, but not below 9 pixels; two kinds never shrink. */
+        room = text_room(it->text, it->kind == HUD_ITEM_TOGGLE_BUTTON || it->kind == HUD_ITEM_STAT_BAR
+                                       ? max(12, round_i(17.0 * sy)) : 12);
+        break;
+    }
+    SetRect(extent, shown->left + round_i(left * sx) - margin - room, shown->top + round_i(top * sy) - margin,
+            shown->left + round_i(right * sx) + margin + room, shown->top + round_i(bottom * sy) + margin);
+}
+
+static int shown_options(void)
+{
+    return option(OPTION_MODERN_HUD) | option(OPTION_MODERN_FONTS) << 1 | option(OPTION_VECTOR_UI) << 2
+           | option(OPTION_MODERN_ICONS) << 3;
+}
+
+/* An icon of the page itself, which lies over the page from beside it. */
+static int is_page_icon(const struct hud_item *it)
+{
+    return it->kind == HUD_ITEM_ICON && it->c == ICON_PLATE_PAGE && option(OPTION_VECTOR_UI) && option(OPTION_MODERN_ICONS);
+}
+
+void hud_widen_part(HWND window, const RECT *shown, int game_w, int game_h, RECT *part)
+{
+    const struct hud_surface *s = find_surface(window, 0);
+    double sx = (double)(shown->right - shown->left) / (double)game_w;
+    double sy = (double)(shown->bottom - shown->top) / (double)game_h;
+    int i;
+
+    for (i = 0; s != NULL && i < s->count; i++) {
+        const struct hud_item *it = &s->items[i];
+        RECT needed, common, both;
+        int aside, rows;
+
+        if (!is_page_icon(it)) {
+            continue;
+        }
+        /* The symbol and what hide_symbol reads for it. */
+        aside = round_i(it->d * sx);
+        rows = it->d == 0 ? max(1, round_i(it->e * sy)) : 0;
+        SetRect(&needed, shown->left + round_i(it->x * sx), shown->top + round_i(it->y * sy) - rows,
+                shown->left + round_i((it->x + it->w) * sx), shown->top + round_i((it->y + it->h) * sy) + rows);
+        needed.left += min(0, aside);
+        needed.right += max(0, aside);
+        UnionRect(&both, part, &needed);
+        if (IntersectRect(&common, part, &needed) && !EqualRect(&both, part)) {
+            *part = both;
+            i = -1; /* it may reach another one now */
+        }
+    }
+}
+
+int hud_changed_parts(HWND window, const RECT *shown, int game_w, int game_h, RECT *parts, int most)
+{
+    struct hud_surface *s = find_surface(window, 0);
+    double sx = (double)(shown->right - shown->left) / (double)game_w;
+    double sy = (double)(shown->bottom - shown->top) / (double)game_h;
+    int first = 0, old_end, new_end, i, count = 0;
+
+    if (s == NULL) {
+        return 0;
+    }
+    if (!s->shown.valid || s->shown_options != shown_options()
+        || memcmp(&s->shown.topbar, &s->topbar, sizeof(s->topbar)) != 0) {
+        return -1;
+    }
+    /* Items are drawn in order, so all between the first and the last difference may look different. */
+    old_end = s->shown.count;
+    new_end = s->count;
+    while (first < old_end && first < new_end && memcmp(&s->shown.items[first], &s->items[first], sizeof(s->items[0])) == 0) {
+        first++;
+    }
+    while (old_end > first && new_end > first
+           && memcmp(&s->shown.items[old_end - 1], &s->items[new_end - 1], sizeof(s->items[0])) == 0) {
+        old_end--;
+        new_end--;
+    }
+    if (old_end - first + new_end - first > most) {
+        return -1;
+    }
+    for (i = first; i < old_end; i++) {
+        item_extent(&s->shown.items[i], shown, sx, sy, &parts[count++]);
+    }
+    for (i = first; i < new_end; i++) {
+        item_extent(&s->items[i], shown, sx, sy, &parts[count++]);
+    }
+    if (s->has_hover != s->shown_has_hover || s->hover_game_x != s->shown_hover_x || s->hover_game_y != s->shown_hover_y) {
+        for (i = 0; i < s->count; i++) {
+            if (is_hovered(&s->items[i], s->has_hover, s->hover_game_x, s->hover_game_y)
+                != is_hovered(&s->items[i], s->shown_has_hover, s->shown_hover_x, s->shown_hover_y)) {
+                if (count == most) {
+                    return -1;
+                }
+                item_extent(&s->items[i], shown, sx, sy, &parts[count++]);
+            }
+        }
+    }
+    return count;
+}
+
+void hud_mark_shown(HWND window)
+{
+    struct hud_surface *s = find_surface(window, 0);
+
+    if (s == NULL) {
+        return;
+    }
+    s->shown.valid = 0;
+    if (s->count > 0) {
+        if (!ensure_items(&s->shown.items, &s->shown.capacity, s->count)) {
+            return;
+        }
+        memcpy(s->shown.items, s->items, (size_t)s->count * sizeof(s->items[0]));
+    }
+    s->shown.count = s->count;
+    s->shown.topbar = s->topbar;
+    s->shown_has_hover = s->has_hover;
+    s->shown_hover_x = s->hover_game_x;
+    s->shown_hover_y = s->hover_game_y;
+    s->shown_options = shown_options();
+    s->shown.valid = 1;
+}
+
 void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int client_h,
                 const RECT *shown, int game_w, int game_h, int is_main)
+{
+    RECT whole;
+
+    SetRect(&whole, 0, 0, client_w, client_h);
+    hud_render_part(window, present_dc, pixels, client_w, client_h, shown, game_w, game_h, is_main, &whole);
+}
+
+void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, int client_h,
+                     const RECT *shown, int game_w, int game_h, int is_main, const RECT *part)
 {
     struct hud_surface *s = find_surface(window, 0);
     double sx, sy;
     int i, t, use_fonts, use_vec;
-    RECT client;
+    RECT client, extent, common;
     DWORD *page = NULL; /* the page without anything on it, for HUD_ITEM_COVER and ICON_PLATE_PAGE */
 
     if (s == NULL || pixels == NULL || shown == NULL || game_w <= 0 || game_h <= 0) {
         return;
     }
     SetRect(&client, 0, 0, client_w, client_h);
+    if (!IntersectRect(&drawn_part, part, &client)) {
+        return;
+    }
     sx = (double)(shown->right - shown->left) / (double)game_w;
     sy = (double)(shown->bottom - shown->top) / (double)game_h;
     t = max(1, round_i(sy * 1.1));
@@ -2185,13 +2370,17 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
 
     GdiFlush();
     for (i = 0; i < s->count && page == NULL; i++) {
-        if (s->items[i].kind == HUD_ITEM_COVER
-            || (s->items[i].kind == HUD_ITEM_ICON && s->items[i].c == ICON_PLATE_PAGE && use_vec && option(OPTION_MODERN_ICONS))) {
+        item_extent(&s->items[i], shown, sx, sy, &extent);
+        if ((s->items[i].kind == HUD_ITEM_COVER || is_page_icon(&s->items[i])) && IntersectRect(&common, &extent, &drawn_part)) {
+            int row;
             page = malloc((size_t)client_w * client_h * sizeof(*page));
             if (page == NULL) {
                 break;
             }
-            memcpy(page, pixels, (size_t)client_w * client_h * sizeof(*page));
+            for (row = drawn_part.top; row < drawn_part.bottom; row++) {
+                memcpy(page + row * client_w + drawn_part.left, pixels + row * client_w + drawn_part.left,
+                       (size_t)(drawn_part.right - drawn_part.left) * sizeof(*page));
+            }
         }
     }
 
@@ -2201,9 +2390,12 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
         int y0 = shown->top + round_i(it->y * sy);
         int x1 = shown->left + round_i((it->x + it->w) * sx);
         int y1 = shown->top + round_i((it->y + it->h) * sy);
-        int hovered = s->has_hover && s->hover_game_x >= it->x && s->hover_game_x < it->x + it->w
-                   && s->hover_game_y >= it->y && s->hover_game_y < it->y + it->h;
+        int hovered = is_hovered(it, s->has_hover, s->hover_game_x, s->hover_game_y);
 
+        item_extent(it, shown, sx, sy, &extent);
+        if (!IntersectRect(&common, &extent, &drawn_part)) {
+            continue;
+        }
         switch (it->kind) {
         case HUD_ITEM_TEXT:
             if (!use_fonts) {
@@ -2526,9 +2718,10 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
 
         case HUD_ITEM_COVER:
             if (page != NULL) {
-                int row, from = clamp_int(x0, 0, client_w), to = clamp_int(x1, 0, client_w);
+                int row, from = clamp_int(x0, drawn_part.left, drawn_part.right);
+                int to = clamp_int(x1, drawn_part.left, drawn_part.right);
                 GdiFlush();
-                for (row = max(0, y0); row < y1 && row < client_h && from < to; row++) {
+                for (row = max(y0, drawn_part.top); row < y1 && row < drawn_part.bottom && from < to; row++) {
                     memcpy(pixels + row * client_w + from, page + row * client_w + from, (size_t)(to - from) * sizeof(*page));
                 }
             }
