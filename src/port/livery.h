@@ -81,7 +81,7 @@ const unsigned char *livery_view(int view, int livery, int heading, int *width, 
 const unsigned char *livery_scene_mask(enum livery_family family, int *width, int *height);
 /* The picture of a scene as livery.c reads it, which the caller frees. */
 unsigned char *livery_scene_picture(enum livery_family family, int livery, int *width, int *height);
-/* The colours that a livery is drawn with: 256 of 0x00BBGGRR. With scene set, every colour belongs to its nearest group. */
+/* The colours that a livery is drawn with: 256 of 0x00RRGGBB. With scene set, every colour belongs to its nearest group. */
 void livery_table(int livery, int scene, unsigned int *colours);
 /* The editor has drawn a picture of a livery into the framebuffer at (x, y), every pixel of it step times as large
  * (width by height is the picture itself, 0 is see-through); mask says where its paint is, or NULL for all of it. */
@@ -116,7 +116,7 @@ void livery_movie_stop(void);
  * Every colour line says which colour of 1996 a group had and which it has now. livery_write writes the livery only, or
  * with -1 every livery that is not the one of 1996; it returns how many it wrote. livery_read reads such a file: with
  * first set it takes the first livery of the file and says in *layout which that is, without it takes all of them and
- * puts the other layouts back to 1996. */
+ * puts the other layouts back to 1996; a file that holds none leaves every livery as it is. */
 int livery_write(FILE *file, int only, const char *name);
 int livery_read(FILE *file, int first, int *layout);
 /* The same text in a file beside a saved game, whose name it takes with .liv in place of the extension. */

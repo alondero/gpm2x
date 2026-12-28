@@ -461,7 +461,6 @@ void paint_save_area(unsigned char *bits, int x, int y, int width, int height)
 void paint_restore_area(unsigned char *bits, int x, int y, int width, int height)
 {
     struct surface *s = find(bits);
-    int x0, y0, x1, y1;
 
     if (s == NULL || s->owner == NULL) {
         return;
@@ -470,18 +469,16 @@ void paint_restore_area(unsigned char *bits, int x, int y, int width, int height
         paint_clear(bits, x, y, width, height);
         return;
     }
-    /* The area may be put back somewhere else, but it is as large as it was. */
+    /* The area may be put back somewhere else, but it is as large as it was; copy_marks leaves out the part that
+     * does not lie on the surface, and counts into the area from (x, y). */
     if (width > s->area_width) {
         width = s->area_width;
     }
     if (height > s->area_height) {
         height = s->area_height;
     }
-    if (!clip(x, y, width, height, s->width, s->height, &x0, &y0, &x1, &y1)) {
-        return;
-    }
     copy_marks(s, s->area, s->area + (size_t)s->area_width * s->area_height, s->area + (size_t)s->area_width * s->area_height * 2,
-               x, y, x1 - x0, y1 - y0, s->area_width, 0);
+               x, y, width, height, s->area_width, 0);
 }
 
 void paint_discard_area(unsigned char *bits)

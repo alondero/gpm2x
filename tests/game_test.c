@@ -139,6 +139,7 @@ void draw_vertical_line(int x, int y, int length);
 void draw_pixel(int x, int y);
 void save_screen(void);
 void restore_screen(void);
+void copy_to_saved_screen(int x, int row, int width, int height);
 void restore_area(int x, int row, int width, int height);
 unsigned int draw_car_on_track(unsigned int car);
 unsigned int load_page_picture(LPCSTR name, int x, int y, int width, int height, unsigned int flags);
@@ -2109,7 +2110,7 @@ static void check_livery(void)
     unsigned char *bits, *other = NULL, *data = NULL, *side, *copy;
     unsigned char before[LIVERY_COUNT * LIVERY_GROUPS * 3], after[LIVERY_COUNT * LIVERY_GROUPS * 3];
     unsigned int table[256];
-    const unsigned char *picture, *mask;
+    const unsigned char *picture, *mask, *second, *second_mask;
     char path[512];
     FILE *file;
     long size = 0;
@@ -2313,6 +2314,36 @@ static void check_livery(void)
         fclose(file);
     }
 
+    /* A file that holds no livery leaves the liveries of the player alone. */
+    livery_reset_all();
+    livery_set_colour(0, 0, 200, 30, 40);
+    livery_set_colour(5, 2, 1, 2, 3);
+    livery_get_all(before);
+    file = fopen(text, "w");
+    if (file != NULL) {
+        fputs("gpm2x-livery 1\n", file);
+        fclose(file);
+    }
+    file = fopen(text, "r");
+    same(file != NULL ? livery_read(file, 0, &layout) : 1, 0, "a file without a livery in it is not read");
+    if (file != NULL) {
+        fclose(file);
+    }
+    livery_get_all(after);
+    check(layout == -1 && livery_custom_count() == 2 && memcmp(before, after, sizeof(before)) == 0,
+          "and leaves the liveries of the player as they are");
+    file = fopen(text, "w");
+    if (file != NULL) {
+        fputs("gpm2x-livery 1\nlivery 99\ncolour 1,2,3 4,5,6\n", file);
+        fclose(file);
+    }
+    file = fopen(text, "r");
+    same(file != NULL ? livery_read(file, 0, &layout) : 1, 0, "nor is a file whose livery is not one of the 13");
+    if (file != NULL) {
+        fclose(file);
+    }
+    same(livery_custom_count(), 2, "which leaves them as they are as well");
+
     livery_reset_all();
     livery_set_colour(0, 0, 200, 30, 40);
     livery_set_colour(5, 2, 1, 2, 3);
@@ -2334,6 +2365,27 @@ static void check_livery(void)
     livery_set_colour(3, 0, 9, 9, 9);
     livery_sidecar_load("game_test_livery_missing.gps");
     same(livery_custom_count(), 0, "and a saved game without one has the liveries of 1996");
+    livery_set_colour(3, 0, 9, 9, 9);
+    file = fopen(sidecar, "w");
+    if (file != NULL) {
+        fputs("gpm2x-livery 1\n", file);
+        fclose(file);
+    }
+    livery_sidecar_load(save);
+    same(livery_custom_count(), 0, "and so has a saved game whose file beside it holds no livery");
+
+    /* The file beside a saved game is named after it, however its path is written. */
+    CreateDirectoryA("livery_test.d", NULL);
+    livery_set_colour(3, 0, 9, 9, 9);
+    livery_sidecar_save("livery_test.d/saved");
+    file = fopen("livery_test.d/saved.liv", "r");
+    check(file != NULL, "a saved game named with a slash has its file beside it");
+    if (file != NULL) {
+        fclose(file);
+    }
+    DeleteFileA("livery_test.d/saved.liv");
+    DeleteFileA("livery_test.liv");
+    RemoveDirectoryA("livery_test.d");
 
     /* A car on the track. */
     livery_reset_all();
@@ -2408,6 +2460,19 @@ static void check_livery(void)
     restore_area(100, 50, 7, 7);
     check(livery_shown(3, 0, mask, 8, 100, 50, 8, 8, &changed, &wrong) == count && wrong == 0,
           "and an area that is put back brings the paint of its pixels");
+
+    /* What the game copies to the saved screen takes the paint of its pixels with it. */
+    livery_blank();
+    save_screen(); /* the saved screen holds no paint where the car is about to be drawn */
+    draw_picture(3 * 16 + 6, 300, 200, 8, 8, car_pictures);
+    second = livery_view(LIVERY_VIEW_SPRITE_A, 3, 6, &width, &height, &second_mask);
+    count = livery_shown(3, 0, second_mask, 8, 300, 200, 8, 8, &changed, &wrong);
+    copy_to_saved_screen(300, 200, 7, 7);
+    livery_blank();
+    restore_area(300, 200, 7, 7);
+    check(second != NULL && count > 0 && livery_shown(3, 0, second_mask, 8, 300, 200, 8, 8, &changed, &wrong) == count
+              && wrong == 0,
+          "and what is copied to the saved screen brings the paint of its pixels");
 
     /* A picture of a car from above, as a page of the game loads it. The game draws one row less than the picture
      * has, so a part of its height is asked for, as the pages do that show a car. */
@@ -2741,6 +2806,42 @@ static void check_livery(void)
     draw_car_on_track(0);
     check(paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 100, 50, 8, 8, 100, 50, 8, 8) > 0,
           "with either set of sprites");
+
+    /* What shows through the see-through parts of the picture that stands for every team keeps its own livery, and a
+     * car that is not on the screen takes none away. */
+    {
+        unsigned char under[64];
+        int painted = 0, through = 0;
+
+        second = livery_view(LIVERY_VIEW_SPRITE_B, 5, 5, &width, &height, &second_mask); /* the picture of the other car */
+        livery_blank();
+        cars[0].team = 2; /* a car of another team, which stands for every team but the one that is followed */
+        cars[0].track_position = 0;
+        draw_picture(0, 100, 50, 8, 8, car_pictures); /* a car of another heading, in the colours of its livery */
+        for (at = 0; at < 64; at++) {
+            int x = 100 + at % 8, y = 50 + at / 8;
+
+            under[at] = (unsigned char)paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, x, y, 1, 1, x, y, 1, 1);
+            painted += under[at];
+            through += under[at] && second != NULL && second[at] == 0;
+        }
+        same(draw_car_on_track(0), 1, "another car is drawn over it");
+        for (at = 0, wrong = 0; at < 64; at++) {
+            int x = 100 + at % 8, y = 50 + at / 8;
+
+            wrong += (paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, x, y, 1, 1, x, y, 1, 1) != 0)
+                != (under[at] != 0 && second != NULL && second[at] == 0);
+        }
+        check(painted > 0 && through > 0 && wrong == 0,
+              "which keeps the livery of what shows through its see-through parts, and has none of its own");
+        livery_blank();
+        draw_picture(0, 0, 50, 8, 8, car_pictures);
+        cars[0].x = -3;
+        same(draw_car_on_track(0), 1, "a car that stands half outside the screen is a car on the track");
+        same(paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 0, 50, 8, 8, 0, 50, 8, 8), painted,
+             "and takes no livery away from what is drawn there");
+        cars[0].x = 100;
+    }
 
     livery_close();
     paint_close(bits);

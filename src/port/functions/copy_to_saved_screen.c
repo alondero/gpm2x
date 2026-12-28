@@ -1,6 +1,7 @@
 /* Replaces src/game/functions/copy_to_saved_screen.c.
  *
- * Changed: keeps the marks of the paint layer with the pixels that are saved.
+ * Changed: keeps the marks of the paint layer with the pixels that are saved, which are the rows the loop
+ * copied before it counted height down to nothing.
  */
 #include "../../platform/paint.h"
 
@@ -13,6 +14,7 @@ void copy_to_saved_screen(int x, int row, int width, int height)
     char *the_saved;
     int the_offset;
     int k;
+    int orig_height = height;
 
     the_saved = (char *)saved_screen;
     screen = (char *)framebuffer;
@@ -26,5 +28,5 @@ void copy_to_saved_screen(int x, int row, int width, int height)
         the_offset += 0x27f;
         the_offset -= -(-width);
     }
-    paint_save((unsigned char *)framebuffer, x, row, width + 1, height + 1);
+    paint_save((unsigned char *)framebuffer, x, row, width + 1, orig_height + 1);
 }

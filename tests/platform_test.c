@@ -1171,6 +1171,36 @@ static void check_paint(void)
     check(!paint_has(bits), "a discarded area brings none");
     paint_mark(bits, 10, 20, 4, 3, context, picture, 4);
 
+    /* An area that is put back where a part of it lies outside the screen brings the part that is on it. */
+    paint_save_area(bits, 10, 20, 4, 3);
+    paint_clear(bits, 10, 20, 4, 3);
+    bits[19 * PAINT_WIDTH + 0] = 2;
+    bits[19 * PAINT_WIDTH + 1] = 3;
+    bits[20 * PAINT_WIDTH + 0] = 4;
+    bits[20 * PAINT_WIDTH + 1] = 5;
+    bits[21 * PAINT_WIDTH + 1] = 7;
+    paint_restore_area(bits, -2, 19, 4, 3);
+    REFILL();
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 0, 19, 2, 3, 0, 19, 2, 3) == 5 && AT(0, 19) == 0x02000000u
+              && AT(1, 19) == 0x03000000u && AT(0, 20) == 0x04000000u && AT(1, 20) == 0x05000000u
+              && AT(1, 21) == 0x07000000u && AT(0, 21) == 0xdeadbeefu,
+          "an area put back with a part outside the screen at the left brings the part that is on it");
+    paint_clear(bits, 0, 19, 2, 3);
+    bits[12] = 4;
+    bits[13] = 5;
+    bits[PAINT_WIDTH + 11] = 6;
+    bits[PAINT_WIDTH + 13] = 7;
+    paint_restore_area(bits, 10, -1, 4, 3);
+    REFILL();
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 10, 0, 4, 2, 10, 0, 4, 2) == 4 && AT(12, 0) == 0x04000000u
+              && AT(13, 0) == 0x05000000u && AT(11, 1) == 0x06000000u && AT(13, 1) == 0x07000000u
+              && AT(10, 1) == 0xdeadbeefu && AT(12, 1) == 0xdeadbeefu,
+          "and with a part above it as well");
+    paint_clear(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    bits[19 * PAINT_WIDTH + 0] = bits[19 * PAINT_WIDTH + 1] = bits[20 * PAINT_WIDTH + 0] = bits[20 * PAINT_WIDTH + 1] = 0;
+    bits[21 * PAINT_WIDTH + 1] = bits[12] = bits[13] = bits[PAINT_WIDTH + 11] = bits[PAINT_WIDTH + 13] = 0;
+    paint_mark(bits, 10, 20, 4, 3, context, picture, 4);
+
     /* The same table paints a pixel again before the screen comes back: what comes back is what was saved. */
     paint_save(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
     bits[20 * PAINT_WIDTH + 10] = 9;

@@ -66,7 +66,7 @@ colour 51,103,171 0,40,140
 
 ## Saved games
 
-A saved game keeps its liveries in a file of the same name beside it, with `.liv` in place of `.gps`; the autosaves have one too. Loading a saved game without that file shows the colours of 1996. A network game does not share liveries, and a saved game of the original `GPM2.EXE` does not know them.
+A saved game keeps its liveries in a file of the same name beside it, with `.liv` in place of `.gps`; the autosaves have one too. Loading a saved game without that file, or with a file that holds no livery, shows the colours of 1996. A network game does not share liveries, and a saved game of the original `GPM2.EXE` does not know them.
 
 ## How it works
 

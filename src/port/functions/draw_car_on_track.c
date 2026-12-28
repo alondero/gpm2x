@@ -1,7 +1,9 @@
 /* Replaces src/game/functions/draw_car_on_track.c.
  *
  * Changed: when the picture of the car stands for every team but the one the player follows, it keeps the colours it
- * has in the game instead of those of the livery whose picture it borrows (src/port/livery.c).
+ * has in the game instead of those of the livery whose picture it borrows (src/port/livery.c). Only the pixels
+ * that the picture wrote lose the marks of that livery: what shows through its see-through parts belongs to
+ * what was drawn there before, and keeps its own.
  */
 #include "network_state.h"
 #include "car.h"
@@ -16,11 +18,19 @@ int draw_bevel(unsigned int left, unsigned int top, unsigned int right, int bott
 int draw_picture(int picture, int x, int y, int width, int height, char *pictures);
 unsigned int car_is_running(int car);
 
+/* What draw_picture does before it writes a pixel of a picture of 8 by 8: nothing when the picture does not lie
+ * on the screen altogether. */
+static int picture_is_drawn(int x, int y)
+{
+    return x >= 0 && x + 8 <= 0x27f && y >= 0 && y + 8 <= 0x1cb;
+}
+
 unsigned int draw_car_on_track(unsigned int car)
 {
     int car_picture;
     int picture;
     int stands_for_every_team;
+    unsigned char *sprite;
 
     if ((car_is_running(car) != 0) && (cars[car].hidden == 0)) {
         picture = (unsigned int)teams[cars[car].team].livery
@@ -41,15 +51,17 @@ unsigned int draw_car_on_track(unsigned int car)
             }
         }
         if ((cars[car].track_position & 3) != 0) {
+            sprite = &car_pictures + picture * 64;
             draw_picture(picture, (int)cars[car].x,
                 (int)cars[car].y, 8, 8, &car_pictures);
         }
         else {
+            sprite = &car_pictures + 0x36b0 + picture * 64;
             draw_picture(picture, (int)cars[car].x,
                 (int)cars[car].y, 8, 8, &car_pictures + 0x36b0);
         }
-        if (stands_for_every_team != 0) {
-            paint_clear((unsigned char *)framebuffer, (int)cars[car].x, (int)cars[car].y, 8, 8);
+        if (stands_for_every_team != 0 && picture_is_drawn((int)cars[car].x, (int)cars[car].y)) {
+            paint_drawn((unsigned char *)framebuffer, (int)cars[car].x, (int)cars[car].y, 8, 8, 0, sprite, 8, 0, 1, 1);
         }
         if ((race_flags & 0x10) != 0) {
             switch(car_picture) {

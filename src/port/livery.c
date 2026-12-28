@@ -1177,6 +1177,11 @@ unsigned char *livery_scene_picture(enum livery_family family, int livery, int *
     return NULL;
 }
 
+static int livery_context(int livery, int scene)
+{
+    return active && livery >= 0 && livery < COUNT ? models[livery].context[scene ? 1 : 0] : 0;
+}
+
 void livery_table(int livery, int scene, unsigned int *colours)
 {
     if (active && livery >= 0 && livery < COUNT && colours != NULL) {
@@ -1225,11 +1230,6 @@ void livery_set_all(const unsigned char *colours)
         }
         refresh(livery);
     }
-}
-
-static int livery_context(int livery, int scene)
-{
-    return active && livery >= 0 && livery < COUNT ? models[livery].context[scene ? 1 : 0] : 0;
 }
 
 /* What a picture is that draw_picture has drawn: its family, its livery and where its paint is. */
@@ -2073,17 +2073,19 @@ int livery_read(FILE *file, int first, int *layout)
     if (fgets(line, sizeof(line), file) == NULL || strncmp(line, "gpm2x-livery 1", 14) != 0) {
         return 0;
     }
-    if (!first) {
-        for (k = 0; k < COUNT; k++) {
-            reset_targets(k);
-        }
-    }
     while (fgets(line, sizeof(line), file) != NULL) {
         int number, from[3], to[3];
         if (sscanf(line, "livery %d", &number) == 1) {
             current = -1;
             if (number < 0 || number >= COUNT || (first && sections > 0)) {
                 continue;
+            }
+            if (!first && sections == 0) {
+                /* The other layouts go back to 1996 when the first livery of the file is found: a file that holds
+                 * none leaves the liveries of the player alone. */
+                for (k = 0; k < COUNT; k++) {
+                    reset_targets(k);
+                }
             }
             current = number;
             if (sections == 0) {
@@ -2102,14 +2104,14 @@ int livery_read(FILE *file, int first, int *layout)
             set_from_pair(current, source, target);
         }
     }
-    if (first) {
-        if (sections > 0) {
+    if (sections > 0) {
+        if (first) {
             refresh(chosen);
         }
-    }
-    else {
-        for (k = 0; k < COUNT; k++) {
-            refresh(k);
+        else {
+            for (k = 0; k < COUNT; k++) {
+                refresh(k);
+            }
         }
     }
     if (layout != NULL) {
@@ -2122,7 +2124,11 @@ static void sidecar_name(const char *save_name, char *out, size_t size)
 {
     const char *dot = strrchr(save_name, '.');
     const char *slash = strrchr(save_name, '\\');
+    const char *forward = strrchr(save_name, '/');
 
+    if (forward != NULL && (slash == NULL || forward > slash)) {
+        slash = forward;
+    }
     if (dot != NULL && (slash == NULL || dot > slash)) {
         snprintf(out, size, "%.*s.liv", (int)(dot - save_name), save_name);
     }
@@ -2163,8 +2169,8 @@ void livery_sidecar_load(const char *save_name)
         livery_reset_all(); /* a saved game without liveries of its own */
         return;
     }
-    if (livery_open()) {
-        livery_read(file, 0, NULL);
+    if (livery_open() && !livery_read(file, 0, NULL)) {
+        livery_reset_all(); /* a saved game whose file beside it holds no livery */
     }
     fclose(file);
 }
