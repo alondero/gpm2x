@@ -18,6 +18,7 @@ enum option {
     OPTION_MODERN_HUD,       /* reactive full-width top bar and HD dropdown menus */
     OPTION_MODERN_FONTS,     /* scalable modern TrueType fonts in the game's style */
     OPTION_VECTOR_UI,        /* vectorised HD buttons, panels, boxes, and bars */
+    OPTION_MODERN_ICONS,     /* icons.h: drawn icons on the buttons; needs OPTION_VECTOR_UI */
     OPTION_SKIP_QUIT_QUESTION,
     OPTION_SHORTCUTS,
     OPTION_SMOOTH_RACE,

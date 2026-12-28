@@ -574,6 +574,8 @@ static void compose(struct view *view, HDC target, const RECT *client, const REC
     if (!IntersectRect(&part, wanted, client)) {
         return;
     }
+    hud_widen_part(view->window, &view->shown, view->width, view->height, &part);
+    IntersectRect(&part, &part, client);
     saved = SaveDC(view->present_dc);
     IntersectClipRect(view->present_dc, part.left, part.top, part.right, part.bottom);
     background = CreateSolidBrush(option(OPTION_MODERN_HUD) ? RGB(12, 14, 18) : RGB(0, 0, 0));

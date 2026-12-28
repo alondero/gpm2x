@@ -1,7 +1,8 @@
 /* Replaces src/game/functions/load_page_picture.c.
  *
  * Changed: clears retained HD HUD primitives inside the loaded picture area so stale
- * overlays from the previous page never linger over a newly loaded backdrop.
+ * overlays from the previous page never linger over a newly loaded backdrop. The symbols that are painted into the page of
+ * the track and that of two cars get their icons (OPTION_MODERN_ICONS); the pixels of the page stay as they are.
  */
 #define WIN32_LEAN_AND_MEAN
 #define WinGSetDIBColorTable WinGSetDIBColorTable_hidden
@@ -162,6 +163,10 @@ valid_header:
             hud_clear_rect(hud_current_window_handle(), x_start, clear_y, x_end - x_start, height_a);
         }
         unpack_pcx(screen_m, encoded_cursor_7, x_start, x_end, height_a, flags);
+        if ((flags & 0x100) == 0) {
+            hud_add_page_icons(hud_current_window_handle(), (const unsigned char *)framebuffer, x_start,
+                (screen_m - (unsigned char *)framebuffer) / 0x280, x_end - x_start, height_a + 1);
+        }
     }
     free(encoded_allocation_2);
     if ((flags & 0x80) != 0) {

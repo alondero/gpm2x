@@ -10,6 +10,7 @@
 #include "audio.h"
 #include "folder.h"
 #include "hud.h"
+#include "icons.h"
 #include "mods.h"
 #include "network.h"
 #include "options.h"
@@ -83,7 +84,8 @@ static void check_options(void)
     char name[MAX_PATH], text[20];
 
     check(option(OPTION_SMOOTH_RACE) == 0 && option(OPTION_SCALE) == 100 && option(OPTION_AUTOSAVE) == 0
-              && option(OPTION_MODERN_HUD) == 0 && option(OPTION_MODERN_FONTS) == 0 && option(OPTION_VECTOR_UI) == 0,
+              && option(OPTION_MODERN_HUD) == 0 && option(OPTION_MODERN_FONTS) == 0 && option(OPTION_VECTOR_UI) == 0
+              && option(OPTION_MODERN_ICONS) == 0,
           "before the options are read, everything is as in the original");
     GetTempPathA(sizeof(name) - 20, name);
     strcat(name, "gpm2x_test.ini");
@@ -163,6 +165,160 @@ static void check_view(void)
     SetRect(&moving, 745, 700, 945, 900);
     view_snap(&moving, &fixed, 14);
     check(is_area(&moving, 745, 700, 945, 900), "nor when it is somewhere else in the other direction");
+}
+
+/* The picture of the original's OK button is not here, so the icons are looked for by a hash that a test can make: that of
+ * the pixels is all icon_find knows. Unknown pictures must stay pictures.
+ */
+static int count_colour(const DWORD *pixels, DWORD colour)
+{
+    int i, count = 0;
+
+    for (i = 0; i < 320 * 230; i++) {
+        count += pixels[i] == colour;
+    }
+    return count;
+}
+
+static void check_icons(void)
+{
+    static unsigned char unknown[60 * 44], picture[60 * 44], blank[640 * 460];
+    static DWORD pixels[320 * 230], page[320 * 230], symbol[320 * 230];
+    HWND window = (HWND)(INT_PTR)0x23456;
+    RECT shown = {0, 0, 320, 230};
+    HDC dc = CreateCompatibleDC(NULL);
+    int i, changed = 0;
+
+    memset(picture, 5, sizeof(picture));
+    check(icon_find(unknown, 60, 44) == NULL && icon_find(unknown, 7, 9) == NULL, "an unknown picture has no icon");
+    set_option(OPTION_VECTOR_UI, 1);
+    set_option(OPTION_MODERN_ICONS, 1);
+    hud_clear(window);
+    check(hud_add_icon(window, unknown, 10, 10, 60, 44, 0) == 0, "and the game draws it itself");
+
+    for (i = 0; i < 320 * 230; i++) {
+        page[i] = pixels[i] = 0x00808080;
+    }
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    for (i = 0; i < 320 * 230; i++) {
+        changed += pixels[i] != page[i];
+    }
+    check(changed == 30 * 22, "an icon fills its button and nothing beside it");
+
+    /* A menu that opens over the right half of the button: what is drawn there is the page again. */
+    memcpy(pixels, page, sizeof(page));
+    hud_clear_rect(window, 130, 60, 200, 120);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[60 * 320 + 55] != 0x00808080 && pixels[60 * 320 + 70] == 0x00808080,
+          "an icon does not show through what the game draws over a part of it");
+
+    /* Another picture in its place. */
+    memcpy(pixels, page, sizeof(page));
+    hud_clear(window);
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_add_icon(window, unknown, 100, 100, 60, 44, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(memcmp(pixels, page, sizeof(page)) == 0, "an icon leaves when the game draws a picture over it");
+
+    /* A picture without an icon over the right half of one, drawn as often as the game likes; the text on it stays. */
+    memcpy(pixels, page, sizeof(page));
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_add_glass_button(window, 140, 110, 16, 20, 0, 0, 0, "", 0, 0, 0, 0, 0, 0);
+    for (i = 0; i < 5000; i++) {
+        hud_add_icon(window, unknown, 130, 90, 60, 44, 0);
+        hud_drawn_on_page(window, 130, 90, 60, 44, picture, 60, 1); /* as draw_picture does */
+    }
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[60 * 320 + 55] != 0x00808080 && pixels[52 * 320 + 67] == 0x00808080 && pixels[52 * 320 + 90] == 0x00808080,
+          "an icon does not show through a picture that the game draws over a part of it");
+    check(pixels[60 * 320 + 74] != 0x00808080, "and what was drawn on the icon later stays");
+
+    /* Its see-through pixels leave the icon, and an icon that comes later lies on the picture. */
+    hud_clear(window);
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    picture[20 * 60 + 5] = picture[20 * 60 + 4] = picture[21 * 60 + 5] = picture[21 * 60 + 4] = 0;
+    hud_drawn_on_page(window, 130, 90, 60, 44, picture, 60, 1);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[55 * 320 + 67] != 0x00808080 && pixels[55 * 320 + 69] == 0x00808080, "an icon shows through a hole in a picture");
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[55 * 320 + 69] != 0x00808080, "an icon that comes after the picture lies on it");
+
+    /* A star on a chosen line of a box: the line keeps its colour around the star. */
+    hud_clear(window);
+    set_option(OPTION_MODERN_FONTS, 1);
+    hud_add_shaded_box(window, 90, 90, 100, 60, 0x700, 0, 10, 11);
+    hud_drawn_on_page(window, 90, 100, 100, 16, NULL, 0, 1);
+    hud_add_star(window, 0x82, 100, 100);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[50 * 320 + 50] == 0x00808080 && pixels[54 * 320 + 54] != 0x00808080 && pixels[62 * 320 + 60] != 0x00808080,
+          "a star on a line of a box leaves the line as it is");
+
+    /* A box that opens over a part of an icon hides that part. */
+    hud_clear(window);
+    memcpy(pixels, page, sizeof(page));
+    hud_add_shaded_box(window, 130, 60, 200, 120, 0x700, 0, 10, 11);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    memcpy(symbol, pixels, sizeof(page));
+    hud_clear(window);
+    memcpy(pixels, page, sizeof(page));
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_add_shaded_box(window, 130, 60, 200, 120, 0x700, 0, 10, 11);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[60 * 320 + 70] == symbol[60 * 320 + 70] && pixels[60 * 320 + 75] == symbol[60 * 320 + 75]
+              && pixels[60 * 320 + 55] != 0x00808080, "a box hides the part of an icon that lies under it");
+
+    /* The same over a star, which is there without the drawn icons too. */
+    set_option(OPTION_MODERN_ICONS, 0);
+    hud_clear(window);
+    hud_add_star(window, 0x80, 100, 100);
+    hud_add_icon(window, unknown, 108, 90, 60, 44, 0);
+    hud_drawn_on_page(window, 108, 90, 60, 44, picture, 60, 1);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[53 * 320 + 52] != 0x00808080 && pixels[53 * 320 + 55] == 0x00808080, "nor does a star");
+    hud_clear(window);
+    set_option(OPTION_MODERN_ICONS, 1);
+    memcpy(pixels, page, sizeof(page));
+
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    set_option(OPTION_MODERN_ICONS, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(memcmp(pixels, page, sizeof(page)) == 0, "modern_icons=0 shows none");
+    set_option(OPTION_MODERN_ICONS, 1);
+
+    /* A symbol of the page itself: under it the page as it is beside it, not the symbol of the original. */
+    memcpy(pixels, page, sizeof(page));
+    for (i = 0; i < 320 * 230; i++) {
+        if (i % 320 >= 50 && i % 320 < 80 && i / 320 >= 50 && i / 320 < 72) {
+            pixels[i] = page[i] = 0x00FF00FF;
+        }
+    }
+    memcpy(symbol, page, sizeof(page));
+    hud_clear(window);
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_PAGE, "", 100, 100, 60, 44, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(count_colour(pixels, 0x00FF00FF) == 0 && pixels[51 * 320 + 51] == 0x00808080 && memcmp(pixels, page, sizeof(page)) != 0,
+          "the icon of a symbol takes the place of the symbol");
+
+    /* The strip below the track: a button stands beside the symbol, and the game brings back a part of both. */
+    hud_save_screen(window);
+    hud_add_known_icon(window, ICON_CROSS, ICON_PLATE_BUTTON, "", 180, 100, 60, 44, 0);
+    hud_restore_area(window, 120, 90, 70, 60);
+    memcpy(pixels, symbol, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(count_colour(pixels, 0x00FF00FF) == 0, "and stays when the game brings back a part of the page");
+    hud_clear(window);
+    hud_add_page_icons(window, blank, 0, 0, 640, 460);
+    memcpy(pixels, symbol, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(memcmp(pixels, symbol, sizeof(page)) == 0, "a page without the symbols of the original gets none");
+    hud_close_window(window);
+    DeleteDC(dc);
 }
 
 static void check_hud(void)
@@ -383,7 +539,7 @@ static void change_hud(HWND window, int step)
     const char *name = names[rand() % 5];
     int x = rand() % 560, y = 24 + rand() % 400;
 
-    switch (step % 14) {
+    switch (step % 19) {
     case 0: hud_add_text(window, name, x, y, 60, rand() % 12, 11, step % 3 - 1); break;
     case 1: hud_add_glass_button(window, x, y, 90, 26, rand() % 2, rand() % 2, 0, name, x + 20, y + 6, 11, 0, 6, rand() % 2); break;
     case 2: hud_add_toggle_button(window, x, y, 90, 26, rand() % 2, 0, name, x + 36, y + 6, 0, 6); break;
@@ -398,6 +554,11 @@ static void change_hud(HWND window, int step)
     case 11: hud_clear_rect(window, x, y, 120, 80); break;
     case 12: hud_restore_area(window, x, y, 120, 80); break;
     case 13: hud_topbar_set_cash(window, name); break;
+    case 14: hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, name, x, y, 60, 44, rand() % 4); break;
+    case 15: hud_add_star(window, 0x80 + rand() % 4, x, y); break;
+    case 16: hud_add_known_icon(window, ICON_CROSS, ICON_PLATE_PAGE, "", x, y, 30, 24, 0); break;
+    case 17: hud_clear_rect(window, x, y, 40, 30); break; /* covers a part of an icon */
+    case 18: hud_drawn_on_page(window, x, y, 40, 30, NULL, 0, 1); break; /* on boxes and icons */
     }
 }
 
@@ -470,7 +631,30 @@ static void check_small_pictures(int smooth)
     check(same_as_whole_repaint(window, before), "and looks like a whole repaint");
     hud_restore_screen(window);
 
-    for (i = 0; i < 140 && wrong < 0; i++) {
+    /* The strip below the track: its symbols lie over the page from beside them, which small pictures change too. */
+    for (i = 0; i < 12; i++) {
+        hud_add_known_icon(window, ICON_TICK, ICON_PLATE_PAGE, "", 20 + i * 50, 420, 30, 24, 0);
+    }
+    view_repaint(window);
+    start = view_test_composed_pixels();
+    for (i = 0; i < 52 && wrong < 0; i++) {
+        int x = 10 + i * 11, y = 400 + i % 5 * 11;
+        view_blit(target, x, y, 12, 12, source, (x + 300) % 620, y - 200, 12, 12);
+        if (i % 13 == 12 && !same_as_whole_repaint(window, before)) {
+            wrong = i;
+        }
+    }
+    composed = view_test_composed_pixels() - start - 4 * 700 * 560;
+    check(wrong < 0, "a small picture beside a symbol of the page leaves what a whole repaint shows");
+    check(composed < 700 * 560 / 2, "and does not compose the whole window");
+    wrong = -1;
+    set_option(OPTION_MODERN_ICONS, 0);
+    view_blit(target, 10, 10, 12, 12, source, 10, 10, 12, 12);
+    check(same_as_whole_repaint(window, before), "modern_icons shows at once when it changes");
+    set_option(OPTION_MODERN_ICONS, 1);
+    view_blit(target, 10, 10, 12, 12, source, 10, 10, 12, 12);
+
+    for (i = 0; i < 190 && wrong < 0; i++) {
         int x = rand() % 620, y = rand() % 440;
         change_hud(window, i);
         view_blit(target, x, y, 20, 20, source, (x + i) % 620, (y + i) % 440, 20, 20);
@@ -479,7 +663,7 @@ static void check_small_pictures(int smooth)
         }
     }
     if (wrong >= 0) {
-        printf("step %d (kind %d) differs\n", wrong, wrong % 14);
+        printf("step %d (kind %d) differs\n", wrong, wrong % 19);
     }
     check(wrong < 0, "a small picture also shows every change of the HUD elsewhere");
     SelectObject(source, old);
@@ -943,6 +1127,7 @@ int main(int count, char **arguments)
     check_view();
     check_hud();
     check_hud_parts();
+    check_icons();
     check_mixer();
     check_pace();
     check_mods();

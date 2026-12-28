@@ -96,7 +96,8 @@ set_target_properties(gpm2x PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_D
 
 enable_testing()
 add_executable(platform_test tests/platform_test.c src/platform/runtime.c src/platform/screen.c src/platform/wing.c
-    src/platform/view.c src/platform/hud.c src/platform/options.c src/platform/audio.c src/platform/mods.c
+    src/platform/view.c src/platform/hud.c src/platform/icons.c
+    src/platform/icon_pictures.c src/platform/options.c src/platform/audio.c src/platform/mods.c
     src/platform/network.c src/platform/folder.c src/port/race_pace.c)
 target_include_directories(platform_test PRIVATE src/platform)
 target_link_libraries(platform_test PRIVATE ws2_32 user32 gdi32 winmm)
@@ -105,6 +106,10 @@ foreach(part sharp smooth)
     add_test(NAME platform_${part} COMMAND platform_test ${part})
     set_tests_properties(platform_${part} PROPERTIES ENVIRONMENT "GPM2X_INI=${CMAKE_CURRENT_BINARY_DIR}/platform_${part}.ini")
 endforeach()
+add_executable(icons_test tests/icons_test.c src/platform/icons.c src/platform/icon_pictures.c)
+target_include_directories(icons_test PRIVATE src/platform)
+target_compile_definitions(icons_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+add_test(NAME icons COMMAND icons_test)
 add_executable(layout_test tests/layout_test.c ${variables})
 target_include_directories(layout_test PRIVATE src/game/include)
 target_compile_options(layout_test PRIVATE ${packing})
