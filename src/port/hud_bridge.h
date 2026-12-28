@@ -44,6 +44,7 @@ void hud_add_dropdown_button(void *window, int x, int y, int width, int height, 
 void hud_add_car_strip(void *window, int x, int y, int width, int height);
 void hud_add_picture_frame(void *window, int x, int y, int width, int height, int pressed, int focused, int dimmed);
 int hud_add_icon(void *window, const unsigned char *pixels, int x, int y, int width, int height, int lit);
+void hud_add_page_icons(void *window, const unsigned char *page, int x, int y, int width, int height);
 void hud_add_panel_box(void *window, int x, int y, int width, int height, const char *title);
 void hud_add_shaded_box(void *window, int x, int y, int width, int height, int shade, int has_border,
                         int border_light_colour, int border_dark_colour);

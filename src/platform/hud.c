@@ -493,9 +493,10 @@ static void clear_rect_but(HWND window, int x, int y, int width, int height, int
 static struct hud_item *append_item(HWND window, enum hud_item_kind kind);
 
 /* Call when the game has drawn over this rectangle. An icon that lies only partly under it is still there and must not
- * show through. When the game brings back the saved page instead (restored), icons of that page may.
+ * show through. When the game brings back the saved page instead (restored), icons of that page may. The answer is 1 if
+ * something had to be covered.
  */
-static void cover_icons(HWND window, int x, int y, int width, int height, int restored)
+static int cover_icons(HWND window, int x, int y, int width, int height, int restored)
 {
     struct hud_surface *s = find_surface(window, 0);
     int i, k;
@@ -521,7 +522,31 @@ static void cover_icons(HWND window, int x, int y, int width, int height, int re
                 cover->w = width;
                 cover->h = height;
             }
-            return;
+            return cover != NULL;
+        }
+    }
+    return 0;
+}
+
+/* The icons of the saved page that lie partly in this rectangle come back over the cover. */
+static void raise_saved_icons(struct hud_surface *s, int x, int y, int width, int height)
+{
+    int i, k, left = s->count;
+
+    for (i = 0; left > 0; left--) {
+        struct hud_item it = s->items[i];
+        int found = 0;
+        if (it.kind == HUD_ITEM_ICON && it.x < x + width && it.x + it.w > x && it.y < y + height && it.y + it.h > y) {
+            for (k = 0; k < s->saved_screen.count && !found; k++) {
+                const struct hud_item *saved = &s->saved_screen.items[k];
+                found = saved->kind == HUD_ITEM_ICON && saved->x == it.x && saved->y == it.y && saved->b == it.b;
+            }
+        }
+        if (found) {
+            memmove(&s->items[i], &s->items[i + 1], (size_t)(s->count - 1 - i) * sizeof(it));
+            s->items[s->count - 1] = it;
+        } else {
+            i++;
         }
     }
 }
@@ -582,7 +607,7 @@ void hud_restore_screen(HWND window)
 void hud_restore_area(HWND window, int x, int y, int width, int height)
 {
     struct hud_surface *s;
-    int i;
+    int i, covered;
 
     if (!hud_any_modern_option()) {
         return;
@@ -592,9 +617,12 @@ void hud_restore_area(HWND window, int x, int y, int width, int height)
         return;
     }
     clear_rect_but(window, x, y, width + 1, height + 1, 0);
-    cover_icons(window, x, y, width + 1, height + 1, 1);
+    covered = cover_icons(window, x, y, width + 1, height + 1, 1);
     if (!s->saved_screen.valid) {
         return;
+    }
+    if (covered) {
+        raise_saved_icons(s, x, y, width + 1, height + 1);
     }
     for (i = 0; i < s->saved_screen.count && s->count < HUD_MAX_ITEMS; i++) {
         if (item_covered_by_rect(&s->saved_screen.items[i], x, y, width + 1, height + 1)) {
@@ -1062,6 +1090,25 @@ int hud_add_known_icon(HWND window, int icon, int plate, const char *label, int 
     it->c = plate;
     copy_str(it->text, sizeof(it->text), label);
     return 1;
+}
+
+void hud_add_page_icons(HWND window, const unsigned char *page, int x, int y, int width, int height)
+{
+    int count, i;
+    const struct icon_place *place = icon_places(&count);
+
+    if (!option(OPTION_VECTOR_UI)) {
+        return;
+    }
+    for (i = 0; i < count; i++, place++) {
+        if (place->x >= x && place->y >= y && place->x + place->width <= x + width && place->y + place->height <= y + height
+            && icon_is_at(place, page)
+            && hud_add_known_icon(window, place->icon, ICON_PLATE_PAGE, "", place->x, place->y, place->width, place->height, 0)) {
+            struct hud_surface *s = find_surface(window, 0);
+            s->items[s->count - 1].d = place->aside;
+            s->items[s->count - 1].e = place->rows;
+        }
+    }
 }
 
 void hud_add_panel_box(HWND window, int x, int y, int width, int height, const char *title)
@@ -2012,7 +2059,7 @@ static void blend_icon(DWORD *px, int w, int h, int icon, int x0, int y0, int x1
     const unsigned *image;
     int x, y, width = x1 - x0, height = y1 - y0;
 
-    if (width < 4 || height < 4 || (image = icon_image(icon, width, height)) == NULL) {
+    if (icon == ICON_COUNT || width < 4 || height < 4 || (image = icon_image(icon, width, height)) == NULL) {
         return;
     }
     for (y = max(0, -y0); y < height && y0 + y < h; y++) {
@@ -2084,6 +2131,26 @@ static void render_icon(const struct hud_item *it, HDC dc, DWORD *px, int w, int
     }
 }
 
+/* Fills the rectangle of a symbol with the page from beside it. */
+static void hide_symbol(const struct hud_item *it, const DWORD *page, DWORD *px, int w, int h, int x0, int y0, int x1, int y1,
+                        double sx, double sy)
+{
+    int aside = round_i(it->d * sx), rows = max(1, round_i(it->e * sy)), x, y;
+
+    for (y = max(0, y0); y < y1 && y < h; y++) {
+        int from = y;
+        if (it->d == 0) { /* mirrored at the nearer edge, there and back if the clean rows are few */
+            int far_in = y - y0 < y1 - 1 - y ? y - y0 : y1 - 1 - y;
+            far_in %= 2 * rows;
+            if (far_in >= rows) far_in = 2 * rows - 1 - far_in;
+            from = clamp_int(y - y0 < y1 - 1 - y ? y0 - 1 - far_in : y1 + far_in, 0, h - 1);
+        }
+        for (x = max(0, x0); x < x1 && x < w; x++) {
+            px[y * w + x] = page[from * w + clamp_int(x + aside, 0, w - 1)];
+        }
+    }
+}
+
 /* Main Compositor ------------------------------------------------------------------------------------------------- */
 
 void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int client_h,
@@ -2093,7 +2160,7 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
     double sx, sy;
     int i, t, use_fonts, use_vec;
     RECT client;
-    DWORD *page = NULL; /* the page without anything on it, for HUD_ITEM_COVER */
+    DWORD *page = NULL; /* the page without anything on it, for HUD_ITEM_COVER and ICON_PLATE_PAGE */
 
     if (s == NULL || pixels == NULL || shown == NULL || game_w <= 0 || game_h <= 0) {
         return;
@@ -2107,7 +2174,8 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
 
     GdiFlush();
     for (i = 0; i < s->count && page == NULL; i++) {
-        if (s->items[i].kind == HUD_ITEM_COVER) {
+        if (s->items[i].kind == HUD_ITEM_COVER
+            || (s->items[i].kind == HUD_ITEM_ICON && s->items[i].c == ICON_PLATE_PAGE && use_vec && option(OPTION_MODERN_ICONS))) {
             page = malloc((size_t)client_w * client_h * sizeof(*page));
             if (page == NULL) {
                 break;
@@ -2435,6 +2503,12 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
 
         case HUD_ITEM_ICON:
             if (use_vec && option(OPTION_MODERN_ICONS)) {
+                if (it->c == ICON_PLATE_PAGE) {
+                    if (page == NULL) {
+                        break;
+                    }
+                    hide_symbol(it, page, pixels, client_w, client_h, x0, y0, x1, y1, sx, sy);
+                }
                 render_icon(it, present_dc, pixels, client_w, client_h, x0, y0, x1, y1, sx, sy, hovered);
             }
             break;

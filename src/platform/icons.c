@@ -64,6 +64,19 @@ unsigned icon_hash(const unsigned char *pixels, int count)
     return hash;
 }
 
+int icon_is_at(const struct icon_place *place, const unsigned char *page)
+{
+    unsigned hash = 2166136261u;
+    int x, y;
+
+    for (y = place->y; y < place->y + place->height; y++) {
+        for (x = place->x; x < place->x + place->width; x++) {
+            hash = (hash ^ page[y * 640 + x]) * 16777619u;
+        }
+    }
+    return hash == place->hash;
+}
+
 /* Paths ----------------------------------------------------------------------------------------------------------- */
 
 static void *grow(void *memory, int *room, int needed, size_t size)

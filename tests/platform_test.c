@@ -169,10 +169,20 @@ static void check_view(void)
 /* The picture of the original's OK button is not here, so the icons are looked for by a hash that a test can make: that of
  * the pixels is all icon_find knows. Unknown pictures must stay pictures.
  */
+static int count_colour(const DWORD *pixels, DWORD colour)
+{
+    int i, count = 0;
+
+    for (i = 0; i < 320 * 230; i++) {
+        count += pixels[i] == colour;
+    }
+    return count;
+}
+
 static void check_icons(void)
 {
-    static unsigned char unknown[60 * 44];
-    static DWORD pixels[320 * 230], page[320 * 230];
+    static unsigned char unknown[60 * 44], blank[640 * 460];
+    static DWORD pixels[320 * 230], page[320 * 230], symbol[320 * 230];
     HWND window = (HWND)(INT_PTR)0x23456;
     RECT shown = {0, 0, 320, 230};
     HDC dc = CreateCompatibleDC(NULL);
@@ -214,6 +224,33 @@ static void check_icons(void)
     hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
     check(memcmp(pixels, page, sizeof(page)) == 0, "modern_icons=0 shows none");
     set_option(OPTION_MODERN_ICONS, 1);
+
+    /* A symbol of the page itself: under it the page as it is beside it, not the symbol of the original. */
+    memcpy(pixels, page, sizeof(page));
+    for (i = 0; i < 320 * 230; i++) {
+        if (i % 320 >= 50 && i % 320 < 80 && i / 320 >= 50 && i / 320 < 72) {
+            pixels[i] = page[i] = 0x00FF00FF;
+        }
+    }
+    memcpy(symbol, page, sizeof(page));
+    hud_clear(window);
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_PAGE, "", 100, 100, 60, 44, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(count_colour(pixels, 0x00FF00FF) == 0 && pixels[51 * 320 + 51] == 0x00808080 && memcmp(pixels, page, sizeof(page)) != 0,
+          "the icon of a symbol takes the place of the symbol");
+
+    /* The strip below the track: a button stands beside the symbol, and the game brings back a part of both. */
+    hud_save_screen(window);
+    hud_add_known_icon(window, ICON_CROSS, ICON_PLATE_BUTTON, "", 180, 100, 60, 44, 0);
+    hud_restore_area(window, 120, 90, 70, 60);
+    memcpy(pixels, symbol, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(count_colour(pixels, 0x00FF00FF) == 0, "and stays when the game brings back a part of the page");
+    hud_clear(window);
+    hud_add_page_icons(window, blank, 0, 0, 640, 460);
+    memcpy(pixels, symbol, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(memcmp(pixels, symbol, sizeof(page)) == 0, "a page without the symbols of the original gets none");
     hud_close_window(window);
     DeleteDC(dc);
 }

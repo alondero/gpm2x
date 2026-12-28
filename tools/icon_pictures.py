@@ -63,6 +63,44 @@ RACE = ["WRENCH_DIAGONAL", "MOBILE", "FORWARD", "SWAP", "FLAG", "CARS_NEAR", "KM
         "PIT_BOXES", "HELICOPTER", "TIMES_CARS", "SUN", "CLOUDS", "RAIN_1", "RAIN_2", "RAIN_3"]
 
 
+# Symbols that are part of the picture of a page: icon, x, y, width, height, and where the page beside it is clean: so many
+# pixels to the right, or (if that is 0) so many rows above and below. Without an icon, the place is only cleaned.
+PLACES = {"TRACKS/TRAKBASE.PCX": [
+    ("TRACK", 176, 405, 27, 24, 27, 0), ("FUEL", 235, 406, 26, 22, 27, 0), ("TYRE", 295, 406, 25, 22, 26, 0),
+    *[("ARROW", x, 437, 55, 13, 0, 5) for x in (178, 238, 298)], ("ARROW", 582, 409, 55, 13, 0, 5),
+    ("1", 407, 407, 13, 16, 0, 4), ("2", 446, 407, 17, 16, 0, 4), ("3", 485, 407, 17, 16, 0, 4), ("4", 524, 407, 18, 16, 0, 4)]}
+PLACES["TVSTUDIO.PCX"] = [(icon, x + right, y, width, height, aside, rows) for right in (0, 197) for
+                          icon, x, y, width, height, aside, rows in (
+    (None, 246, 302, 1, 22, 0, 1), (None, 307, 302, 1, 22, 0, 1), (None, 367, 302, 1, 22, 0, 1), # lines that a symbol touches
+    ("TRACK", 247, 302, 25, 22, 27, 0), ("FUEL", 308, 302, 24, 22, 26, 0), ("TYRE", 368, 302, 23, 22, 26, 0),
+    ("ARROW", 250, 332, 55, 13, 0, 5), ("ARROW", 311, 332, 55, 13, 0, 5), ("ARROW", 371 + (right > 0), 332, 55, 13, 0, 5),
+    ("1", 274, 355, 13, 15, 13, 0), ("2", 311, 355, 17, 15, 17, 0), ("3", 351, 355, 17, 15, 17, 0),
+    ("4", 386, 355, 18, 15, 18, 0))]
+
+
+def page(file):
+    """The pixels of a PCX file of 640 x 460."""
+    data, pixels, at = file.read_bytes(), bytearray(), 128
+    while len(pixels) < 640 * 460:
+        count = 1
+        if data[at] >= 0xC0:
+            count, at = data[at] - 0xC0, at + 1
+        pixels += data[at:at + 1] * count
+        at += 1
+    return pixels
+
+
+def places(folder):
+    lines = []
+    for name, symbols in PLACES.items():
+        pixels = page(folder / name)
+        for icon, x, y, width, height, aside, rows in symbols:
+            inside = b"".join(pixels[row * 640 + x:row * 640 + x + width] for row in range(y, y + height))
+            lines.append("    {0x%08xu, %d, %d, %d, %d, %s, %d, %d}, /* %s */" % (
+                picture_hash(inside), x, y, width, height, "ICON_STRIP_" + icon if icon else "ICON_COUNT", aside, rows, name.split("/")[-1].split(".")[0]))
+    return lines
+
+
 def pictures(folder):
     """(sheet, number, pixels, width, height, icon, plate, pressed, label) for every picture that has an icon."""
     def sheet(name, width, height):
@@ -84,6 +122,7 @@ def pictures(folder):
     tools = ["TOOL_" + name for name in TOOLS] + ["TOOL_ADVICE", "TOOL_STOPWATCH", "RED_CROSS", "RED_TICK"]
     yield from pairs("HOTBUTTS", 20, 20, tools, "TOOL")
     yield from pairs("HEXHOTS", 16, 16, tools[:len(TOOLS)], "MENU", pressed_first=False)
+    yield "SLIDEBAR", 0, sheet("SLIDEBAR", 5, 21)[0], 5, 21, "SLIDER", "NONE", 0, ""
     for number, name in enumerate(("SUN", "CLOUD", "OVERCAST", "RAIN", "STORM")):
         yield "RACEBUTT", 78 + number, sheet("RACEBUTT", 20, 20)[78 + number], 20, 20, "WEATHER_" + name, "SKY", 0, ""
     for number, name in enumerate(("RED_CROSS", "RED_TICK", "BLACK_FLAG", "GREEN_FLAG")):
@@ -124,7 +163,7 @@ const struct icon_picture *icon_find(const unsigned char *pixels, int width, int
     unsigned hash;
 
     if (!((width == 60 && height == 44) || (width == 30 && height == 28) || (width == 20 && height == 20)
-          || (width == 16 && height == 16) || (width == 40 && height == 36))) {
+          || (width == 16 && height == 16) || (width == 5 && height == 21) || (width == 40 && height == 36))) {
         return NULL;
     }
     hash = icon_hash(pixels, size);
@@ -140,6 +179,16 @@ const struct icon_picture *icon_find(const unsigned char *pixels, int width, int
         }
     }
     return NULL;
+}
+
+static const struct icon_place places[] = {
+""" + "\n".join(places(folder)) + """
+};
+
+const struct icon_place *icon_places(int *count)
+{
+    *count = sizeof(places) / sizeof(places[0]);
+    return places;
 }
 """
 

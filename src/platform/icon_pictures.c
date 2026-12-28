@@ -142,6 +142,7 @@ static const struct icon_picture pictures[] = {
     {0x5037882du, 256, ICON_TOOL_YEARLY, ICON_PLATE_MENU, 0, ""}, /* HEXHOTS 31 */
     {0x507bc2a3u, 400, ICON_TOOL_SPONSORS_TIME, ICON_PLATE_TOOL, 1, ""}, /* HOTBUTTS 44 */
     {0x518452d8u, 256, ICON_TOOL_EXTERNALS, ICON_PLATE_MENU, 0, ""}, /* HEXHOTS 2 */
+    {0x52001234u, 105, ICON_SLIDER, ICON_PLATE_NONE, 0, ""}, /* SLIDEBAR 0 */
     {0x524ae5d8u, 840, ICON_FLAG, ICON_PLATE_BUTTON, 1, ""}, /* RACE_30 8 */
     {0x528c6ae7u, 2640, ICON_HEADPHONES, ICON_PLATE_BUTTON, 0, "Orders"}, /* PITBUTTS 13 */
     {0x52f67839u, 2640, ICON_PREVIOUS, ICON_PLATE_BUTTON, 1, "Previous"}, /* GENERAL 2 */
@@ -431,7 +432,7 @@ const struct icon_picture *icon_find(const unsigned char *pixels, int width, int
     unsigned hash;
 
     if (!((width == 60 && height == 44) || (width == 30 && height == 28) || (width == 20 && height == 20)
-          || (width == 16 && height == 16) || (width == 40 && height == 36))) {
+          || (width == 16 && height == 16) || (width == 5 && height == 21) || (width == 40 && height == 36))) {
         return NULL;
     }
     hash = icon_hash(pixels, size);
@@ -447,4 +448,50 @@ const struct icon_picture *icon_find(const unsigned char *pixels, int width, int
         }
     }
     return NULL;
+}
+
+static const struct icon_place places[] = {
+    {0x65451ad7u, 176, 405, 27, 24, ICON_STRIP_TRACK, 27, 0}, /* TRAKBASE */
+    {0x34492c7bu, 235, 406, 26, 22, ICON_STRIP_FUEL, 27, 0}, /* TRAKBASE */
+    {0xaed5b3a7u, 295, 406, 25, 22, ICON_STRIP_TYRE, 26, 0}, /* TRAKBASE */
+    {0x8c7edd87u, 178, 437, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TRAKBASE */
+    {0xded87a16u, 238, 437, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TRAKBASE */
+    {0x38a911d7u, 298, 437, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TRAKBASE */
+    {0xab9d21d1u, 582, 409, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TRAKBASE */
+    {0xdc1fad67u, 407, 407, 13, 16, ICON_STRIP_1, 0, 4}, /* TRAKBASE */
+    {0x578fd8a2u, 446, 407, 17, 16, ICON_STRIP_2, 0, 4}, /* TRAKBASE */
+    {0x42f452bfu, 485, 407, 17, 16, ICON_STRIP_3, 0, 4}, /* TRAKBASE */
+    {0xc338db5fu, 524, 407, 18, 16, ICON_STRIP_4, 0, 4}, /* TRAKBASE */
+    {0xf5f03ebfu, 246, 302, 1, 22, ICON_COUNT, 0, 1}, /* TVSTUDIO */
+    {0x6ecdae59u, 307, 302, 1, 22, ICON_COUNT, 0, 1}, /* TVSTUDIO */
+    {0xe257ff81u, 367, 302, 1, 22, ICON_COUNT, 0, 1}, /* TVSTUDIO */
+    {0xb9631be0u, 247, 302, 25, 22, ICON_STRIP_TRACK, 27, 0}, /* TVSTUDIO */
+    {0x1ae6f2a3u, 308, 302, 24, 22, ICON_STRIP_FUEL, 26, 0}, /* TVSTUDIO */
+    {0x755d22b6u, 368, 302, 23, 22, ICON_STRIP_TYRE, 26, 0}, /* TVSTUDIO */
+    {0x959f4977u, 250, 332, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TVSTUDIO */
+    {0xfe07d696u, 311, 332, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TVSTUDIO */
+    {0xd0d0b655u, 371, 332, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TVSTUDIO */
+    {0xd26b192cu, 274, 355, 13, 15, ICON_STRIP_1, 13, 0}, /* TVSTUDIO */
+    {0x02e3201eu, 311, 355, 17, 15, ICON_STRIP_2, 17, 0}, /* TVSTUDIO */
+    {0xef05e3b2u, 351, 355, 17, 15, ICON_STRIP_3, 17, 0}, /* TVSTUDIO */
+    {0x89fe5e60u, 386, 355, 18, 15, ICON_STRIP_4, 18, 0}, /* TVSTUDIO */
+    {0xf5f03ebfu, 443, 302, 1, 22, ICON_COUNT, 0, 1}, /* TVSTUDIO */
+    {0x6ecdae59u, 504, 302, 1, 22, ICON_COUNT, 0, 1}, /* TVSTUDIO */
+    {0xe257ff81u, 564, 302, 1, 22, ICON_COUNT, 0, 1}, /* TVSTUDIO */
+    {0xd7b6ac0cu, 444, 302, 25, 22, ICON_STRIP_TRACK, 27, 0}, /* TVSTUDIO */
+    {0xed3ebfe3u, 505, 302, 24, 22, ICON_STRIP_FUEL, 26, 0}, /* TVSTUDIO */
+    {0x9d50d031u, 565, 302, 23, 22, ICON_STRIP_TYRE, 26, 0}, /* TVSTUDIO */
+    {0x8deeea9du, 447, 332, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TVSTUDIO */
+    {0x5b55843du, 508, 332, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TVSTUDIO */
+    {0xea9036ddu, 569, 332, 55, 13, ICON_STRIP_ARROW, 0, 5}, /* TVSTUDIO */
+    {0x950d22cdu, 471, 355, 13, 15, ICON_STRIP_1, 13, 0}, /* TVSTUDIO */
+    {0xb8ae5c75u, 508, 355, 17, 15, ICON_STRIP_2, 17, 0}, /* TVSTUDIO */
+    {0x110857cfu, 548, 355, 17, 15, ICON_STRIP_3, 17, 0}, /* TVSTUDIO */
+    {0x92a9627cu, 583, 355, 18, 15, ICON_STRIP_4, 18, 0}, /* TVSTUDIO */
+};
+
+const struct icon_place *icon_places(int *count)
+{
+    *count = sizeof(places) / sizeof(places[0]);
+    return places;
 }
