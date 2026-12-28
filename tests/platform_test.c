@@ -10,9 +10,11 @@
 #include "audio.h"
 #include "folder.h"
 #include "hud.h"
+#include "icons.h"
 #include "mods.h"
 #include "network.h"
 #include "options.h"
+#include "paint.h"
 #include "view.h"
 
 int __fastcall block_checksum(int count, int start, const unsigned char *data);
@@ -83,7 +85,8 @@ static void check_options(void)
     char name[MAX_PATH], text[20];
 
     check(option(OPTION_SMOOTH_RACE) == 0 && option(OPTION_SCALE) == 100 && option(OPTION_AUTOSAVE) == 0
-              && option(OPTION_MODERN_HUD) == 0 && option(OPTION_MODERN_FONTS) == 0 && option(OPTION_VECTOR_UI) == 0,
+              && option(OPTION_MODERN_HUD) == 0 && option(OPTION_MODERN_FONTS) == 0 && option(OPTION_VECTOR_UI) == 0
+              && option(OPTION_MODERN_ICONS) == 0,
           "before the options are read, everything is as in the original");
     GetTempPathA(sizeof(name) - 20, name);
     strcat(name, "gpm2x_test.ini");
@@ -163,6 +166,160 @@ static void check_view(void)
     SetRect(&moving, 745, 700, 945, 900);
     view_snap(&moving, &fixed, 14);
     check(is_area(&moving, 745, 700, 945, 900), "nor when it is somewhere else in the other direction");
+}
+
+/* The picture of the original's OK button is not here, so the icons are looked for by a hash that a test can make: that of
+ * the pixels is all icon_find knows. Unknown pictures must stay pictures.
+ */
+static int count_colour(const DWORD *pixels, DWORD colour)
+{
+    int i, count = 0;
+
+    for (i = 0; i < 320 * 230; i++) {
+        count += pixels[i] == colour;
+    }
+    return count;
+}
+
+static void check_icons(void)
+{
+    static unsigned char unknown[60 * 44], picture[60 * 44], blank[640 * 460];
+    static DWORD pixels[320 * 230], page[320 * 230], symbol[320 * 230];
+    HWND window = (HWND)(INT_PTR)0x23456;
+    RECT shown = {0, 0, 320, 230};
+    HDC dc = CreateCompatibleDC(NULL);
+    int i, changed = 0;
+
+    memset(picture, 5, sizeof(picture));
+    check(icon_find(unknown, 60, 44) == NULL && icon_find(unknown, 7, 9) == NULL, "an unknown picture has no icon");
+    set_option(OPTION_VECTOR_UI, 1);
+    set_option(OPTION_MODERN_ICONS, 1);
+    hud_clear(window);
+    check(hud_add_icon(window, unknown, 10, 10, 60, 44, 0) == 0, "and the game draws it itself");
+
+    for (i = 0; i < 320 * 230; i++) {
+        page[i] = pixels[i] = 0x00808080;
+    }
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    for (i = 0; i < 320 * 230; i++) {
+        changed += pixels[i] != page[i];
+    }
+    check(changed == 30 * 22, "an icon fills its button and nothing beside it");
+
+    /* A menu that opens over the right half of the button: what is drawn there is the page again. */
+    memcpy(pixels, page, sizeof(page));
+    hud_clear_rect(window, 130, 60, 200, 120);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[60 * 320 + 55] != 0x00808080 && pixels[60 * 320 + 70] == 0x00808080,
+          "an icon does not show through what the game draws over a part of it");
+
+    /* Another picture in its place. */
+    memcpy(pixels, page, sizeof(page));
+    hud_clear(window);
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_add_icon(window, unknown, 100, 100, 60, 44, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(memcmp(pixels, page, sizeof(page)) == 0, "an icon leaves when the game draws a picture over it");
+
+    /* A picture without an icon over the right half of one, drawn as often as the game likes; the text on it stays. */
+    memcpy(pixels, page, sizeof(page));
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_add_glass_button(window, 140, 110, 16, 20, 0, 0, 0, "", 0, 0, 0, 0, 0, 0);
+    for (i = 0; i < 5000; i++) {
+        hud_add_icon(window, unknown, 130, 90, 60, 44, 0);
+        hud_drawn_on_page(window, 130, 90, 60, 44, picture, 60, 1); /* as draw_picture does */
+    }
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[60 * 320 + 55] != 0x00808080 && pixels[52 * 320 + 67] == 0x00808080 && pixels[52 * 320 + 90] == 0x00808080,
+          "an icon does not show through a picture that the game draws over a part of it");
+    check(pixels[60 * 320 + 74] != 0x00808080, "and what was drawn on the icon later stays");
+
+    /* Its see-through pixels leave the icon, and an icon that comes later lies on the picture. */
+    hud_clear(window);
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    picture[20 * 60 + 5] = picture[20 * 60 + 4] = picture[21 * 60 + 5] = picture[21 * 60 + 4] = 0;
+    hud_drawn_on_page(window, 130, 90, 60, 44, picture, 60, 1);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[55 * 320 + 67] != 0x00808080 && pixels[55 * 320 + 69] == 0x00808080, "an icon shows through a hole in a picture");
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[55 * 320 + 69] != 0x00808080, "an icon that comes after the picture lies on it");
+
+    /* A star on a chosen line of a box: the line keeps its colour around the star. */
+    hud_clear(window);
+    set_option(OPTION_MODERN_FONTS, 1);
+    hud_add_shaded_box(window, 90, 90, 100, 60, 0x700, 0, 10, 11);
+    hud_drawn_on_page(window, 90, 100, 100, 16, NULL, 0, 1);
+    hud_add_star(window, 0x82, 100, 100);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[50 * 320 + 50] == 0x00808080 && pixels[54 * 320 + 54] != 0x00808080 && pixels[62 * 320 + 60] != 0x00808080,
+          "a star on a line of a box leaves the line as it is");
+
+    /* A box that opens over a part of an icon hides that part. */
+    hud_clear(window);
+    memcpy(pixels, page, sizeof(page));
+    hud_add_shaded_box(window, 130, 60, 200, 120, 0x700, 0, 10, 11);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    memcpy(symbol, pixels, sizeof(page));
+    hud_clear(window);
+    memcpy(pixels, page, sizeof(page));
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_add_shaded_box(window, 130, 60, 200, 120, 0x700, 0, 10, 11);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[60 * 320 + 70] == symbol[60 * 320 + 70] && pixels[60 * 320 + 75] == symbol[60 * 320 + 75]
+              && pixels[60 * 320 + 55] != 0x00808080, "a box hides the part of an icon that lies under it");
+
+    /* The same over a star, which is there without the drawn icons too. */
+    set_option(OPTION_MODERN_ICONS, 0);
+    hud_clear(window);
+    hud_add_star(window, 0x80, 100, 100);
+    hud_add_icon(window, unknown, 108, 90, 60, 44, 0);
+    hud_drawn_on_page(window, 108, 90, 60, 44, picture, 60, 1);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[53 * 320 + 52] != 0x00808080 && pixels[53 * 320 + 55] == 0x00808080, "nor does a star");
+    hud_clear(window);
+    set_option(OPTION_MODERN_ICONS, 1);
+    memcpy(pixels, page, sizeof(page));
+
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    set_option(OPTION_MODERN_ICONS, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(memcmp(pixels, page, sizeof(page)) == 0, "modern_icons=0 shows none");
+    set_option(OPTION_MODERN_ICONS, 1);
+
+    /* A symbol of the page itself: under it the page as it is beside it, not the symbol of the original. */
+    memcpy(pixels, page, sizeof(page));
+    for (i = 0; i < 320 * 230; i++) {
+        if (i % 320 >= 50 && i % 320 < 80 && i / 320 >= 50 && i / 320 < 72) {
+            pixels[i] = page[i] = 0x00FF00FF;
+        }
+    }
+    memcpy(symbol, page, sizeof(page));
+    hud_clear(window);
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_PAGE, "", 100, 100, 60, 44, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(count_colour(pixels, 0x00FF00FF) == 0 && pixels[51 * 320 + 51] == 0x00808080 && memcmp(pixels, page, sizeof(page)) != 0,
+          "the icon of a symbol takes the place of the symbol");
+
+    /* The strip below the track: a button stands beside the symbol, and the game brings back a part of both. */
+    hud_save_screen(window);
+    hud_add_known_icon(window, ICON_CROSS, ICON_PLATE_BUTTON, "", 180, 100, 60, 44, 0);
+    hud_restore_area(window, 120, 90, 70, 60);
+    memcpy(pixels, symbol, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(count_colour(pixels, 0x00FF00FF) == 0, "and stays when the game brings back a part of the page");
+    hud_clear(window);
+    hud_add_page_icons(window, blank, 0, 0, 640, 460);
+    memcpy(pixels, symbol, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(memcmp(pixels, symbol, sizeof(page)) == 0, "a page without the symbols of the original gets none");
+    hud_close_window(window);
+    DeleteDC(dc);
 }
 
 static void check_hud(void)
@@ -383,7 +540,7 @@ static void change_hud(HWND window, int step)
     const char *name = names[rand() % 5];
     int x = rand() % 560, y = 24 + rand() % 400;
 
-    switch (step % 14) {
+    switch (step % 19) {
     case 0: hud_add_text(window, name, x, y, 60, rand() % 12, 11, step % 3 - 1); break;
     case 1: hud_add_glass_button(window, x, y, 90, 26, rand() % 2, rand() % 2, 0, name, x + 20, y + 6, 11, 0, 6, rand() % 2); break;
     case 2: hud_add_toggle_button(window, x, y, 90, 26, rand() % 2, 0, name, x + 36, y + 6, 0, 6); break;
@@ -398,6 +555,11 @@ static void change_hud(HWND window, int step)
     case 11: hud_clear_rect(window, x, y, 120, 80); break;
     case 12: hud_restore_area(window, x, y, 120, 80); break;
     case 13: hud_topbar_set_cash(window, name); break;
+    case 14: hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, name, x, y, 60, 44, rand() % 4); break;
+    case 15: hud_add_star(window, 0x80 + rand() % 4, x, y); break;
+    case 16: hud_add_known_icon(window, ICON_CROSS, ICON_PLATE_PAGE, "", x, y, 30, 24, 0); break;
+    case 17: hud_clear_rect(window, x, y, 40, 30); break; /* covers a part of an icon */
+    case 18: hud_drawn_on_page(window, x, y, 40, 30, NULL, 0, 1); break; /* on boxes and icons */
     }
 }
 
@@ -505,7 +667,30 @@ static void check_small_pictures(int smooth)
     check(same_as_whole_repaint(window, before), "and looks like a whole repaint");
     hud_restore_screen(window);
 
-    for (i = 0; i < 140 && wrong < 0; i++) {
+    /* The strip below the track: its symbols lie over the page from beside them, which small pictures change too. */
+    for (i = 0; i < 12; i++) {
+        hud_add_known_icon(window, ICON_TICK, ICON_PLATE_PAGE, "", 20 + i * 50, 420, 30, 24, 0);
+    }
+    view_repaint(window);
+    start = view_test_composed_pixels();
+    for (i = 0; i < 52 && wrong < 0; i++) {
+        int x = 10 + i * 11, y = 400 + i % 5 * 11;
+        view_blit(target, x, y, 12, 12, source, (x + 300) % 620, y - 200, 12, 12);
+        if (i % 13 == 12 && !same_as_whole_repaint(window, before)) {
+            wrong = i;
+        }
+    }
+    composed = view_test_composed_pixels() - start - 4 * 700 * 560;
+    check(wrong < 0, "a small picture beside a symbol of the page leaves what a whole repaint shows");
+    check(composed < 700 * 560 / 2, "and does not compose the whole window");
+    wrong = -1;
+    set_option(OPTION_MODERN_ICONS, 0);
+    view_blit(target, 10, 10, 12, 12, source, 10, 10, 12, 12);
+    check(same_as_whole_repaint(window, before), "modern_icons shows at once when it changes");
+    set_option(OPTION_MODERN_ICONS, 1);
+    view_blit(target, 10, 10, 12, 12, source, 10, 10, 12, 12);
+
+    for (i = 0; i < 190 && wrong < 0; i++) {
         int x = rand() % 620, y = rand() % 440;
         change_hud(window, i);
         view_blit(target, x, y, 20, 20, source, (x + i) % 620, (y + i) % 440, 20, 20);
@@ -514,7 +699,7 @@ static void check_small_pictures(int smooth)
         }
     }
     if (wrong >= 0) {
-        printf("step %d (kind %d) differs\n", wrong, wrong % 14);
+        printf("step %d (kind %d) differs\n", wrong, wrong % 19);
     }
     check(wrong < 0, "a small picture also shows every change of the HUD elsewhere");
     check_parts_without_hud(window);
@@ -939,6 +1124,242 @@ static void check_network(void)
     RELEASE(second);
 }
 
+static void check_paint(void)
+{
+    /* 4 by 3, as a picture of a car has transparent places */
+    static const unsigned char picture[12] = {1, 0, 2, 3, 0, 0, 4, 5, 0, 6, 0, 7};
+    static const unsigned char corner[4] = {1, 2, 3, 4};
+    static const unsigned char changed[12] = {9, 0, 2, 3, 0, 0, 4, 5, 0, 6, 0, 7};
+    unsigned char *bits = calloc(PAINT_WIDTH * PAINT_HEIGHT, 1);
+    unsigned char *other = calloc(PAINT_WIDTH * PAINT_HEIGHT, 1);
+    unsigned int table[256], second[256], *target = malloc(PAINT_WIDTH * PAINT_HEIGHT * sizeof(*target));
+    int context, again, i, row, col;
+
+    if (bits == NULL || other == NULL || target == NULL) {
+        check(0, "the paint test has memory");
+        return;
+    }
+    for (i = 0; i < 256; i++) {
+        table[i] = 0x01000000u * i;
+        second[i] = 0x00010000u * i;
+    }
+    /* the framebuffer holds what the picture drew, the way draw_picture leaves it */
+    for (row = 0; row < 3; row++) {
+        for (col = 0; col < 4; col++) {
+            if (picture[row * 4 + col] != 0) {
+                bits[(20 + row) * PAINT_WIDTH + 10 + col] = picture[row * 4 + col];
+            }
+        }
+    }
+#define SHOW() paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 10, 20, 4, 3, 10, 20, 4, 3)
+#define AT(x, y) target[(y) * PAINT_WIDTH + (x)]
+#define REFILL()                                                                                                       \
+    for (i = 0; i < PAINT_WIDTH * PAINT_HEIGHT; i++) {                                                                 \
+        target[i] = 0xdeadbeefu;                                                                                       \
+    }
+    REFILL();
+    check(paint_any() == 0 && !paint_has(bits), "nothing is painted to begin with");
+    check(paint_open(bits) && paint_any() == 1 && !paint_has(bits), "a framebuffer is watched, and that paints nothing");
+    paint_mark(bits, 10, 20, 4, 3, 200, picture, 4);
+    check(!paint_has(bits) && SHOW() == 0, "a table that was not opened paints nothing");
+    context = paint_context_open(table);
+    check(context > 0, "a table of colours is a context");
+    check(SHOW() == 0 && AT(10, 20) == 0xdeadbeefu, "nothing is shown while nothing is marked");
+    paint_mark(bits, 10, 20, 4, 3, context, picture, 4);
+    check(paint_has(bits) && SHOW() == 7, "the seven pixels of the picture are painted");
+    check(AT(10, 20) == 0x01000000u && AT(12, 20) == 0x02000000u && AT(13, 20) == 0x03000000u && AT(10, 21) == 0xdeadbeefu
+              && AT(11, 21) == 0xdeadbeefu && AT(12, 21) == 0x04000000u && AT(13, 21) == 0x05000000u
+              && AT(10, 22) == 0xdeadbeefu && AT(11, 22) == 0x06000000u && AT(12, 22) == 0xdeadbeefu
+              && AT(13, 22) == 0x07000000u && AT(9, 20) == 0xdeadbeefu,
+          "each gets the colour of its own byte, and the transparent places keep what was there");
+
+    bits[20 * PAINT_WIDTH + 10] = 9; /* something else draws there */
+    REFILL();
+    check(SHOW() == 6 && AT(10, 20) == 0xdeadbeefu && AT(12, 20) == 0x02000000u, "a pixel that was drawn over is not painted");
+    bits[20 * PAINT_WIDTH + 10] = 1;
+    paint_context_set(context, second);
+    check(SHOW() == 7 && AT(10, 20) == 0x00010000u && AT(13, 22) == 0x00070000u, "new colours reach the pixels that are marked");
+    paint_context_set(context, table);
+    again = paint_context_open(second);
+    check(again > 0 && again != context, "a second table is a second context");
+    paint_mark(bits, 12, 21, 2, 1, again, picture + 6, 4);
+    check(SHOW() == 7 && AT(12, 21) == 0x00040000u && AT(13, 21) == 0x00050000u && AT(10, 20) == 0x01000000u,
+          "a second table takes over the pixels that it draws");
+    paint_mark(bits, 12, 21, 2, 1, context, picture + 6, 4);
+
+    paint_save(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    paint_clear(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    check(!paint_has(bits) && SHOW() == 0, "clearing takes the paint away");
+    paint_restore(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    check(paint_has(bits) && SHOW() == 7 && AT(12, 20) == 0x02000000u, "what was saved with the screen comes back with it");
+    paint_save(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    paint_clear(bits, 10, 20, 4, 3);
+    paint_restore(bits, 10, 20, 4, 3);
+    check(paint_has(bits) && SHOW() == 7 && AT(13, 22) == 0x07000000u, "a part of the screen brings its own paint back");
+
+    paint_save_area(bits, 10, 20, 4, 3);
+    paint_clear(bits, 10, 20, 4, 3);
+    check(!paint_has(bits), "an area is cleared");
+    paint_restore_area(bits, 10, 20, 4, 3);
+    check(paint_has(bits) && SHOW() == 7 && AT(11, 22) == 0x06000000u, "and the area brings its paint back");
+    paint_discard_area(bits);
+    paint_restore_area(bits, 10, 20, 4, 3);
+    check(!paint_has(bits), "a discarded area brings none");
+    paint_mark(bits, 10, 20, 4, 3, context, picture, 4);
+
+    /* An area that is put back where a part of it lies outside the screen brings the part that is on it. */
+    paint_save_area(bits, 10, 20, 4, 3);
+    paint_clear(bits, 10, 20, 4, 3);
+    bits[19 * PAINT_WIDTH + 0] = 2;
+    bits[19 * PAINT_WIDTH + 1] = 3;
+    bits[20 * PAINT_WIDTH + 0] = 4;
+    bits[20 * PAINT_WIDTH + 1] = 5;
+    bits[21 * PAINT_WIDTH + 1] = 7;
+    paint_restore_area(bits, -2, 19, 4, 3);
+    REFILL();
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 0, 19, 2, 3, 0, 19, 2, 3) == 5 && AT(0, 19) == 0x02000000u
+              && AT(1, 19) == 0x03000000u && AT(0, 20) == 0x04000000u && AT(1, 20) == 0x05000000u
+              && AT(1, 21) == 0x07000000u && AT(0, 21) == 0xdeadbeefu,
+          "an area put back with a part outside the screen at the left brings the part that is on it");
+    paint_clear(bits, 0, 19, 2, 3);
+    bits[12] = 4;
+    bits[13] = 5;
+    bits[PAINT_WIDTH + 11] = 6;
+    bits[PAINT_WIDTH + 13] = 7;
+    paint_restore_area(bits, 10, -1, 4, 3);
+    REFILL();
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 10, 0, 4, 2, 10, 0, 4, 2) == 4 && AT(12, 0) == 0x04000000u
+              && AT(13, 0) == 0x05000000u && AT(11, 1) == 0x06000000u && AT(13, 1) == 0x07000000u
+              && AT(10, 1) == 0xdeadbeefu && AT(12, 1) == 0xdeadbeefu,
+          "and with a part above it as well");
+    paint_clear(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    bits[19 * PAINT_WIDTH + 0] = bits[19 * PAINT_WIDTH + 1] = bits[20 * PAINT_WIDTH + 0] = bits[20 * PAINT_WIDTH + 1] = 0;
+    bits[21 * PAINT_WIDTH + 1] = bits[12] = bits[13] = bits[PAINT_WIDTH + 11] = bits[PAINT_WIDTH + 13] = 0;
+    paint_mark(bits, 10, 20, 4, 3, context, picture, 4);
+
+    /* The same table paints a pixel again before the screen comes back: what comes back is what was saved. */
+    paint_save(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    bits[20 * PAINT_WIDTH + 10] = 9;
+    paint_mark(bits, 10, 20, 4, 3, context, changed, 4);
+    bits[20 * PAINT_WIDTH + 10] = 1;
+    paint_restore(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    REFILL();
+    check(SHOW() == 7 && AT(10, 20) == 0x01000000u,
+          "a pixel that its own table painted again in between is painted as it was saved");
+
+    /* A rectangle in one colour of a table, as the editor fills its palette. */
+    paint_fill(bits, 20, 30, 3, 2, context, 5);
+    REFILL();
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 20, 30, 3, 2, 20, 30, 3, 2) == 6
+              && AT(20, 30) == 0x05000000u && AT(22, 31) == 0x05000000u,
+          "a rectangle in one colour of a table is painted with it");
+    paint_fill(bits, 20, 30, 3, 2, 250, 5);
+    paint_fill(bits, 20, 30, 3, 2, 0, 5);
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 20, 30, 3, 2, 20, 30, 3, 2) == 6,
+          "and a table that is not open paints nothing over it");
+    paint_clear(bits, 20, 30, 3, 2);
+
+    REFILL();
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 10, 20, 8, 6, 10, 20, 4, 3) == 28 && AT(10, 20) == 0x01000000u
+              && AT(11, 21) == 0x01000000u && AT(14, 20) == 0x02000000u && AT(16, 21) == 0x03000000u
+              && AT(15, 23) == 0x04000000u && AT(17, 22) == 0x05000000u && AT(12, 25) == 0x06000000u
+              && AT(17, 25) == 0x07000000u && AT(12, 20) == 0xdeadbeefu && AT(10, 22) == 0xdeadbeefu,
+          "a picture that is shown twice as large is painted twice as large");
+    REFILL();
+    check(paint_present(bits, target, 12, 24, 10, 22, 4, 3, 10, 20, 4, 3) == 1 && target[22 * 12 + 10] == 0x01000000u
+              && target[22 * 12 + 11] == 0xdeadbeefu && target[23 * 12 + 10] == 0xdeadbeefu,
+          "on a smaller surface only the part that fits is painted");
+
+    paint_mark(bits, 10, 20, 4, 3, 0, picture, 4);
+    check(!paint_has(bits), "another picture over it takes the paint away where it draws");
+    paint_mark(bits, PAINT_WIDTH - 2, PAINT_HEIGHT - 2, 4, 3, context, corner, 2);
+    paint_mark(bits, -1, -1, 2, 2, context, corner, 2);
+    check(paint_has(bits)
+              && paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, PAINT_WIDTH,
+                               PAINT_HEIGHT) == 5
+              && AT(PAINT_WIDTH - 2, PAINT_HEIGHT - 2) == 0x01000000u && AT(PAINT_WIDTH - 1, PAINT_HEIGHT - 1) == 0x04000000u
+              && AT(0, 0) == 0x04000000u,
+          "a picture that hangs over the edge is painted as far as the framebuffer goes");
+
+    check(paint_open(other) && paint_any() == 2 && paint_open(bits) == 1 && paint_any() == 2, "two framebuffers, one of them twice");
+    paint_mark(other, 0, 0, 4, 3, context, picture, 4);
+    paint_restore(other, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    check(!paint_has(other) && paint_has(bits), "a screen that was saved before anything was painted comes back unpainted");
+    paint_mark(other, 0, 0, 4, 3, context, picture, 4);
+    paint_close(other);
+    check(paint_any() == 1 && paint_has(bits), "closing a framebuffer leaves the other");
+    /* A surface of another size whose rows are longer than it is wide, as the picture of a movie is: every pixel
+     * that a picture drew into it gets the table that is given for it. */
+    {
+        unsigned char movie[12 * 20], owners[12 * 20], part_owners[16];
+        int painted, wrong = 0;
+
+        for (i = 0; i < 12 * 20; i++) {
+            movie[i] = (unsigned char)(i % 7 + 1);
+        }
+        memset(owners, 0, sizeof(owners));
+        owners[2 * 12 + 3] = (unsigned char)context;
+        owners[2 * 12 + 4] = (unsigned char)again;
+        owners[19 * 12 + 9] = (unsigned char)context;
+        owners[19 * 12 + 10] = (unsigned char)context; /* beside the surface */
+        owners[0] = 200;                               /* a table that is not open */
+        check(!paint_open_size(NULL, 10, 20) && !paint_open_size(movie, 0, 20) && !paint_open_size(movie, 10, 0)
+                  && paint_open_size(movie, 10, 20) && paint_any() == 2 && !paint_has(movie),
+              "a surface of another size is watched, and nothing of it is painted");
+        paint_drawn_by(movie, 0, 0, 10, 20, owners, movie, 12);
+        REFILL();
+        painted = paint_present(movie, target, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, 10, 20, 0, 0, 10, 20);
+        for (row = 0; row < 20; row++) {
+            for (col = 0; col < 10; col++) {
+                int at = row * 12 + col;
+                unsigned int expected = 0xdeadbeefu;
+
+                if (at == 2 * 12 + 3 || at == 19 * 12 + 9) {
+                    expected = table[movie[at]];
+                }
+                else if (at == 2 * 12 + 4) {
+                    expected = second[movie[at]];
+                }
+                if (target[row * PAINT_WIDTH + col] != expected) {
+                    wrong++;
+                }
+            }
+        }
+        check(paint_has(movie) && painted == 3 && wrong == 0,
+              "each pixel of it is painted with the table that was given for it, and no other pixel is");
+        movie[2 * 10 + 3] = 5; /* something else draws there, in the place of the surface */
+        REFILL();
+        check(paint_present(movie, target, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, 10, 20, 0, 0, 10, 20) == 2,
+              "a pixel of it that was drawn over is not painted");
+        movie[2 * 10 + 3] = 7;
+        for (i = 0; i < 16; i++) {
+            part_owners[i] = (unsigned char)(i % 2 ? again : context);
+        }
+        paint_drawn_by(movie, 8, 18, 4, 4, part_owners, movie + 18 * 12 + 8, 12);
+        REFILL();
+        painted = paint_present(movie, target, PAINT_WIDTH, PAINT_HEIGHT, 8, 18, 2, 2, 8, 18, 2, 2);
+        check(painted == 4 && AT(8, 18) == 0x01000000u && AT(9, 18) == 0x00020000u && AT(8, 19) == 0x06000000u
+                  && AT(9, 19) == 0x00070000u,
+              "a picture that hangs over the edge of it is painted as far as the surface goes");
+        memset(owners, 0, sizeof(owners));
+        paint_drawn_by(movie, 0, 0, 10, 20, owners, movie, 12);
+        check(!paint_has(movie), "and a picture without a table takes the paint away");
+        paint_close(movie);
+        check(paint_any() == 1 && paint_has(bits), "closing it leaves the framebuffer");
+    }
+    paint_context_close(context);
+    paint_context_close(again);
+    check(SHOW() == 0, "a closed context paints nothing");
+    paint_close(bits);
+    check(paint_any() == 0, "and nothing is watched any more");
+#undef SHOW
+#undef AT
+#undef REFILL
+    free(bits);
+    free(other);
+    free(target);
+}
+
 static void check_pace(void)
 {
     static const int times[] = {25, 16, 31, 100, 47, 0, 15, 16};
@@ -979,7 +1400,9 @@ int main(int count, char **arguments)
     check_view();
     check_hud();
     check_hud_parts();
+    check_icons();
     check_mixer();
+    check_paint();
     check_pace();
     check_mods();
     check_network();

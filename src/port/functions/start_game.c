@@ -3,6 +3,8 @@
  * Changed: the game no longer asks for a screen with 256 colours. It draws into bitmaps with a colour table of their
  * own, which Windows shows on any screen. The window is as large as the picture of 640 by 460 needs with the borders
  * of today, and can be minimised. src/platform/view.c then shows that picture in any size.
+ * Each rating gets a text of its own before the game writes its stars; see src/port/rating_texts.c.
+ * With the option livery_editor, the paint layer watches the framebuffer of the main window (src/port/livery.c).
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -13,6 +15,9 @@
 #include <windows.h>
 #include <time.h>
 #include "../../platform/view.h"
+#include "../rating_texts.h"
+#include "../../platform/options.h"
+#include "../../platform/paint.h"
 #undef WinGGetDIBPointer
 #undef srand
 #undef strcpy
@@ -109,6 +114,9 @@ unsigned int start_game(HINSTANCE instance, int previous_instance, int show_comm
     SelectObject(memory_dc, this_object);
     framebuffer = WinGGetDIBPointer(this_object, &screen_bitmap);
     main_framebuffer = framebuffer;
+    if (option(OPTION_LIVERY_EDITOR)) {
+        paint_open((unsigned char *)main_framebuffer);
+    }
     dib_copy_5 = main_framebuffer;
     this_dib_address = (int)&main_framebuffer;
     clear_screen(10);
@@ -131,6 +139,7 @@ unsigned int start_game(HINSTANCE instance, int previous_instance, int show_comm
     restore_window(0);
     set_up_main_window_entry();
     show_area(0, 0, 0x280, 0x1cc);
+    separate_rating_texts();
     prepare_game_data();
     load_shading_maps();
     game_is_starting = 0;

@@ -10,6 +10,7 @@
 
 #include "hud.h"
 #include "options.h"
+#include "paint.h"
 #include "shortcuts.h"
 #include "view.h"
 
@@ -27,8 +28,8 @@ struct view {
     RECT shown;        /* where the picture is inside the window */
     HDC copy;
     HBITMAP copy_bitmap;
-    DWORD *copy_bits; /* its pixels, only in Wine: see stretch_smooth */
     HGDIOBJ old_bitmap;
+    DWORD *copy_bits; /* the copy has 32 bits a pixel, so that paint can give marked pixels their colours */
     HDC present_dc;
     HBITMAP present_bitmap;
     HGDIOBJ present_old;
@@ -485,17 +486,31 @@ static int make_copy(struct view *view, HDC like)
     if (view->copy == NULL) {
         view->copy = CreateCompatibleDC(like);
         view->copy_bits = NULL;
-        view->copy_bitmap = is_wine() ? make_picture(like, view->width, view->height, &view->copy_bits)
-                                      : CreateCompatibleBitmap(like, view->width, view->height);
-        if (view->copy == NULL || view->copy_bitmap == NULL) {
+        view->copy_bitmap = make_picture(like, view->width, view->height, &view->copy_bits);
+        if (view->copy == NULL || view->copy_bitmap == NULL || view->copy_bits == NULL) {
             DeleteDC(view->copy);
             DeleteObject(view->copy_bitmap);
             view->copy = NULL;
+            view->copy_bitmap = NULL;
+            view->copy_bits = NULL;
             return 0;
         }
         view->old_bitmap = SelectObject(view->copy, view->copy_bitmap);
     }
     return 1;
+}
+
+/* The framebuffer behind a device, when a pixel of it is painted. */
+static const unsigned char *painted_source(HDC source)
+{
+    HBITMAP bitmap = (HBITMAP)GetCurrentObject(source, OBJ_BITMAP);
+    DIBSECTION section;
+
+    if (bitmap == NULL || GetObjectA(bitmap, sizeof(section), &section) != (int)sizeof(section)
+        || section.dsBm.bmBits == NULL) {
+        return NULL;
+    }
+    return paint_has(section.dsBm.bmBits) ? section.dsBm.bmBits : NULL;
 }
 
 static BOOL draw(HDC target, int x, int y, int width, int height, HDC source, int source_x, int source_y,
@@ -551,7 +566,7 @@ static int stretch_smooth(const struct view *view, HDC target, const RECT *part)
     }
     width = area.right - area.left;
     height = area.bottom - area.top;
-    pixel = pixels = malloc(width * height * sizeof(DWORD));
+    pixel = pixels = malloc((size_t)width * height * sizeof(DWORD));
     if (pixels == NULL) {
         return 0;
     }
@@ -583,7 +598,7 @@ static void stretch_picture(const struct view *view, HDC target, const RECT *par
     int whole = shown_width % view->width == 0 && shown_height % view->height == 0;
 
     if (option(OPTION_SMOOTH) && !whole) {
-        if (view->copy_bits != NULL && stretch_smooth(view, target, part)) {
+        if (is_wine() && stretch_smooth(view, target, part)) {
             return;
         }
         SetStretchBltMode(target, HALFTONE);
@@ -646,6 +661,8 @@ static void compose(struct view *view, HDC target, const RECT *client, const REC
     if (!IntersectRect(&part, wanted, client)) {
         return;
     }
+    hud_widen_part(view->window, &view->shown, view->width, view->height, &part);
+    IntersectRect(&part, &part, client);
     saved = SaveDC(view->present_dc);
     IntersectClipRect(view->present_dc, part.left, part.top, part.right, part.bottom);
     background = CreateSolidBrush(option(OPTION_MODERN_HUD) ? RGB(12, 14, 18) : RGB(0, 0, 0));
@@ -753,11 +770,17 @@ BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int 
 {
     struct view *view = find_view(WindowFromDC(target));
     int modern = hud_any_modern_option();
+    /* A livery of the player's own has colours that the palette does not: they go into the copy. */
+    const unsigned char *painted = paint_any() > 0 ? painted_source(source) : NULL;
 
-    if (view == NULL || (!view->scaled && !modern) || !make_copy(view, target)) {
+    if (view == NULL || (!view->scaled && !modern && painted == NULL) || !make_copy(view, target)) {
         return draw(target, x, y, width, height, source, source_x, source_y, source_width, source_height);
     }
     draw(view->copy, x, y, width, height, source, source_x, source_y, source_width, source_height);
+    if (painted != NULL) {
+        paint_present(painted, view->copy_bits, view->width, view->height, x, y, width, height, source_x, source_y,
+                      source_width, source_height);
+    }
     if (modern && present_hd(view, target, x, y, width, height)) {
         return TRUE;
     }
@@ -793,7 +816,11 @@ const DWORD *view_test_present_bits(HWND window, int *width, int *height)
 
 void view_test_show_part(HWND window, HDC target, int x, int y, int width, int height)
 {
-    show_part(find_view(window), target, x, y, width, height);
+    const struct view *view = find_view(window);
+
+    if (view != NULL && view->copy != NULL) {
+        show_part(view, target, x, y, width, height);
+    }
 }
 
 long long view_test_composed_pixels(void)

@@ -1,13 +1,16 @@
 /* Replaces src/game/functions/fill_area.c.
  *
- * Changed: prunes retained HD HUD primitives inside the overwritten rectangle, and tells the HD compositor
- * that the fill lies on top of a box or panel recorded before.
+ * Changed: prunes retained HD HUD primitives inside the overwritten rectangle, tells the HD compositor
+ * that the fill lies on top of a box or panel recorded before, and takes the marks of the paint
+ * layer off the pixels it fills through Windows (src/port/livery.c).
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "../hud_bridge.h"
+#include "../../platform/paint.h"
 
 extern unsigned int memory_dc;
+extern unsigned int framebuffer;
 extern unsigned int palette;
 
 void fill_area(int x, int y, int width, int height, int colour)
@@ -26,4 +29,5 @@ void fill_area(int x, int y, int width, int height, int colour)
     this_rect.bottom = height + y;
     FillRect(memory_dc, &this_rect, brush);
     DeleteObject(brush);
+    paint_clear((unsigned char *)framebuffer, x, y, width, height);
 }

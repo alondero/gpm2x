@@ -25,7 +25,8 @@ enum hud_font_style {
     HUD_FONT_DISPLAY_MONO = 9,
     HUD_FONT_DISPLAY_COLOR = 10,
     HUD_FONT_OUTLINE = 11,
-    HUD_FONT_LETTER = 20
+    HUD_FONT_LETTER = 20,
+    HUD_FONT_CAPTION = 21 /* the word under an icon */
 };
 
 enum hud_topbar_mode {
@@ -117,10 +118,19 @@ void hud_add_small_button(HWND window, int x, int y, int width, int height, int 
 void hud_add_dropdown_button(HWND window, int x, int y, int width, int height, const char *label);
 void hud_add_car_strip(HWND window, int x, int y, int width, int height);
 void hud_add_picture_frame(HWND window, int x, int y, int width, int height, int pressed, int focused, int dimmed);
+/* A star of a rating. The game's font has it as a letter: 0x80 a star, 0x81 half of one, 0x82 and 0x83 the same in gold. */
+void hud_add_star(HWND window, int letter, int x, int y);
+
+int hud_add_icon(HWND window, const unsigned char *pixels, int x, int y, int width, int height, int lit);
+/* icon and plate: icons.h; state: 1 pressed, 2 lit */
+/* A picture was drawn there into the page of 640 x 460 pixels: finds the symbols in it that gpm2x has icons for. */
+void hud_add_page_icons(HWND window, const unsigned char *page, int x, int y, int width, int height);
+
+int hud_add_known_icon(HWND window, int icon, int plate, const char *label, int x, int y, int width, int height, int state);
 void hud_add_panel_box(HWND window, int x, int y, int width, int height, const char *title);
 void hud_add_shaded_box(HWND window, int x, int y, int width, int height, int shade, int has_border,
                         int border_light_colour, int border_dark_colour);
-/* The game drew into its page after the boxes and panels recorded so far, so these pixels belong on top of them. `pixels`
+/* The game drew into its page after the boxes, panels and icons recorded so far, so these pixels belong on top of them. `pixels`
  * holds `width` * `height` pixels of the page, each `step` bytes of a row `pitch` bytes long; a pixel whose bytes are all 0
  * was left alone. NULL stands for a solid rectangle. */
 void hud_drawn_on_page(HWND window, int x, int y, int width, int height, const unsigned char *pixels, int pitch, int step);
@@ -147,6 +157,9 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
  * clipping of present_dc. */
 void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, int client_h,
                      const RECT *shown, int game_w, int game_h, int is_main, const RECT *part);
+/* Makes a part large enough for hud_render_part: the icon of a symbol in the page needs the bare page beside it as well, and
+ * changes when that does. */
+void hud_widen_part(HWND window, const RECT *shown, int game_w, int game_h, RECT *part);
 /* Where the HUD differs from the last hud_mark_shown, as rectangles in client pixels. Returns how many, or -1 when the
  * whole window has to be drawn. */
 int hud_changed_parts(HWND window, const RECT *shown, int game_w, int game_h, RECT *parts, int most);

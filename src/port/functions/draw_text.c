@@ -3,8 +3,10 @@
  * Changed: when OPTION_MODERN_FONTS is enabled, records text for native-resolution
  * antialiased TrueType rendering in hud.c while returning the exact original x advance
  * so all caller layouts remain identical. Strings containing special icon bytes
- * (0x80..0x83) fall back to the original bitmap glyph renderer.
+ * (0x80..0x83, the stars of a rating) fall back to the original bitmap glyph renderer, or become drawn
+ * stars with OPTION_VECTOR_UI.
  */
+#include "../button_icons.h"
 #include "../hud_bridge.h"
 
 extern char text_colour;
@@ -32,6 +34,12 @@ int draw_text(unsigned char *text, int x, int y, int font)
     int the_left;
     int i;
 
+    if (font == 0 && text != 0 && draw_rating(text, x, y)) {
+        for (; *text != 0; text++) {
+            x += letter_width((char)*text, font);
+        }
+        return x;
+    }
     if (option(OPTION_MODERN_FONTS) && text != 0 && !has_special_glyphs(text)) {
         char line[256];
         int len = 0;

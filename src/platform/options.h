@@ -18,11 +18,13 @@ enum option {
     OPTION_MODERN_HUD,       /* reactive full-width top bar and HD dropdown menus */
     OPTION_MODERN_FONTS,     /* scalable modern TrueType fonts in the game's style */
     OPTION_VECTOR_UI,        /* vectorised HD buttons, panels, boxes, and bars */
+    OPTION_MODERN_ICONS,     /* icons.h: drawn icons on the buttons; needs OPTION_VECTOR_UI */
     OPTION_SKIP_QUIT_QUESTION,
     OPTION_SHORTCUTS,
     OPTION_SMOOTH_RACE,
     OPTION_AUTOSAVE,         /* how many files to keep */
     OPTION_MODERN_CAREER,    /* keep a modern career beside the 1996 game and save it (src/port/career.c) */
+    OPTION_LIVERY_EDITOR,    /* design the liveries of the teams and show them in the game (src/port/livery.c) */
     OPTION_MIXER,
     OPTION_MUSIC_VOLUME,     /* percent */
     OPTION_EFFECTS_VOLUME,

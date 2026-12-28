@@ -6,8 +6,9 @@
  *     game_test race         a race that the computer plays out, from a fixed random seed
  *     game_test career       three seasons from a fixed random seed
  *     game_test modern       the modern career beside the same seasons, and its saved games
+ *     game_test livery       the liveries of the player's own, made from the pictures of the game in GPM2_FOLDER
  *
- * The last two compare whole tables with digests that were taken from this program. They stay the same as long as the
+ * The parts race and career compare whole tables with digests that were taken from this program. They stay the same as long as the
  * game rolls the same random numbers in the same order and does the same with them. When a change is meant to alter
  * the results, the test prints the new digests; put them in here and say in the commit why they changed.
  *
@@ -25,7 +26,10 @@
 #include "../src/modern/save.h"
 #include "../src/platform/hud.h"
 #include "../src/platform/options.h"
+#include "../src/platform/paint.h"
 #include "../src/port/career.h"
+#include "../src/port/livery.h"
+#include "../src/port/livery_presets.h"
 #include "car.h"
 #include "chassis.h"
 #include "control.h"
@@ -60,10 +64,25 @@ extern int control_count[], framebuffer, saved_screen, track_picture, panel_x, p
 extern int control_sheet_mono, main_window;
 void draw_panel_box(int x, int y, int tiles_across, int tiles_down, char *text);
 void draw_split(int x, int width);
+extern char regular_font[];
+extern unsigned char *short_rating_bars[5], *rating_bars[10], *long_rating_bars[10];
+extern unsigned char *ability_names[10], *morale_names[5], *supplier_bars[10];
+void separate_rating_texts(void);
+void draw_drop_down_button(int control, int line);
+int draw_text();
+void *hud_current_window_handle(void);
 extern unsigned short race_flags;
 extern unsigned char race_speed, said_qualifying_opening;
 extern short ticks_between_cars, cars_on_track;
 extern int session_over_ticks;
+extern short race_team;
+extern int picture_area[4], glyph_index, glyph_x, glyph_y;
+extern unsigned char car_pictures[];
+extern char regular_font[];
+extern unsigned int movie_picture, palette;
+extern int movie_width, movie_height, movie_x, movie_y;
+extern unsigned char movie_palette[];
+int draw_movie_frame(short *buffer, int chunk);
 
 void allocate_race(void);
 void keep_original_names(void);
@@ -113,6 +132,18 @@ int write_game(int file);
 int write_game_data(int file);
 int save_or_load(int mode, char *name);
 void play_wave_file(unsigned int unused_flag, const char *name);
+void draw_picture(int picture, int x, int y, int width, int height, unsigned char *pictures);
+void draw_font_letter(char colour, char font, int width, int height);
+void draw_horizontal_line(int x, int y, int length);
+void draw_vertical_line(int x, int y, int length);
+void draw_pixel(int x, int y);
+void save_screen(void);
+void restore_screen(void);
+void copy_to_saved_screen(int x, int row, int width, int height);
+void restore_area(int x, int row, int width, int height);
+unsigned int draw_car_on_track(unsigned int car);
+unsigned int load_page_picture(LPCSTR name, int x, int y, int width, int height, unsigned int flags);
+int unpack_pcx(char *screen, char *data, int screen_width, int width, int height, int flags);
 void set_speech_path(const char *name);
 extern char sound_after_speech[], speech_file_name[];
 extern unsigned int mixer_loaded;
@@ -552,6 +583,85 @@ static void check_texts(void)
     same(redraw_text(text, 100, 100, 5, 0), 100 + width, "a text that replaces another");
 }
 
+/* prepare_game_data writes stars over the texts of these tables, so no two may share one. */
+static void check_rating_texts(void)
+{
+    unsigned char **tables[6] = {short_rating_bars, rating_bars, long_rating_bars, ability_names, morale_names, supplier_bars};
+    int counts[6] = {5, 10, 10, 10, 5, 10};
+    unsigned char *all[50];
+    int i, k, used = 0, shared = 0;
+
+    separate_rating_texts();
+    for (i = 0; i < 6; i++) {
+        for (k = 0; k < counts[i]; k++) {
+            all[used++] = tables[i][k];
+        }
+    }
+    for (i = 0; i < 50; i++) {
+        for (k = 0; k < i; k++) {
+            shared += all[i] == all[k];
+        }
+    }
+    same(shared, 0, "every rating has a text of its own");
+    check(strcmp((char *)ability_names[8], "Outstanding") == 0, "with what it said before");
+}
+
+/* Draws a rating with the modern interface and counts the pixels that are cream, as the stars are and white letters are not. */
+static int cream_pixels(int in_button)
+{
+    static DWORD pixels[640 * 460];
+    RECT all = {0, 0, 640, 460};
+    HDC dc = CreateCompatibleDC(NULL);
+    int i, found = 0;
+
+    hud_clear(hud_current_window_handle());
+    if (in_button) {
+        draw_drop_down_button(0, 1);
+    } else {
+        draw_text((int)"\x80\x80", 100, 50, 0);
+    }
+    memset(pixels, 0, sizeof(pixels));
+    hud_render(hud_current_window_handle(), dc, pixels, 640, 460, &all, 640, 460, 1);
+    DeleteDC(dc);
+    for (i = 0; i < 640 * 460; i++) {
+        int red = pixels[i] >> 16 & 255, blue = pixels[i] & 255;
+        found += red > 200 && red - blue > 25;
+    }
+    return found;
+}
+
+/* Ratings are texts of stars, the letters 0x80 to 0x83 of the game's font, which no font of Windows has. */
+static void check_stars(void)
+{
+    char *star = regular_font + 0x60 * 0x100, *page = calloc(480, 640);
+
+    framebuffer = (int)page;
+    saved_screen = (int)calloc(480, 640);
+    memset(star, 0xb, 0x100);
+    check(draw_text((int)"\x80\x80\x81", 100, 50, 0) == 100 + 14 + 14 + 7, "the original's stars");
+    check(page[52 * 640 + 105] == 0xb && page[52 * 640 + 119] == 0xb, "are drawn as pixels");
+    memset(star, 0, 0x100);
+
+    main_window = 0x23456; /* the display list is kept by window; nothing asks Windows about this one */
+    remove("stars.ini");
+    SetEnvironmentVariableA("GPM2X_INI", "stars.ini");
+    load_options();
+    memset(page, 0, 640 * 480);
+    check(draw_text((int)"\x80\x80\x81", 100, 50, 0) == 100 + 14 + 14 + 7, "drawn stars are as wide");
+    strcpy((char *)short_rating_bars[1], "\x80\x80");
+    memset(&page_controls[0], 0, sizeof(page_controls[0]));
+    page_controls[0].left = 100;
+    page_controls[0].top = 50;
+    page_controls[0].right = 100 + 6 * 0x20;
+    page_controls[0].value = 2;
+    ui_mode = 0xb;
+    check(cream_pixels(0) > 60, "a rating shows stars");
+    check(cream_pixels(1) > 60, "a rating in a drop-down button shows stars, not the letters of another font");
+    set_option(OPTION_MODERN_ICONS, 0);
+    check(cream_pixels(0) > 60, "also without the drawn icons, since the panels would hide the pixels");
+    remove("stars.ini");
+}
+
 static void check_pit_lane(void)
 {
     unsigned char *picture = (unsigned char *)track_picture;
@@ -690,6 +800,8 @@ static void check_functions(void)
     check_texts();
     check_pit_lane();
     check_step_of_qualifying();
+    check_rating_texts();
+    check_stars(); /* late: from here on the options are those of a new player */
     check_strip_over_panel();
 }
 
@@ -1304,11 +1416,1450 @@ static void check_modern(void)
     DeleteFileA(ini);
 }
 
+/* Liveries ------------------------------------------------------------------------------------------------------- */
+
+/* The paint of the 13 layouts, as livery.c finds it in the pictures of the game: for every group the colour of 1996
+ * that stands for it, and its share of the paint of the car from above in parts per thousand. */
+static const int livery_colours[LIVERY_COUNT][LIVERY_GROUPS] = {
+    {29, 11, 10, 70, 100, 224, 192, 0}, {26, 79, 69, 10, 150, 186, 0, 0}, {224, 69, 10, 189, 79, 220, 76, 0},
+    {79, 224, 75, 10, 189, 0, 0, 0},    {29, 10, 79, 69, 222, 0, 0, 0},   {222, 68, 10, 224, 11, 0, 0, 0},
+    {27, 79, 69, 10, 190, 0, 0, 0},     {79, 69, 27, 10, 190, 0, 0, 0},    {79, 224, 29, 70, 10, 189, 0, 0},
+    {27, 100, 79, 70, 10, 233, 0, 0},   {222, 30, 10, 11, 69, 0, 0, 0},    {25, 69, 10, 190, 224, 0, 0, 0},
+    {224, 29, 10, 69, 189, 221, 220, 0},
+};
+static const int livery_shares[LIVERY_COUNT][LIVERY_GROUPS] = {
+    {644, 162, 71, 65, 27, 16, 15, 0}, {350, 293, 194, 105, 42, 16, 0, 0}, {517, 233, 108, 76, 34, 18, 14, 0},
+    {418, 322, 175, 60, 24, 0, 0, 0},  {688, 105, 101, 56, 50, 0, 0, 0},   {658, 146, 120, 53, 23, 0, 0, 0},
+    {637, 129, 120, 99, 14, 0, 0, 0},  {354, 301, 206, 124, 14, 0, 0, 0},  {326, 245, 209, 103, 84, 32, 0, 0},
+    {409, 214, 193, 77, 73, 35, 0, 0},  {639, 153, 102, 54, 52, 0, 0, 0},   {715, 153, 113, 10, 9, 0, 0, 0},
+    {424, 336, 88, 74, 53, 13, 11, 0},
+};
+
+static unsigned int *shown; /* what the window shows of the framebuffer */
+
+/* The colour of 1996, as a 32-bit picture holds it. */
+static unsigned int livery_plain(int index)
+{
+    int red, green, blue;
+
+    livery_palette_colour(index, &red, &green, &blue);
+    return paint_colour(red, green, blue);
+}
+
+/* What the window shows of a rectangle of the framebuffer, beside what it should show: the colours of the livery
+ * where mask has paint (NULL is paint everywhere, and its rows are stride bytes apart) and a byte other than 0
+ * stands, the colours of 1996 elsewhere. Returns how many pixels are shown in a colour of the livery; *changed is
+ * how many of those are not the colour of 1996, *wrong is how many pixels are not shown as they should be. */
+static int livery_shown(int livery, int scene, const unsigned char *mask, int stride, int x, int y, int width,
+                        int height, int *changed, int *wrong)
+{
+    unsigned int table[256];
+    unsigned char *bits = (unsigned char *)framebuffer;
+    int row, col, count;
+
+    for (row = 0; row < height; row++) {
+        for (col = 0; col < width; col++) {
+            shown[(y + row) * PAINT_WIDTH + x + col] = livery_plain(bits[(y + row) * PAINT_WIDTH + x + col]);
+        }
+    }
+    count = paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, x, y, width, height, x, y, width, height);
+    livery_table(livery, scene, table);
+    *changed = *wrong = 0;
+    for (row = 0; row < height; row++) {
+        for (col = 0; col < width; col++) {
+            int at = (y + row) * PAINT_WIDTH + x + col;
+            int byte = bits[at];
+            int painted = mask == NULL || mask[row * stride + col] != 0;
+            unsigned int expected = painted && byte != 0 ? table[byte] : livery_plain(byte);
+
+            if (shown[at] != expected) {
+                (*wrong)++;
+            }
+            if (shown[at] != livery_plain(byte)) {
+                (*changed)++;
+            }
+        }
+    }
+    return count;
+}
+
+static void livery_blank(void)
+{
+    memset((void *)framebuffer, 0, PAINT_WIDTH * PAINT_HEIGHT);
+    paint_clear((unsigned char *)framebuffer, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+}
+
+/* Gives every group of a layout a colour that it did not have in 1996. */
+static void livery_paint(int livery, const int *target)
+{
+    int group;
+
+    for (group = 0; group < livery_group_count(livery); group++) {
+        int red, green, blue;
+
+        livery_group_original(livery, group, &red, &green, &blue);
+        if (red == target[0] && green == target[1] && blue == target[2]) {
+            livery_set_colour(livery, group, 30, 200, 40);
+        }
+        else {
+            livery_set_colour(livery, group, target[0], target[1], target[2]);
+        }
+    }
+}
+
+/* Part of a file of the game, as the game loads it. */
+static int livery_load(const char *name, long offset, int size, unsigned char *to)
+{
+    char path[512];
+    FILE *file;
+    int ok;
+
+    sprintf(path, "%s\\%s", game_folder, name);
+    file = fopen(path, "rb");
+    ok = file != NULL && fseek(file, offset, SEEK_SET) == 0 && fread(to, 1, (size_t)size, file) == (size_t)size;
+    if (file != NULL) {
+        fclose(file);
+    }
+    return ok;
+}
+
+/* A whole file of the game. */
+static unsigned char *livery_file(const char *name, long *size)
+{
+    char path[512];
+    unsigned char *data = NULL;
+    FILE *file;
+
+    sprintf(path, "%s\\%s", game_folder, name);
+    file = fopen(path, "rb");
+    if (file != NULL) {
+        if (fseek(file, 0, SEEK_END) == 0 && (*size = ftell(file)) > 128 && fseek(file, 0, SEEK_SET) == 0
+            && (data = malloc((size_t)*size)) != NULL && fread(data, 1, (size_t)*size, file) != (size_t)*size) {
+            free(data);
+            data = NULL;
+        }
+        fclose(file);
+    }
+    return data;
+}
+
+static unsigned char *livery_pcx_run(unsigned char *at, int run, int value)
+{
+    *at++ = (unsigned char)(0xc0 | run);
+    *at++ = (unsigned char)value;
+    return at;
+}
+
+/* A picture in the game's own format, 40 by 12, for one livery. Its runs pass the end of a row, as one run of the
+ * picture of a pit lane does in the game: the game's reader draws such a run beside the picture, and the next row
+ * begins that many places later. Row 1 is colour 10, of which five places fall beside the picture. Row 2 is the
+ * colour of the livery; it begins five places late, and fifteen of its places fall beside the picture. Row 3 is
+ * the colour of the livery again, and begins fifteen places late. */
+static void livery_make_pcx(const char *path, int colour)
+{
+    unsigned char file[2048], *at = file + 128;
+    FILE *out;
+    int row;
+
+    memset(file, 0, sizeof(file));
+    file[0] = 0x0a;
+    file[1] = 5;
+    file[2] = 1;
+    file[3] = 8;
+    file[8] = 39;  /* xmax */
+    file[10] = 11; /* ymax */
+    file[65] = 1;  /* one plane */
+    file[66] = 40; /* bytes of a row */
+    at = livery_pcx_run(at, 40, 0);
+    at = livery_pcx_run(at, 45, 10);
+    at = livery_pcx_run(at, 50, colour);
+    at = livery_pcx_run(at, 30, colour);
+    at = livery_pcx_run(at, 10, 0);
+    for (row = 4; row < 12; row++) {
+        at = livery_pcx_run(at, 40, 0);
+    }
+    out = fopen(path, "wb");
+    if (out != NULL) {
+        fwrite(file, 1, (size_t)(at - file) + 768, out);
+        fclose(out);
+    }
+}
+
+/* What the 32-bit picture of a window holds for a pixel of an 8-bit picture whose colour number is index and
+ * whose colour is (red, green, blue): the game draws bytes, and GDI turns them into what is shown. */
+static unsigned int livery_window_colour(int index, int red, int green, int blue)
+{
+    BITMAPINFO info;
+    RGBQUAD quad;
+    HDC screen, from, to;
+    HBITMAP from_bitmap, to_bitmap, old_from, old_to;
+    unsigned char *from_bits = NULL;
+    unsigned int *to_bits = NULL, value = 0;
+
+    screen = GetDC(NULL);
+    from = CreateCompatibleDC(screen);
+    to = CreateCompatibleDC(screen);
+    memset(&info, 0, sizeof(info));
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = 1;
+    info.bmiHeader.biHeight = 1;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 8;
+    info.bmiHeader.biCompression = BI_RGB;
+    from_bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, (void **)&from_bits, NULL, 0);
+    info.bmiHeader.biBitCount = 32;
+    to_bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, (void **)&to_bits, NULL, 0);
+    old_from = (HBITMAP)SelectObject(from, from_bitmap);
+    old_to = (HBITMAP)SelectObject(to, to_bitmap);
+    if (from_bitmap != NULL && to_bitmap != NULL && from_bits != NULL && to_bits != NULL) {
+        quad.rgbBlue = (BYTE)blue;
+        quad.rgbGreen = (BYTE)green;
+        quad.rgbRed = (BYTE)red;
+        quad.rgbReserved = 0;
+        SetDIBColorTable(from, (UINT)index, 1, &quad);
+        *from_bits = (unsigned char)index;
+        BitBlt(to, 0, 0, 1, 1, from, 0, 0, SRCCOPY);
+        value = *to_bits;
+    }
+    SelectObject(from, old_from);
+    SelectObject(to, old_to);
+    DeleteObject(from_bitmap);
+    DeleteObject(to_bitmap);
+    DeleteDC(from);
+    DeleteDC(to);
+    ReleaseDC(NULL, screen);
+    return value;
+}
+
+/* The movies of the race messages ------------------------------------------------------------------------------- */
+
+#define MOVIE_TEST_WIDTH 320
+#define MOVIE_TEST_HEIGHT 200
+#define MOVIE_TEST_PIXELS (MOVIE_TEST_WIDTH * MOVIE_TEST_HEIGHT)
+#define MOVIE_TEST_MOST (1 + 2 * (LIVERY_COUNT - 1))
+#define MOVIE_TEST_FIRST 0x80 /* where the frames of a movie of the game begin */
+
+struct movie_test_case {
+    const char *kind; /* what the name of the movie begins with, "" for a movie of two cars */
+    int livery[2];
+    int custom[2];    /* the liveries of the cars that the player has changed */
+    int every;        /* look at every this many frames, besides the first and the last */
+};
+
+struct movie_test {
+    unsigned char *file[MOVIE_TEST_MOST], *pixels[MOVIE_TEST_MOST];
+    long size[MOVIE_TEST_MOST], at[MOVIE_TEST_MOST];
+    int car_of[MOVIE_TEST_MOST]; /* the car whose paint a movie tells from that of the player, -1 for the player */
+    int alive[MOVIE_TEST_MOST];  /* it has a frame where the last one ended */
+    int count, cars, livery[2], painted[2], six_bits;
+    unsigned char *mask[2], *owners;
+    int *queue;
+    unsigned int table[2][256];
+    unsigned int *shown;
+};
+
+struct movie_test_colour {
+    double hue, chroma, luma;
+    int chromatic;
+};
+
+/* The next frame of a movie, drawn into pixels as draw_movie_frame of the game draws it. 0 when the movie has no
+ * frame where the last one ended. */
+static int movie_test_frame(unsigned char *file, long size, long *at, unsigned char *pixels)
+{
+    short header[8];
+    unsigned char *chunks;
+    long frame_size;
+    int drawn;
+
+    if (size - *at < 16) {
+        return 0;
+    }
+    memcpy(header, file + *at, 16);
+    frame_size = (long)(file[*at] | (file[*at + 1] << 8) | (file[*at + 2] << 16) | ((long)file[*at + 3] << 24));
+    if ((unsigned short)header[2] != 0xf1fa || frame_size < 16 || frame_size > size - *at
+        || (chunks = malloc((size_t)(frame_size - 16) + 4)) == NULL) {
+        return 0;
+    }
+    memcpy(chunks, file + *at + 16, (size_t)(frame_size - 16));
+    movie_picture = (unsigned int)pixels;
+    drawn = draw_movie_frame(header, (int)chunks);
+    free(chunks);
+    *at += frame_size;
+    return drawn == 0;
+}
+
+/* Whether the palette of a movie keeps 6 bits of a colour, which is what the palette of its first frame says. */
+static int movie_test_six_bits(const unsigned char *file, long size)
+{
+    const unsigned char *frame = file + MOVIE_TEST_FIRST;
+    long frame_size, at = 16;
+    int chunks, i;
+
+    if (size < MOVIE_TEST_FIRST + 16) {
+        return 0;
+    }
+    frame_size = (long)(frame[0] | (frame[1] << 8) | (frame[2] << 16) | ((long)frame[3] << 24));
+    if ((frame[4] | (frame[5] << 8)) != 0xf1fa || frame_size < 16 || frame_size > size - MOVIE_TEST_FIRST) {
+        return 0;
+    }
+    chunks = frame[6] | (frame[7] << 8);
+    for (i = 0; i < chunks && at + 6 <= frame_size; i++) {
+        long chunk_size = (long)(frame[at] | (frame[at + 1] << 8) | (frame[at + 2] << 16) | ((long)frame[at + 3] << 24));
+        int kind = frame[at + 4] | (frame[at + 5] << 8);
+
+        if (chunk_size < 6 || chunk_size > frame_size - at) {
+            break;
+        }
+        if (kind == 4 || kind == 0xb) {
+            return kind == 0xb;
+        }
+        at += chunk_size;
+    }
+    return 0;
+}
+
+/* Where a movie carries paint, as the rule of the scenes says: where the colours of the pictures are far apart in the
+ * middle half of them, without the parts of fewer than 24 pixels. The palette of a movie has four bytes for every
+ * byte of a picture: blue, green, red. A pixel of paint that was looked at is 2, and stays so when its part is kept. */
+static void movie_test_mask(unsigned char **pictures, int count, unsigned char *mask, int *queue)
+{
+    int at;
+
+    for (at = 0; at < MOVIE_TEST_PIXELS; at++) {
+        int spread = 0, channel, i, j;
+
+        for (channel = 0; channel < 3; channel++) {
+            int values[LIVERY_COUNT];
+
+            for (i = 0; i < count; i++) {
+                values[i] = movie_palette[pictures[i][at] * 4 + 2 - channel];
+            }
+            for (i = 0; i < count; i++) {
+                for (j = i + 1; j < count; j++) {
+                    if (values[j] < values[i]) {
+                        int swap = values[i];
+                        values[i] = values[j];
+                        values[j] = swap;
+                    }
+                }
+            }
+            if (values[count - 1 - count / 4] - values[count / 4] > spread) {
+                spread = values[count - 1 - count / 4] - values[count / 4];
+            }
+        }
+        mask[at] = (unsigned char)(spread > 48);
+    }
+    for (at = 0; at < MOVIE_TEST_PIXELS; at++) {
+        int head = 0, tail = 0, k;
+
+        if (mask[at] != 1) {
+            continue;
+        }
+        mask[at] = 2;
+        queue[tail++] = at;
+        while (head < tail) {
+            int x = queue[head] % MOVIE_TEST_WIDTH, y = queue[head] / MOVIE_TEST_WIDTH, dx, dy;
+
+            head++;
+            for (dy = -1; dy <= 1; dy++) {
+                for (dx = -1; dx <= 1; dx++) {
+                    int xx = x + dx, yy = y + dy;
+
+                    if (xx >= 0 && xx < MOVIE_TEST_WIDTH && yy >= 0 && yy < MOVIE_TEST_HEIGHT
+                        && mask[yy * MOVIE_TEST_WIDTH + xx] == 1) {
+                        mask[yy * MOVIE_TEST_WIDTH + xx] = 2;
+                        queue[tail++] = yy * MOVIE_TEST_WIDTH + xx;
+                    }
+                }
+            }
+        }
+        if (tail < 24) {
+            for (k = 0; k < tail; k++) {
+                mask[queue[k]] = 0;
+            }
+        }
+    }
+}
+
+static void movie_test_describe(const int *rgb, struct movie_test_colour *out)
+{
+    int r = rgb[0], g = rgb[1], b = rgb[2];
+    int high = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    int low = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    double chroma = (double)(high - low);
+
+    out->chroma = chroma;
+    out->luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    out->chromatic = chroma >= 24;
+    out->hue = 0.0;
+    if (out->chromatic) {
+        double hue;
+
+        if (high == r) {
+            hue = 60.0 * ((double)(g - b) / chroma);
+        }
+        else if (high == g) {
+            hue = 60.0 * ((double)(b - r) / chroma) + 120.0;
+        }
+        else {
+            hue = 60.0 * ((double)(r - g) / chroma) + 240.0;
+        }
+        while (hue < 0.0) {
+            hue += 360.0;
+        }
+        while (hue >= 360.0) {
+            hue -= 360.0;
+        }
+        out->hue = hue;
+    }
+}
+
+/* How far a colour is from the colour of a group. */
+static double movie_test_nearness(const struct movie_test_colour *a, const struct movie_test_colour *b)
+{
+    double gap = a->hue - b->hue;
+
+    if (gap < 0.0) {
+        gap = -gap;
+    }
+    gap = gap < 360.0 - gap ? gap : 360.0 - gap;
+    if (a->chromatic && b->chromatic) {
+        double chroma = a->chroma - b->chroma;
+        return gap + (chroma < 0.0 ? -chroma : chroma) / 8.0;
+    }
+    if (!a->chromatic && !b->chromatic) {
+        double luma = a->luma - b->luma;
+        return luma < 0.0 ? -luma : luma;
+    }
+    if (a->chromatic) {
+        double luma = a->luma - b->luma;
+        return (luma < 0.0 ? -luma : luma) + 90.0 + a->chroma / 2.0;
+    }
+    {
+        double luma = a->luma - b->luma;
+        return (luma < 0.0 ? -luma : luma) + 90.0 + b->chroma / 2.0;
+    }
+}
+
+/* What a movie shows a livery in: every colour of its palette belongs to the group of the livery whose colour of 1996
+ * is nearest to it, and a group that the player changed is shown in the colour the player chose, as bright or as dark
+ * as the colour was beside the colour of 1996. */
+static void movie_test_table(int livery, int six_bits, unsigned int *out)
+{
+    int index, group, channel, groups = livery_group_count(livery);
+    int original[LIVERY_GROUPS][3], was[LIVERY_GROUPS][3], target[LIVERY_GROUPS][3];
+    struct movie_test_colour described[LIVERY_GROUPS];
+
+    for (group = 0; group < groups; group++) {
+        livery_group_original(livery, group, &original[group][0], &original[group][1], &original[group][2]);
+        livery_group_colour(livery, group, &target[group][0], &target[group][1], &target[group][2]);
+        for (channel = 0; channel < 3; channel++) {
+            was[group][channel] = six_bits ? original[group][channel] & 0xfc : original[group][channel];
+        }
+        movie_test_describe(was[group], &described[group]);
+    }
+    for (index = 0; index < 256; index++) {
+        int rgb[3], nearest = -1;
+        double best = 0.0;
+        struct movie_test_colour colour;
+
+        rgb[0] = movie_palette[index * 4 + 2];
+        rgb[1] = movie_palette[index * 4 + 1];
+        rgb[2] = movie_palette[index * 4];
+        movie_test_describe(rgb, &colour);
+        for (group = 0; group < groups; group++) {
+            double distance = movie_test_nearness(&colour, &described[group]);
+
+            if (nearest < 0 || distance < best) {
+                nearest = group;
+                best = distance;
+            }
+        }
+        out[index] = paint_colour(rgb[0], rgb[1], rgb[2]);
+        if (nearest >= 0 && (target[nearest][0] != original[nearest][0] || target[nearest][1] != original[nearest][1]
+                             || target[nearest][2] != original[nearest][2])) {
+            double luma = 0.299 * was[nearest][0] + 0.587 * was[nearest][1] + 0.114 * was[nearest][2];
+            double k = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / (luma > 1.0 ? luma : 1.0);
+            int shown[3];
+
+            for (channel = 0; channel < 3; channel++) {
+                double t = target[nearest][channel];
+                double value = k <= 1.0 ? t * k : t + (255.0 - t) * (1.0 - 1.0 / k);
+
+                if (value < 0.0) {
+                    value = 0.0;
+                }
+                if (value > 255.0) {
+                    value = 255.0;
+                }
+                shown[channel] = (int)(value + 0.5);
+            }
+            out[index] = paint_colour(shown[0], shown[1], shown[2]);
+        }
+    }
+}
+
+/* The next frame of every movie of the test, drawn by the game's own decoder, that of the player last. 0 when the
+ * movie of the player has no frame there. */
+static int movie_test_decode(struct movie_test *film)
+{
+    int k;
+
+    for (k = film->count - 1; k >= 0; k--) {
+        if (film->alive[k]) {
+            film->alive[k] = movie_test_frame(film->file[k], film->size[k], &film->at[k], film->pixels[k]);
+        }
+    }
+    return film->alive[0];
+}
+
+/* What the window is to show of the frames that were drawn: which pixels carry paint (owners: 0, or the car + 1), and
+ * the colours of the liveries. */
+static void movie_test_expect(struct movie_test *film)
+{
+    int car, k, at;
+
+    memset(film->owners, 0, MOVIE_TEST_PIXELS);
+    for (car = 0; car < film->cars; car++) {
+        unsigned char *set[MOVIE_TEST_MOST];
+        int members = 0;
+
+        if (!film->painted[car]) {
+            continue;
+        }
+        set[members++] = film->pixels[0];
+        for (k = 1; k < film->count; k++) {
+            if (film->car_of[k] == car && film->alive[k]) {
+                set[members++] = film->pixels[k];
+            }
+        }
+        movie_test_mask(set, members, film->mask[car], film->queue);
+        for (at = 0; at < MOVIE_TEST_PIXELS; at++) {
+            if (film->mask[car][at] && film->owners[at] == 0) {
+                film->owners[at] = (unsigned char)(car + 1);
+            }
+        }
+        movie_test_table(film->livery[car], film->six_bits, film->table[car]);
+    }
+}
+
+/* How many pixels of the picture of the player are not shown as they should be; *presented is how many the paint
+ * layer shows. */
+static int movie_test_compare(struct movie_test *film, int *presented)
+{
+    int at, wrong = 0, expected = 0;
+
+    for (at = 0; at < MOVIE_TEST_PIXELS; at++) {
+        film->shown[at] = 0xdeadbeefu;
+    }
+    *presented = paint_present(film->pixels[0], film->shown, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT, 0, 0, MOVIE_TEST_WIDTH,
+                               MOVIE_TEST_HEIGHT, 0, 0, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+    for (at = 0; at < MOVIE_TEST_PIXELS; at++) {
+        unsigned int should = film->owners[at] ? film->table[film->owners[at] - 1][film->pixels[0][at]] : 0xdeadbeefu;
+
+        expected += film->owners[at] != 0;
+        if (film->shown[at] != should) {
+            wrong++;
+        }
+    }
+    return wrong + abs(*presented - expected);
+}
+
+/* What livery_movie_frame took for the movie that is played, and how many ticks of the clock that is a millisecond. */
+static LONGLONG movie_test_ticks, movie_test_ticks_a_ms;
+
+/* Plays a movie of a race message as the game does, and compares what the paint layer shows of every frame that is
+ * looked at with what the test makes of the same pictures. Returns how many pixels are not shown as they should be;
+ * *frames is how many frames were played, *looked how many of them were looked at, *bare how many of those had no
+ * paint, and *missing is set when the movie is not there. */
+static int movie_test_play(struct movie_test *film, const struct movie_test_case *play, int *frames, int *looked,
+                           int *bare, int *missing)
+{
+    char name[64];
+    int wrong = 0, frame, k, car, other, presented = 0, before = 0, first = -1;
+    LARGE_INTEGER now;
+    LONGLONG t0;
+
+    QueryPerformanceFrequency(&now);
+    movie_test_ticks_a_ms = now.QuadPart / 1000;
+    movie_test_ticks = 0;
+    *frames = *looked = *bare = 0;
+    *missing = 0;
+    film->cars = play->kind[0] != 0 ? 1 : 2;
+    film->livery[0] = play->livery[0];
+    film->livery[1] = film->cars == 2 ? play->livery[1] : play->livery[0];
+    if (film->cars == 2) {
+        sprintf(name, "flis\\%c%cpal.fli", 'A' + film->livery[0], 'A' + film->livery[1]);
+    }
+    else {
+        sprintf(name, "flis\\%s%cpal.fli", play->kind, 'A' + film->livery[0]);
+    }
+    film->car_of[0] = -1;
+    film->file[0] = livery_file(name, &film->size[0]);
+    if (film->file[0] == NULL) {
+        *missing = 1;
+        return 0;
+    }
+    film->count = 1;
+    for (car = 0; car < film->cars; car++) {
+        int letter = film->cars == 2 ? 5 + car : 5 + (int)strlen(play->kind);
+
+        film->painted[car] = livery_is_custom(film->livery[car]) && (car == 0 || film->livery[car] != film->livery[0]);
+        if (!film->painted[car]) {
+            continue;
+        }
+        for (other = 0; other < LIVERY_COUNT; other++) {
+            char beside[64];
+
+            if (other == film->livery[car]) {
+                continue;
+            }
+            strcpy(beside, name);
+            beside[letter] = (char)('A' + other);
+            if (film->cars == 2 && film->livery[0] == film->livery[1]) {
+                beside[6] = (char)('A' + other);
+            }
+            film->file[film->count] = livery_file(beside, &film->size[film->count]);
+            if (film->file[film->count] != NULL) {
+                film->car_of[film->count] = car;
+                film->count++;
+            }
+        }
+    }
+    film->six_bits = movie_test_six_bits(film->file[0], film->size[0]);
+    for (k = 0; k < film->count; k++) {
+        film->at[k] = MOVIE_TEST_FIRST;
+        film->alive[k] = 1;
+        film->pixels[k] = calloc(MOVIE_TEST_PIXELS, 1);
+    }
+    livery_movie_start(name);
+    for (frame = 1; ; frame++) {
+        if (!movie_test_decode(film)) {
+            break;
+        }
+        (*frames)++;
+        QueryPerformanceCounter(&now);
+        t0 = now.QuadPart;
+        livery_movie_frame(frame, film->pixels[0], MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+        QueryPerformanceCounter(&now);
+        movie_test_ticks += now.QuadPart - t0;
+        if (frame != 1 && (play->every < 1 || frame % play->every != 0)) {
+            continue;
+        }
+        (*looked)++;
+        movie_test_expect(film);
+        wrong += movie_test_compare(film, &presented);
+        if (presented == 0) {
+            (*bare)++;
+        }
+        if (frame == 1) {
+            first = presented;
+        }
+    }
+
+    /* The picture of the last frame is shown again, after the paint layer has forgotten it. The pictures of the
+     * movies are still those of that frame. */
+    for (k = 0; k < film->count; k++) {
+        film->alive[k] = 1;
+    }
+    movie_test_expect(film);
+    wrong += movie_test_compare(film, &before);
+    paint_clear(film->pixels[0], 0, 0, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+    livery_movie_repaint(film->pixels[0], MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+    wrong += movie_test_compare(film, &presented);
+    if (presented != before) {
+        wrong++;
+    }
+
+    /* The movie begins again with its first frame. */
+    for (k = 0; k < film->count; k++) {
+        film->at[k] = MOVIE_TEST_FIRST;
+        film->alive[k] = 1;
+    }
+    movie_test_decode(film);
+    livery_movie_frame(1, film->pixels[0], MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+    movie_test_expect(film);
+    wrong += movie_test_compare(film, &presented);
+    if (presented != first) {
+        wrong++;
+    }
+
+    /* A frame that is not the one the game drew is left as the game drew it. */
+    film->pixels[0][1234] ^= 0x40;
+    livery_movie_frame(1, film->pixels[0], MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+    if (paint_present(film->pixels[0], film->shown, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT, 0, 0, MOVIE_TEST_WIDTH,
+                      MOVIE_TEST_HEIGHT, 0, 0, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT) != 0) {
+        wrong++;
+    }
+    livery_movie_stop();
+    for (k = 0; k < film->count; k++) {
+        free(film->file[k]);
+        free(film->pixels[k]);
+    }
+    return wrong;
+}
+
+static void check_livery(void)
+{
+    static const char ini[] = ".\\game_test_livery.ini", text[] = "game_test_livery.txt", save[] = "game_test_livery.gps";
+    static const char sidecar[] = "game_test_livery.liv";
+    static const int target[3] = {200, 30, 40}; /* what the first group of a layout is given */
+    static const int paint[3] = {83, 131, 199}; /* the colour of 1996 that stands for it, number 29 */
+    const char *folder = getenv("GPM2_FOLDER");
+    unsigned char *bits, *other = NULL, *data = NULL, *side, *copy;
+    unsigned char before[LIVERY_COUNT * LIVERY_GROUPS * 3], after[LIVERY_COUNT * LIVERY_GROUPS * 3];
+    unsigned int table[256];
+    const unsigned char *picture, *mask, *second, *second_mask;
+    char path[512];
+    FILE *file;
+    long size = 0;
+    double target_luma = 0.299 * target[0] + 0.587 * target[1] + 0.114 * target[2];
+    int livery, group, preset, index, layout, wrong, changed, count, width, height, at, red, green, blue;
+
+    if (folder == NULL || folder[0] == 0 || strlen(folder) >= 260) {
+        printf("skipped: GPM2_FOLDER must name the folder of the game, whose pictures the liveries are made from\n");
+        return;
+    }
+    remove(ini);
+    SetEnvironmentVariableA("GPM2X_INI", ini);
+    load_options();
+    strcpy(game_folder, folder);
+    bits = calloc(PAINT_HEIGHT, PAINT_WIDTH);
+    shown = malloc(PAINT_WIDTH * PAINT_HEIGHT * sizeof(*shown));
+    framebuffer = (int)bits;
+    saved_screen = (int)calloc(PAINT_HEIGHT, PAINT_WIDTH);
+    if (bits == NULL || shown == NULL || saved_screen == 0) {
+        check(0, "the livery test has memory");
+        return;
+    }
+    paint_open(bits);
+    check(livery_load("tcars16a.edy", 0, LIVERY_COUNT * 16 * 64, car_pictures)
+              && livery_load("tcars16b.edy", 0, LIVERY_COUNT * 16 * 64, car_pictures + 0x36b0),
+          "the sprites of the track are loaded as the game loads them");
+
+    /* With the option off nothing of this is there. */
+    set_option(OPTION_LIVERY_EDITOR, 0);
+    same(livery_open(), 0, "with the option off the pictures are not read");
+    draw_picture(3 * 16 + 5, 100, 50, 8, 8, car_pictures);
+    check(!paint_has(bits) && livery_active() == 0, "and a car is drawn as in 1996");
+
+    /* The paint of the 13 layouts. */
+    set_option(OPTION_LIVERY_EDITOR, 1);
+    same(livery_open(), 1, "with the option on the pictures of the game are read");
+    wrong = 0;
+    for (livery = 0; livery < LIVERY_COUNT; livery++) {
+        int groups = 0, last = 1000;
+
+        while (groups < LIVERY_GROUPS && livery_colours[livery][groups] != 0) {
+            groups++;
+        }
+        if (livery_group_count(livery) != groups) {
+            wrong++;
+            continue;
+        }
+        for (group = 0; group < groups; group++) {
+            int share = livery_group_share(livery, group);
+
+            livery_group_original(livery, group, &red, &green, &blue);
+            if (livery_plain(livery_colours[livery][group]) != paint_colour(red, green, blue)
+                || share < livery_shares[livery][group] - 1 || share > livery_shares[livery][group] + 1 || share > last) {
+                wrong++;
+            }
+            last = share;
+        }
+    }
+    same(wrong, 0, "the paint of every layout falls into the groups of its 1996 colours, the largest first");
+
+    wrong = 0;
+    for (livery = 0; livery < LIVERY_COUNT; livery++) {
+        for (index = 0; index < 2; index++) { /* a car alone, and a car in a scene */
+            livery_table(livery, index, table);
+            for (at = 0; at < 256; at++) {
+                if (table[at] != livery_plain(at)) {
+                    wrong++;
+                }
+            }
+        }
+    }
+    same(wrong, 0, "a livery that nobody changed is drawn in the 256 colours of 1996");
+    same(livery_custom_count(), 0, "and none is one of the player's own");
+    wrong = 0;
+    for (at = 1; at < 256; at++) {
+        livery_palette_colour(at, &red, &green, &blue);
+        if (livery_plain(at) != livery_window_colour(at, red, green, blue)) {
+            wrong++;
+        }
+    }
+    same(wrong, 0, "which are the colours that the window shows for them");
+
+    /* A colour of the player's own. */
+    same(livery_set_colour(0, 0, target[0], target[1], target[2]), 1, "a group of a layout takes a colour");
+    check(livery_is_custom(0) && livery_custom_count() == 1, "and the livery is one of the player's own");
+    livery_group_colour(0, 0, &red, &green, &blue);
+    check(red == target[0] && green == target[1] && blue == target[2], "which is the one that was chosen");
+    livery_table(0, 0, table);
+    same(table[livery_colours[0][0]], livery_window_colour(livery_colours[0][0], target[0], target[1], target[2]),
+         "the colour that stands for the group is drawn as it is");
+    picture = livery_view(LIVERY_VIEW_TOP, 0, 0, &width, &height, &mask);
+    check(picture != NULL && mask != NULL && width == 210 && height == 480, "the car from above is there, and where its paint is");
+    wrong = changed = 0;
+    for (at = 0; picture != NULL && mask != NULL && at < width * height; at++) {
+        int byte = picture[at];
+        double was, now, k;
+
+        if (byte == 0 || mask[at] == 0 || table[byte] == livery_plain(byte)) {
+            continue;
+        }
+        changed++;
+        livery_palette_colour(byte, &red, &green, &blue);
+        was = 0.299 * red + 0.587 * green + 0.114 * blue;
+        now = 0.299 * ((table[byte] >> 16) & 0xff) + 0.587 * ((table[byte] >> 8) & 0xff) + 0.114 * (table[byte] & 0xff);
+        k = was / (0.299 * paint[0] + 0.587 * paint[1] + 0.114 * paint[2]);
+        if (k <= 1.0 ? now - target_luma * k > 1.5 || target_luma * k - now > 1.5 : now < target_luma - 1.5) {
+            wrong++;
+        }
+    }
+    check(changed > 0 && wrong == 0, "every colour of the group is drawn as bright or as dark as it was");
+    livery_reset(0);
+    check(!livery_is_custom(0) && livery_custom_count() == 0, "and the layout can be put back to 1996");
+
+    livery_set_colour(0, 0, 1, 2, 3);
+    livery_set_colour(7, 1, 4, 5, 6);
+    livery_get_all(before);
+    livery_reset_all();
+    same(livery_custom_count(), 0, "every layout is back to 1996");
+    livery_set_all(before);
+    livery_get_all(after);
+    check(livery_custom_count() == 2 && memcmp(before, after, sizeof(before)) == 0,
+          "and the colours of before come back, as a cancel puts them back");
+    livery_reset_all();
+
+    /* The liveries of the seasons since 1996. */
+    wrong = 0;
+    for (preset = 0; preset < LIVERY_PRESETS; preset++) {
+        const unsigned char *pair = livery_presets[preset].colour[0];
+        int nearest = -1, distance = 1000, other;
+
+        layout = livery_preset_layout(preset);
+        if (layout < 0 || layout >= LIVERY_COUNT || livery_preset_name(preset)[0] == 0 || livery_preset_year(preset) < 1997
+            || livery_preset_year(preset) > 2026 || livery_apply_preset(layout, preset) < 1 || !livery_is_custom(layout)) {
+            wrong++;
+            continue;
+        }
+        for (other = 0; other < preset; other++) {
+            if (strcmp(livery_preset_name(other), livery_preset_name(preset)) == 0) {
+                wrong++;
+            }
+        }
+        for (group = 0; group < livery_group_count(layout); group++) {
+            int gap;
+
+            livery_group_original(layout, group, &red, &green, &blue);
+            gap = abs(red - pair[0]) + abs(green - pair[1]) + abs(blue - pair[2]);
+            if (gap < distance) {
+                nearest = group;
+                distance = gap;
+            }
+        }
+        if (nearest < 0 || distance > 90) {
+            wrong++;
+            continue;
+        }
+        livery_group_colour(layout, nearest, &red, &green, &blue);
+        if (red != pair[3] || green != pair[4] || blue != pair[5]) {
+            wrong++;
+        }
+    }
+    same(wrong, 0, "each of the 40 liveries since 1996 gives its layout the colours of the real car");
+    livery_reset_all();
+
+    /* A livery as text, to share it, and beside a saved game. */
+    livery_set_colour(0, 0, 200, 30, 40);
+    livery_set_colour(5, 2, 1, 2, 3);
+    livery_get_all(before);
+    file = fopen(text, "w");
+    same(file != NULL ? livery_write(file, -1, "Test") : 0, 2, "two liveries are written to a file");
+    if (file != NULL) {
+        fclose(file);
+    }
+    livery_reset_all();
+    file = fopen(text, "r");
+    same(file != NULL ? livery_read(file, 0, &layout) : 0, 1, "and read again");
+    if (file != NULL) {
+        fclose(file);
+    }
+    same(layout, 0, "the file begins with the layout of the first livery");
+    livery_get_all(after);
+    check(memcmp(before, after, sizeof(before)) == 0, "with every colour as it was written");
+
+    livery_reset_all();
+    livery_set_colour(9, 1, 10, 20, 30);
+    file = fopen(text, "r");
+    same(file != NULL ? livery_read(file, 1, &layout) : 0, 1, "one livery is taken from the file");
+    if (file != NULL) {
+        fclose(file);
+    }
+    check(layout == 0 && livery_is_custom(0) && !livery_is_custom(5) && livery_is_custom(9),
+          "and the others are left as they are");
+
+    file = fopen(text, "w");
+    if (file != NULL) {
+        fputs("gpm2x-livery 2\nlivery 0\n", file);
+        fclose(file);
+    }
+    file = fopen(text, "r");
+    same(file != NULL ? livery_read(file, 0, NULL) : 1, 0, "a file of another version is not read");
+    if (file != NULL) {
+        fclose(file);
+    }
+
+    /* A file that holds no livery leaves the liveries of the player alone. */
+    livery_reset_all();
+    livery_set_colour(0, 0, 200, 30, 40);
+    livery_set_colour(5, 2, 1, 2, 3);
+    livery_get_all(before);
+    file = fopen(text, "w");
+    if (file != NULL) {
+        fputs("gpm2x-livery 1\n", file);
+        fclose(file);
+    }
+    file = fopen(text, "r");
+    same(file != NULL ? livery_read(file, 0, &layout) : 1, 0, "a file without a livery in it is not read");
+    if (file != NULL) {
+        fclose(file);
+    }
+    livery_get_all(after);
+    check(layout == -1 && livery_custom_count() == 2 && memcmp(before, after, sizeof(before)) == 0,
+          "and leaves the liveries of the player as they are");
+    file = fopen(text, "w");
+    if (file != NULL) {
+        fputs("gpm2x-livery 1\nlivery 99\ncolour 1,2,3 4,5,6\n", file);
+        fclose(file);
+    }
+    file = fopen(text, "r");
+    same(file != NULL ? livery_read(file, 0, &layout) : 1, 0, "nor is a file whose livery is not one of the 13");
+    if (file != NULL) {
+        fclose(file);
+    }
+    same(livery_custom_count(), 2, "which leaves them as they are as well");
+
+    livery_reset_all();
+    livery_set_colour(0, 0, 200, 30, 40);
+    livery_set_colour(5, 2, 1, 2, 3);
+    livery_get_all(before);
+    livery_sidecar_save(save);
+    file = fopen(sidecar, "r");
+    check(file != NULL, "a saved game has a file of liveries beside it");
+    if (file != NULL) {
+        fclose(file);
+    }
+    livery_reset_all();
+    livery_sidecar_load(save);
+    livery_get_all(after);
+    check(memcmp(before, after, sizeof(before)) == 0, "which brings the liveries back");
+    livery_reset_all();
+    livery_sidecar_save(save);
+    file = fopen(sidecar, "r");
+    check(file == NULL, "a saved game with the liveries of 1996 has none");
+    livery_set_colour(3, 0, 9, 9, 9);
+    livery_sidecar_load("game_test_livery_missing.gps");
+    same(livery_custom_count(), 0, "and a saved game without one has the liveries of 1996");
+    livery_set_colour(3, 0, 9, 9, 9);
+    file = fopen(sidecar, "w");
+    if (file != NULL) {
+        fputs("gpm2x-livery 1\n", file);
+        fclose(file);
+    }
+    livery_sidecar_load(save);
+    same(livery_custom_count(), 0, "and so has a saved game whose file beside it holds no livery");
+
+    /* The file beside a saved game is named after it, however its path is written. */
+    CreateDirectoryA("livery_test.d", NULL);
+    livery_set_colour(3, 0, 9, 9, 9);
+    livery_sidecar_save("livery_test.d/saved");
+    file = fopen("livery_test.d/saved.liv", "r");
+    check(file != NULL, "a saved game named with a slash has its file beside it");
+    if (file != NULL) {
+        fclose(file);
+    }
+    DeleteFileA("livery_test.d/saved.liv");
+    DeleteFileA("livery_test.liv");
+    RemoveDirectoryA("livery_test.d");
+
+    /* A car on the track. */
+    livery_reset_all();
+    livery_set_colour(3, 0, target[0], target[1], target[2]);
+    livery_blank();
+    draw_picture(3 * 16 + 5, 100, 50, 8, 8, car_pictures);
+    picture = livery_view(LIVERY_VIEW_SPRITE_A, 3, 5, &width, &height, &mask);
+    count = livery_shown(3, 0, mask, 8, 100, 50, 8, 8, &changed, &wrong);
+    check(picture != NULL && count > 0 && changed > 0 && wrong == 0, "a car on the track is drawn in the colours of its livery");
+
+    picture = livery_view(LIVERY_VIEW_SIDE, 4, 0, &width, &height, &mask);
+    side = malloc(128 * 30);
+    check(picture != NULL && side != NULL && width == 128 && height == 30, "the car from the side is there");
+    if (picture != NULL && side != NULL && mask != NULL) {
+        memcpy(side, picture, 128 * 30);
+        livery_set_colour(4, 0, 10, 200, 60);
+        draw_picture(0, 200, 60, 128, 30, side);
+        count = livery_shown(4, 0, mask, 128, 200, 60, 128, 30, &changed, &wrong);
+        check(count > 0 && changed > 0 && wrong == 0, "and is drawn in them wherever its picture lies");
+    }
+    free(side);
+
+    /* What is drawn over a car is not shown in the colours of its livery. */
+    livery_blank();
+    draw_picture(3 * 16 + 5, 100, 50, 8, 8, car_pictures);
+    picture = livery_view(LIVERY_VIEW_SPRITE_A, 3, 5, &width, &height, &mask);
+    count = livery_shown(3, 0, mask, 8, 100, 50, 8, 8, &changed, &wrong);
+    copy = malloc(64);
+    if (picture != NULL && mask != NULL && copy != NULL) {
+        int left;
+
+        memcpy(copy, mask, 64);
+        memset(regular_font + 4, 0x0f, 4); /* the second letter of a font of 2 by 2 */
+        glyph_index = 1;
+        glyph_x = 100;
+        glyph_y = 50;
+        draw_font_letter(7, 0, 2, 2);
+        copy[0] = copy[1] = copy[8] = copy[9] = 0;
+        glyph_index = 0x0b;
+        draw_horizontal_line(102, 50, 6);
+        for (index = 2; index < 8; index++) {
+            copy[index] = 0;
+        }
+        draw_vertical_line(100, 52, 6);
+        for (index = 2; index < 8; index++) {
+            copy[index * 8] = 0;
+        }
+        draw_pixel(101, 53);
+        copy[3 * 8 + 1] = 0;
+        left = livery_shown(3, 0, copy, 8, 100, 50, 8, 8, &changed, &wrong);
+        check(wrong == 0 && left < count, "a letter, a line and a pixel over the car are drawn as the game draws them");
+    }
+    free(copy);
+
+    /* What was saved with the screen comes back with it. */
+    livery_blank();
+    draw_picture(3 * 16 + 5, 100, 50, 8, 8, car_pictures);
+    picture = livery_view(LIVERY_VIEW_SPRITE_A, 3, 5, &width, &height, &mask);
+    count = livery_shown(3, 0, mask, 8, 100, 50, 8, 8, &changed, &wrong);
+    save_screen();
+    livery_blank();
+    check(!paint_has(bits), "the screen is cleared");
+    restore_screen();
+    check(livery_shown(3, 0, mask, 8, 100, 50, 8, 8, &changed, &wrong) == count && wrong == 0,
+          "what was saved with the screen comes back with it");
+    save_screen();
+    draw_picture(3 * 16 + 6, 100, 50, 8, 8, car_pictures); /* another sprite of the same livery over it */
+    restore_screen();
+    check(livery_shown(3, 0, mask, 8, 100, 50, 8, 8, &changed, &wrong) == count && wrong == 0,
+          "even when the same livery drew another of its pictures in between");
+    paint_clear(bits, 100, 50, 8, 8);
+    restore_area(100, 50, 7, 7);
+    check(livery_shown(3, 0, mask, 8, 100, 50, 8, 8, &changed, &wrong) == count && wrong == 0,
+          "and an area that is put back brings the paint of its pixels");
+
+    /* What the game copies to the saved screen takes the paint of its pixels with it. */
+    livery_blank();
+    save_screen(); /* the saved screen holds no paint where the car is about to be drawn */
+    draw_picture(3 * 16 + 6, 300, 200, 8, 8, car_pictures);
+    second = livery_view(LIVERY_VIEW_SPRITE_A, 3, 6, &width, &height, &second_mask);
+    count = livery_shown(3, 0, second_mask, 8, 300, 200, 8, 8, &changed, &wrong);
+    copy_to_saved_screen(300, 200, 7, 7);
+    livery_blank();
+    restore_area(300, 200, 7, 7);
+    check(second != NULL && count > 0 && livery_shown(3, 0, second_mask, 8, 300, 200, 8, 8, &changed, &wrong) == count
+              && wrong == 0,
+          "and what is copied to the saved screen brings the paint of its pixels");
+
+    /* A picture of a car from above, as a page of the game loads it. The game draws one row less than the picture
+     * has, so a part of its height is asked for, as the pages do that show a car. */
+    livery_blank();
+    other = calloc(PAINT_HEIGHT, PAINT_WIDTH);
+    sprintf(path, "%s\\cars\\carovr3.pcx", folder);
+    data = livery_file("cars\\carovr3.pcx", &size);
+    same(load_page_picture(path, 100, 0, 0, 200, 0x34), 1, "the picture of a car from above is loaded");
+    check(data != NULL && other != NULL, "and its file is read");
+    if (data != NULL && other != NULL) {
+        int columns = data[0x42] | (data[0x43] << 8), rows = data[10] | (data[11] << 8), drawn = 0, row, same_picture;
+
+        unpack_pcx((char *)other, (char *)data + 128, 100, 100 + columns, 200, 0x34);
+        for (at = 0; at < 200 * PAINT_WIDTH; at++) {
+            drawn += bits[at] != 0;
+        }
+        check(rows == 479 && drawn > 0 && memcmp(bits, other, PAINT_WIDTH * PAINT_HEIGHT) == 0,
+              "as the game's own reader draws it");
+        picture = livery_view(LIVERY_VIEW_TOP, 3, 0, &width, &height, &mask);
+        same_picture = picture != NULL && width == columns && height == rows + 1;
+        for (row = 0; same_picture && row < 200; row++) {
+            same_picture = memcmp(picture + row * columns, other + row * PAINT_WIDTH + 100, columns) == 0;
+        }
+        check(same_picture, "the picture that was read for the livery is the one that was drawn");
+        count = livery_shown(3, 0, mask, columns, 100, 0, columns, 200, &changed, &wrong);
+        check(mask != NULL && count > 0 && changed > 0 && wrong == 0, "and shown in the colours of its livery");
+    }
+
+    /* A scene: a car in front of other things. */
+    livery_blank();
+    memset(other, 0, PAINT_WIDTH * PAINT_HEIGHT);
+    free(data);
+    sprintf(path, "%s\\tvs\\pitsA.pcx", folder);
+    data = livery_file("tvs\\pitsA.pcx", &size);
+    livery_set_colour(0, 0, target[0], target[1], target[2]);
+    same(load_page_picture(path, 0, 0, 0, 200, 0x34), 1, "a picture of a car in a scene is loaded");
+    check(data != NULL && other != NULL, "and its file is read");
+    if (data != NULL && other != NULL) {
+        int columns = data[0x42] | (data[0x43] << 8), rows = data[10] | (data[11] << 8), row, same_picture;
+        unsigned char *scene;
+
+        unpack_pcx((char *)other, (char *)data + 128, 0, columns, rows, 0x34);
+        check(memcmp(bits, other, PAINT_WIDTH * PAINT_HEIGHT) == 0, "as the game's own reader draws it");
+        scene = livery_scene_picture(LIVERY_FAMILY_PITS, 0, &width, &height);
+        same_picture = scene != NULL && width == columns && height == rows + 1;
+        for (row = 0; same_picture && row < rows; row++) {
+            same_picture = memcmp(scene + row * columns, other + row * PAINT_WIDTH, columns) == 0;
+        }
+        free(scene);
+        check(same_picture, "the picture that was read for the livery is the one that was drawn");
+        mask = livery_scene_mask(LIVERY_FAMILY_PITS, &width, &height);
+        check(mask != NULL && width == columns && height == rows + 1, "the paint of the scene is found");
+        count = mask != NULL ? livery_shown(0, 1, mask, columns, 0, 0, columns, rows, &changed, &wrong) : 0;
+        check(count > 0 && changed > 0 && wrong == 0, "and shown in the colours of its livery");
+
+        /* Of the picture only what lies in the picture area is drawn. */
+        livery_blank();
+        memset(other, 0, PAINT_WIDTH * PAINT_HEIGHT);
+        picture_area[0] = 100;
+        picture_area[1] = 65;
+        picture_area[2] = 110;
+        picture_area[3] = 55;
+        same(load_page_picture(path, 0, 0, 0, 200, 0x214), 1, "a part of it is loaded");
+        unpack_pcx((char *)other, (char *)data + 128, 0, columns, rows, 0x214);
+        check(memcmp(bits, other, PAINT_WIDTH * PAINT_HEIGHT) == 0, "as the game's own reader draws it");
+        count = mask != NULL ? livery_shown(0, 1, mask + 65 * columns + 100, columns, 100, 65, 111, 56, &changed, &wrong) : 0;
+        check(count > 0 && changed > 0 && wrong == 0, "and shown in the colours of its livery");
+    }
+
+    /* Every scene of the game: the nine pictures of a race message and the three of the news, each livery in each. */
+    {
+        static const struct {
+            enum livery_family family;
+            const char *name;
+            int letters;
+        } every[] = {
+            { LIVERY_FAMILY_TYRE, "tvs\\tyre", 1 },
+            { LIVERY_FAMILY_END, "tvs\\end", 1 },
+            { LIVERY_FAMILY_OVER, "tvs\\over", 1 },
+            { LIVERY_FAMILY_PITS, "tvs\\pits", 1 },
+            { LIVERY_FAMILY_SPIN, "tvs\\spin", 1 },
+            { LIVERY_FAMILY_ENGB, "tvs\\engb", 1 },
+            { LIVERY_FAMILY_RECORD, "tvs\\record_", 1 },
+            { LIVERY_FAMILY_TENS, "tvs\\tens", 1 },
+            { LIVERY_FAMILY_STALL, "tvs\\stall", 1 },
+            { LIVERY_FAMILY_NEWS, "news\\13", 1 },
+            { LIVERY_FAMILY_NEWS_WIDE, "news\\13", 2 },
+            { LIVERY_FAMILY_LEAVES, "news\\leaves", 1 }
+        };
+        int k, scenes = (int)(sizeof(every) / sizeof(every[0])), missing = 0, bare = 0, spoiled = 0;
+
+        livery_close(); /* the scenes are found again, and none of them is kept for what follows */
+        livery_open();
+        for (k = 0; k < scenes; k++) {
+            mask = livery_scene_mask(every[k].family, &width, &height);
+            if (mask == NULL) {
+                missing++;
+                continue;
+            }
+            for (livery = 0; livery < LIVERY_COUNT; livery++) {
+                int rows = height - 1, loaded;
+
+                livery_reset_all();
+                livery_paint(livery, target);
+                if (every[k].letters == 2) {
+                    sprintf(path, "%s\\%s%c%c.pcx", folder, every[k].name, 'A' + livery, 'A' + livery);
+                }
+                else {
+                    sprintf(path, "%s\\%s%c.pcx", folder, every[k].name, 'A' + livery);
+                }
+                livery_blank();
+                loaded = load_page_picture(path, 0, 0, 0, 200, 0x34);
+                count = loaded ? livery_shown(livery, 1, mask, width, 0, 0, width, rows, &changed, &wrong) : 0;
+                if (!loaded || wrong != 0) {
+                    if (spoiled++ == 0) {
+                        printf("  the scene %s with livery %d: loaded %d, %d of %d pixels not as they should be\n",
+                               every[k].name, livery, loaded, wrong, width * rows);
+                    }
+                }
+                else if (count == 0 || changed == 0) {
+                    bare++;
+                }
+            }
+        }
+        livery_reset_all();
+        same(missing, 0, "the paint of each of the 12 scenes of the game is found");
+        same(bare, 0, "every livery has paint in every scene");
+        same(spoiled, 0, "and is shown in every scene in the colours it was given");
+
+        /* Where the game puts them: a picture of a race message in the television, and one of the news. */
+        mask = livery_scene_mask(LIVERY_FAMILY_END, &width, &height);
+        sprintf(path, "%s\\tvs\\endB.pcx", folder);
+        livery_blank();
+        livery_paint(1, target);
+        same(load_page_picture(path, 0x115, 0x25, 0x140, 0xc8, 0x14), 1, "a picture of a race message is loaded as the game loads it");
+        count = mask != NULL ? livery_shown(1, 1, mask, width, 0x115, 0x25, width, height - 1, &changed, &wrong) : 0;
+        check(count > 0 && changed > 0 && wrong == 0, "and shown in the colours of its livery");
+        mask = livery_scene_mask(LIVERY_FAMILY_NEWS_WIDE, &width, &height);
+        sprintf(path, "%s\\news\\13CC.pcx", folder);
+        livery_blank();
+        livery_paint(2, target);
+        same(load_page_picture(path, 0x1a, 0x40, 0x24e, 0xc8, 0x27), 1, "a picture of the news is loaded as the game loads it");
+        count = mask != NULL ? livery_shown(2, 1, mask, width, 0x1a, 0x40 + (0xc8 - height) / 2, width, height - 1, &changed, &wrong) : 0;
+        check(count > 0 && changed > 0 && wrong == 0, "and shown in the colours of its livery");
+        livery_reset_all();
+        livery_close();
+        livery_open();
+    }
+
+    /* The movies of the race messages: flis\pitsApal.fli for one car, flis\abpal.fli for two. The game draws every
+     * frame; the test draws the same frames with the game's own decoder, beside the movies that show another livery,
+     * and tells what the window is to show of them. */
+    {
+        static const struct movie_test_case cases[] = {
+            { "tyre", { 0, 0 }, { 1, 0 }, 1 }, { "spin", { 0, 0 }, { 1, 0 }, 1 }, { "engb", { 0, 0 }, { 1, 0 }, 1 },
+            { "crsh", { 0, 0 }, { 1, 0 }, 1 }, { "pits", { 0, 0 }, { 1, 0 }, 1 }, { "tens", { 0, 0 }, { 1, 0 }, 1 },
+            { "cheq", { 0, 0 }, { 1, 0 }, 1 },
+            { "", { 0, 1 }, { 1, 1 }, 1 }, /* two liveries of the player */
+            { "", { 0, 0 }, { 1, 0 }, 1 }, /* one livery on both cars */
+            { "", { 2, 0 }, { 0, 1 }, 1 }, /* only the second car */
+            { "", { 4, 5 }, { 0, 0 }, 1 }  /* none */
+        };
+        static const int second_target[3] = { 30, 200, 40 };
+        struct movie_test film;
+        int surfaces = paint_any(), k, missing = 0, bare = 0, looked = 0, blank = 0, slow = 0, spoiled = 0, leaked = 0,
+            played = 0;
+
+        film.shown = malloc(MOVIE_TEST_PIXELS * sizeof(*film.shown));
+        film.queue = malloc(MOVIE_TEST_PIXELS * sizeof(*film.queue));
+        film.owners = malloc(MOVIE_TEST_PIXELS);
+        film.mask[0] = malloc(MOVIE_TEST_PIXELS);
+        film.mask[1] = malloc(MOVIE_TEST_PIXELS);
+        check(film.shown != NULL && film.queue != NULL && film.owners != NULL && film.mask[0] != NULL
+                  && film.mask[1] != NULL,
+              "the test of the movies has memory");
+        if (film.shown != NULL && film.queue != NULL && film.owners != NULL && film.mask[0] != NULL
+            && film.mask[1] != NULL) {
+            movie_width = MOVIE_TEST_WIDTH;
+            movie_height = MOVIE_TEST_HEIGHT;
+            movie_x = 0;
+            movie_y = 0;
+            for (k = 0; k < LENGTH(cases); k++) {
+                int case_frames = 0, case_looked = 0, case_bare = 0, case_missing = 0, wrong;
+
+                livery_reset_all();
+                if (cases[k].custom[0]) {
+                    livery_paint(cases[k].livery[0], target);
+                }
+                if (cases[k].custom[1]) {
+                    livery_paint(cases[k].livery[1], second_target);
+                }
+                wrong = movie_test_play(&film, &cases[k], &case_frames, &case_looked, &case_bare, &case_missing);
+                /* The game shows a frame of a movie for 100 ms, and recolouring one takes 4 to 14 ms. A part of
+                 * paint that was kept used to be looked at again from each of its pixels, which made the crash
+                 * movie, whose car is large, take a quarter of a second a frame. */
+                if (movie_test_ticks > (LONGLONG)case_frames * movie_test_ticks_a_ms * 50) {
+                    slow++;
+                }
+
+                if (case_missing) {
+                    missing++;
+                    continue;
+                }
+                played++;
+                if (cases[k].custom[0] || cases[k].custom[1]) {
+                    looked += case_looked;
+                    bare += case_bare;
+                }
+                else if (case_looked > 0 && case_bare == case_looked) {
+                    blank++;
+                }
+                if (wrong != 0 && spoiled++ == 0) {
+                    printf("  the movie %s%c%c: %d pixels of %d frames are not shown as they should be\n", cases[k].kind,
+                           'A' + cases[k].livery[0], 'A' + cases[k].livery[1], wrong, case_frames);
+                }
+                if (paint_any() != surfaces) {
+                    leaked++;
+                }
+            }
+            same(missing, 0, "the movies of the race messages are there");
+            same(played, LENGTH(cases), "and every one of them was played");
+            same(leaked, 0, "each leaves no surface of the paint layer behind when it stops");
+            same(spoiled, 0, "every movie is shown in the colours its liveries were given, and only where they are told apart");
+            check(looked > 0 && bare * 2 < looked,
+                  "and every movie of a livery of the player has paint in most of the frames that were looked at");
+            same(blank, 1, "while the movie that shows no livery of the player has none");
+            same(slow, 0, "and no movie takes half of the time that the game shows it in");
+
+            /* What shows no livery of the player, or is not a movie of a race message, is not opened at all. */
+            livery_reset_all();
+            livery_movie_start("flis\\pitsApal.fli");
+            livery_movie_frame(1, film.owners, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+            livery_movie_repaint(film.owners, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+            check(paint_any() == surfaces, "a movie that shows no livery of the player is not opened");
+            livery_paint(0, target);
+            livery_movie_start("flis\\6b.fli");
+            livery_movie_frame(1, film.owners, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+            livery_movie_start("flis\\pitsZpal.fli");
+            livery_movie_frame(1, film.owners, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+            livery_movie_start("flis\\pitspal.fli");
+            livery_movie_frame(1, film.owners, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+            livery_movie_start("flis\\pitsApal.flc");
+            livery_movie_frame(1, film.owners, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+            livery_movie_start(NULL);
+            livery_movie_frame(1, film.owners, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+            check(paint_any() == surfaces, "and neither is a movie that is not one of a race message");
+
+            /* With the option off a movie is left as the game drew it. */
+            set_option(OPTION_LIVERY_EDITOR, 0);
+            livery_close();
+            livery_movie_start("flis\\pitsApal.fli");
+            livery_movie_frame(1, film.owners, MOVIE_TEST_WIDTH, MOVIE_TEST_HEIGHT);
+            check(paint_any() == surfaces, "with the option off no movie is opened");
+            set_option(OPTION_LIVERY_EDITOR, 1);
+            livery_open();
+        }
+        free(film.shown);
+        free(film.queue);
+        free(film.owners);
+        free(film.mask[0]);
+        free(film.mask[1]);
+        DeleteObject((HGDIOBJ)palette);
+        palette = 0;
+        livery_reset_all();
+    }
+
+    /* A picture whose runs pass the end of a row, as the picture of a pit lane does in the game: the paint is found
+     * where the game draws it, which is not where the data of the file lies. */
+    {
+        static const int colours[LIVERY_COUNT] = {11, 224, 222, 10, 29, 220, 25, 233, 221, 26, 27, 30, 69};
+        char made[] = "livery_test_game", made_tvs[] = "livery_test_game\\tvs";
+
+        CreateDirectoryA(made, NULL);
+        CreateDirectoryA(made_tvs, NULL);
+        for (index = 0; index < LIVERY_COUNT; index++) {
+            sprintf(path, "%s\\tyre%c.pcx", made_tvs, 'A' + index);
+            livery_make_pcx(path, colours[index]);
+        }
+        strcpy(game_folder, made);
+        livery_blank();
+        livery_set_colour(0, 1, target[0], target[1], target[2]);
+        mask = livery_scene_mask(LIVERY_FAMILY_TYRE, &width, &height);
+        sprintf(path, "%s\\tvs\\tyreA.pcx", made);
+        same(load_page_picture(path, 0, 0, 0, 12, 0x34), 1, "a picture whose runs pass the end of a row is loaded");
+        count = mask != NULL ? livery_shown(0, 1, mask, 40, 0, 0, 40, 11, &changed, &wrong) : 0;
+        for (at = 0, index = 0; mask != NULL && at < 40 * 11; at++) {
+            index += (bits[(at / 40) * PAINT_WIDTH + at % 40] == colours[0]) != (mask[at] != 0);
+        }
+        check(mask != NULL && width == 40 && height == 12 && count > 0 && changed == count && wrong == 0 && index == 0,
+              "and its paint is where the game drew it");
+        strcpy(game_folder, folder);
+        livery_close(); /* the scene of the folder that was made is not kept */
+        livery_open();
+        for (index = 0; index < LIVERY_COUNT; index++) {
+            sprintf(path, "%s\\tyre%c.pcx", made_tvs, 'A' + index);
+            DeleteFileA(path);
+        }
+        RemoveDirectoryA(made_tvs);
+        RemoveDirectoryA(made);
+    }
+
+    /* The race: the picture that stands for every team but the one that is followed. */
+    new_game(1);
+    network.mode = 0;
+    race_flags = 0x10;
+    race_team = 0;
+    cars[0].state = CAR_RUNNING;
+    cars[0].hidden = 0;
+    cars[0].x = 100;
+    cars[0].y = 50;
+    cars[0].heading = 5;
+    cars[0].seat = 0;
+    cars[0].track_position = 0;
+    cars[0].team = 2;
+    livery_blank();
+    livery_set_colour(5, 0, target[0], target[1], target[2]); /* the pictures that stand for every team but one */
+    livery_set_colour(0, 0, target[0], target[1], target[2]); /* and the livery of the team that is followed */
+    draw_picture(5 + 0x50, 100, 50, 8, 8, car_pictures);
+    check(paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 100, 50, 8, 8, 100, 50, 8, 8) > 0,
+          "the picture that stands for every team but one is the picture of a livery");
+    livery_blank();
+    same(draw_car_on_track(0), 1, "a car is drawn on the track");
+    same(paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 100, 50, 8, 8, 100, 50, 8, 8), 0,
+         "and keeps the colours of the game");
+    cars[0].team = race_team;
+    draw_car_on_track(0);
+    check(paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 100, 50, 8, 8, 100, 50, 8, 8) > 0,
+          "while the car of the team that is followed is drawn in the colours of its livery");
+    cars[0].track_position = 1;
+    livery_blank();
+    draw_car_on_track(0);
+    check(paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 100, 50, 8, 8, 100, 50, 8, 8) > 0,
+          "with either set of sprites");
+
+    /* What shows through the see-through parts of the picture that stands for every team keeps its own livery, and a
+     * car that is not on the screen takes none away. */
+    {
+        unsigned char under[64];
+        int painted = 0, through = 0;
+
+        second = livery_view(LIVERY_VIEW_SPRITE_B, 5, 5, &width, &height, &second_mask); /* the picture of the other car */
+        livery_blank();
+        cars[0].team = 2; /* a car of another team, which stands for every team but the one that is followed */
+        cars[0].track_position = 0;
+        draw_picture(0, 100, 50, 8, 8, car_pictures); /* a car of another heading, in the colours of its livery */
+        for (at = 0; at < 64; at++) {
+            int x = 100 + at % 8, y = 50 + at / 8;
+
+            under[at] = (unsigned char)paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, x, y, 1, 1, x, y, 1, 1);
+            painted += under[at];
+            through += under[at] && second != NULL && second[at] == 0;
+        }
+        same(draw_car_on_track(0), 1, "another car is drawn over it");
+        for (at = 0, wrong = 0; at < 64; at++) {
+            int x = 100 + at % 8, y = 50 + at / 8;
+
+            wrong += (paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, x, y, 1, 1, x, y, 1, 1) != 0)
+                != (under[at] != 0 && second != NULL && second[at] == 0);
+        }
+        check(painted > 0 && through > 0 && wrong == 0,
+              "which keeps the livery of what shows through its see-through parts, and has none of its own");
+        livery_blank();
+        draw_picture(0, 0, 50, 8, 8, car_pictures);
+        cars[0].x = -3;
+        same(draw_car_on_track(0), 1, "a car that stands half outside the screen is a car on the track");
+        same(paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 0, 50, 8, 8, 0, 50, 8, 8), painted,
+             "and takes no livery away from what is drawn there");
+        cars[0].x = 100;
+    }
+
+    livery_close();
+    paint_close(bits);
+    free(bits);
+    free(other);
+    free(data);
+    free(shown);
+    free((void *)saved_screen);
+    DeleteFileA(text);
+    DeleteFileA(sidecar);
+    DeleteFileA(ini);
+}
+
 int main(int count, char **arguments)
 {
     static const struct { const char *name; void (*run)(void); } parts[] = {
         {"functions", check_functions}, {"save", check_save}, {"race", check_race}, {"career", check_career},
-        {"modern", check_modern},
+        {"modern", check_modern}, {"livery", check_livery},
     };
     int i;
 
@@ -1320,6 +2871,6 @@ int main(int count, char **arguments)
             return failures != 0;
         }
     }
-    printf("usage: game_test functions|save|race|career|modern\n");
+    printf("usage: game_test functions|save|race|career|modern|livery\n");
     return 2;
 }

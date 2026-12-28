@@ -1,7 +1,10 @@
 /* Replaces src/game/functions/load_page_picture.c.
  *
  * Changed: clears retained HD HUD primitives inside the loaded picture area so stale
- * overlays from the previous page never linger over a newly loaded backdrop.
+ * overlays from the previous page never linger over a newly loaded backdrop. The symbols that are painted into the page of
+ * the track and that of two cars get their icons (OPTION_MODERN_ICONS); the pixels of the page stay as they are.
+ * With the option livery_editor, tells src/port/livery.c what it drew, so that a picture of a car is shown in the
+ * colours the player chose.
  */
 #define WIN32_LEAN_AND_MEAN
 #define WinGSetDIBColorTable WinGSetDIBColorTable_hidden
@@ -16,6 +19,8 @@
 #undef strcat
 #undef strcpy
 #include "../hud_bridge.h"
+#include "../livery.h"
+#include "../../platform/paint.h"
 
 extern unsigned int window_dc;
 extern unsigned int framebuffer;
@@ -65,6 +70,7 @@ unsigned int load_page_picture(LPCSTR name, int x, int y, int width, int height_
                     *screen_m = 0x11;
                     screen_m = screen_m + 1;
                 }
+                paint_clear((unsigned char *)framebuffer, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
             }
             return 0;
         }
@@ -162,6 +168,12 @@ valid_header:
             hud_clear_rect(hud_current_window_handle(), x_start, clear_y, x_end - x_start, height_a);
         }
         unpack_pcx(screen_m, encoded_cursor_7, x_start, x_end, height_a, flags);
+        if ((flags & 0x100) == 0) {
+            hud_add_page_icons(hud_current_window_handle(), (const unsigned char *)framebuffer, x_start,
+                (screen_m - (unsigned char *)framebuffer) / 0x280, x_end - x_start, height_a + 1);
+        }
+        livery_page_drawn(name, encoded_cursor_7, (int)(the_file_size - 0x80), x_start,
+            y + ((flags & 2) != 0 ? ((height_2 - 1) - height_a) / 2 : 0), x_end - x_start, height_a, flags);
     }
     free(encoded_allocation_2);
     if ((flags & 0x80) != 0) {

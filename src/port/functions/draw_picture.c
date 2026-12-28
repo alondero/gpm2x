@@ -1,9 +1,13 @@
 /* Replaces src/game/functions/draw_picture.c.
  *
- * Changed: tells the HD compositor which pixels were drawn, so that a box or panel recorded before
- * does not dim them.
+ * Changed: with OPTION_MODERN_ICONS, a picture that gpm2x has an icon for becomes that icon (the bar below the menu, the
+ * weather, ticks and crosses). Every other picture is drawn as before; the HD compositor is told which pixels, so that a
+ * box, a panel or an icon recorded before does not lie over them, and src/port/livery.c is told what was drawn, so that
+ * the picture of a car is shown in the colours the player chose.
  */
+#include "../button_icons.h"
 #include "../hud_bridge.h"
+#include "../livery.h"
 
 extern int picture_target;
 extern int picture_target_start;
@@ -17,6 +21,9 @@ void draw_picture(int picture, int x, int y, int width, int height, unsigned cha
     int j;
 
     the_pictures = (int)pictures;
+    if (picture >= 0 && draw_button_icon(the_pictures + height * width * picture, x, y, width, height, 0, 0)) {
+        return;
+    }
     if (picture < 0) {
     }
     else {
@@ -49,6 +56,7 @@ void draw_picture(int picture, int x, int y, int width, int height, unsigned cha
                             picture_target -= width;
                             picture_target += 0x280;
                         }
+                        livery_drawn(pictures - height * width, x, y, width, height);
                     }
                 }
             }
