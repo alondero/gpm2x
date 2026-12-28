@@ -30,6 +30,7 @@
 #include "../src/port/career.h"
 #include "../src/port/labels.h"
 #include "../src/port/livery.h"
+#include "../src/port/livery_designs.h"
 #include "../src/port/livery_presets.h"
 #include "car.h"
 #include "chassis.h"
@@ -2262,7 +2263,7 @@ static void check_livery(void)
     static const int paint[3] = {83, 131, 199}; /* the colour of 1996 that stands for it, number 29 */
     const char *folder = getenv("GPM2_FOLDER");
     unsigned char *bits, *other = NULL, *data = NULL, *side, *copy;
-    unsigned char before[LIVERY_COUNT * LIVERY_GROUPS * 3], after[LIVERY_COUNT * LIVERY_GROUPS * 3];
+    unsigned char before[LIVERY_STATE], after[LIVERY_STATE];
     unsigned int table[256];
     const unsigned char *picture, *mask, *second, *second_mask;
     char path[512];
@@ -2389,15 +2390,19 @@ static void check_livery(void)
           "and the colours of before come back, as a cancel puts them back");
     livery_reset_all();
 
-    /* The liveries of the seasons since 1996. */
+    /* The liveries of the seasons since 1996. A preset of a layout of 1996 gives the group whose colour of 1996 is
+     * nearest to its first pair that pair's colour; a preset of a design gives the groups of the design their
+     * colours, the first pair the body. */
     wrong = 0;
     for (preset = 0; preset < LIVERY_PRESETS; preset++) {
         const unsigned char *pair = livery_presets[preset].colour[0];
-        int nearest = -1, distance = 1000, other;
+        int nearest = -1, distance = 1000, other, slot;
 
         layout = livery_preset_layout(preset);
-        if (layout < 0 || layout >= LIVERY_COUNT || livery_preset_name(preset)[0] == 0 || livery_preset_year(preset) < 1997
-            || livery_preset_year(preset) > 2026 || livery_apply_preset(layout, preset) < 1 || !livery_is_custom(layout)) {
+        slot = layout < LIVERY_COUNT ? layout : 0;
+        if (layout < 0 || layout >= LIVERY_LAYOUTS || livery_preset_name(preset)[0] == 0
+            || livery_preset_year(preset) < 1997 || livery_preset_year(preset) > 2026
+            || livery_apply_preset(slot, preset) < 1 || !livery_is_custom(slot) || livery_layout(slot) != layout) {
             wrong++;
             continue;
         }
@@ -2406,27 +2411,142 @@ static void check_livery(void)
                 wrong++;
             }
         }
-        for (group = 0; group < livery_group_count(layout); group++) {
-            int gap;
+        if (layout < LIVERY_COUNT) {
+            for (group = 0; group < livery_group_count(slot); group++) {
+                int gap;
 
-            livery_group_original(layout, group, &red, &green, &blue);
-            gap = abs(red - pair[0]) + abs(green - pair[1]) + abs(blue - pair[2]);
-            if (gap < distance) {
-                nearest = group;
-                distance = gap;
+                livery_group_original(slot, group, &red, &green, &blue);
+                gap = abs(red - pair[0]) + abs(green - pair[1]) + abs(blue - pair[2]);
+                if (gap < distance) {
+                    nearest = group;
+                    distance = gap;
+                }
+            }
+            if (nearest < 0 || distance > 90) {
+                wrong++;
+                continue;
+            }
+            livery_group_colour(slot, nearest, &red, &green, &blue);
+            if (red != pair[3] || green != pair[4] || blue != pair[5]) {
+                wrong++;
             }
         }
-        if (nearest < 0 || distance > 90) {
-            wrong++;
-            continue;
+        else {
+            if (livery_presets[preset].pairs != livery_group_count(slot)) {
+                wrong++;
+                continue;
+            }
+            for (group = 0; group < livery_group_count(slot); group++) {
+                const unsigned char *colour = livery_presets[preset].colour[group];
+
+                livery_group_colour(slot, group, &red, &green, &blue);
+                if (red != colour[3] || green != colour[4] || blue != colour[5]) {
+                    wrong++;
+                }
+            }
         }
-        livery_group_colour(layout, nearest, &red, &green, &blue);
-        if (red != pair[3] || green != pair[4] || blue != pair[5]) {
-            wrong++;
-        }
+        livery_reset_all();
+        livery_set_layout(slot, slot);
     }
     same(wrong, 0, "each of the 40 liveries since 1996 gives its layout the colours of the real car");
     livery_reset_all();
+
+    /* The designs: the layouts that are not of 1996, which are drawn over the pictures of a livery. */
+    {
+        int design, slot, heading, paint, groups, expected;
+
+        wrong = 0;
+        for (design = 0; design < LIVERY_DESIGNS; design++) {
+            const struct livery_design *d = &livery_designs[design];
+            int total = 0;
+
+            slot = design % LIVERY_COUNT;
+            if (!livery_set_layout(slot, LIVERY_COUNT + design) || livery_layout(slot) != LIVERY_COUNT + design
+                || !livery_is_custom(slot) || livery_group_count(slot) != d->groups
+                || livery_layout_name(LIVERY_COUNT + design) != d->name) {
+                wrong++;
+                continue;
+            }
+            for (group = 0; group < d->groups; group++) {
+                livery_group_colour(slot, group, &red, &green, &blue);
+                if (red != d->colour[group][0] || green != d->colour[group][1] || blue != d->colour[group][2]) {
+                    wrong++;
+                }
+                total += livery_group_share(slot, group);
+            }
+            if (total < 950 || total > 1000) {
+                wrong++;
+            }
+            /* every pixel of the paint of the car from above belongs to a group of the design, and is drawn in it */
+            picture = livery_view(LIVERY_VIEW_TOP, slot, 0, &width, &height, &mask);
+            if (picture == NULL || mask == NULL || width != 210 || height != 480) {
+                wrong++;
+                continue;
+            }
+            paint = groups = expected = 0;
+            for (at = 0; at < width * height; at++) {
+                if (mask[at] != 0) {
+                    paint++;
+                    if (mask[at] > d->groups) {
+                        groups++;
+                    }
+                }
+            }
+            livery_blank();
+            for (at = 0; at < width * height; at++) {
+                bits[at] = picture[at];
+                if (mask[at] != 0 && picture[at] != 0) {
+                    expected++;
+                }
+            }
+            livery_picture_drawn(slot, 0, picture, mask, 0, 0, width, height, 1);
+            for (at = 0; at < width * height; at++) {
+                shown[at] = livery_plain(bits[at]);
+            }
+            count = paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, width, height, 0, 0, width, height);
+            if (paint < 30000 || groups != 0 || count != expected) {
+                wrong++;
+            }
+            for (heading = 0; heading < 16; heading++) {
+                if (livery_view(LIVERY_VIEW_SPRITE_A, slot, heading, &width, &height, &mask) == NULL || mask == NULL) {
+                    wrong++;
+                }
+            }
+            /* a design leaves the layouts of 1996 alone */
+            livery_set_layout(slot, slot);
+            if (livery_layout(slot) != slot || livery_is_custom(slot)) {
+                wrong++;
+            }
+        }
+        same(wrong, 0, "every design draws its groups over the pictures of a livery, and leaves the layouts of 1996 alone");
+
+        /* The layout of a livery is part of what a cancel puts back, and of the file beside a saved game. */
+        livery_set_layout(2, LIVERY_COUNT + 1);
+        livery_set_colour(2, 1, 10, 20, 30);
+        livery_get_all(before);
+        livery_set_layout(2, 2);
+        livery_set_all(before);
+        livery_get_all(after);
+        check(livery_layout(2) == LIVERY_COUNT + 1 && memcmp(before, after, sizeof(before)) == 0,
+              "the design of a livery comes back with the colours, as a cancel puts them back");
+        file = fopen(text, "w");
+        same(file != NULL ? livery_write(file, 2, "Design") : 0, 1, "a livery with a design is written to a file");
+        if (file != NULL) {
+            fclose(file);
+        }
+        livery_set_layout(2, 2);
+        livery_reset(2);
+        file = fopen(text, "r");
+        same(file != NULL ? livery_read(file, 1, &layout) : 0, 1, "and read again");
+        if (file != NULL) {
+            fclose(file);
+        }
+        livery_group_colour(2, 1, &red, &green, &blue);
+        check(layout == 2 && livery_layout(2) == LIVERY_COUNT + 1 && red == 10 && green == 20 && blue == 30,
+              "with its design and its colours");
+        livery_set_layout(2, 2);
+        livery_reset_all();
+    }
 
     /* A livery as text, to share it, and beside a saved game. */
     livery_set_colour(0, 0, 200, 30, 40);
