@@ -669,6 +669,64 @@ static void check_stars(void)
     remove("stars.ini");
 }
 
+/* The panel with the shelves of car parts: a panel, then a picture of the whole page whose see-through pixels show it. */
+static void check_shelves(void)
+{
+    static DWORD pixels[640 * 460];
+    static const unsigned int kinds[] = {0x34, 0x214}; /* the shelves; the new chassis, of which a part is drawn */
+    unsigned char file[128 + 460 * 22 + 768], *at;
+    RECT all = {0, 0, 640, 460};
+    HWND window = hud_current_window_handle();
+    HDC dc = CreateCompatibleDC(NULL);
+    FILE *out;
+    int i, k, row;
+
+    memset(file, 0, sizeof(file));
+    file[0] = 0x0a;
+    file[1] = 5;
+    file[10] = 459 & 255;
+    file[11] = 459 >> 8;
+    file[66] = 640 & 255;
+    file[67] = 640 >> 8;
+    for (at = file + 128, row = 0; row < 460; row++) {
+        for (k = 0; k < 11; k++) { /* 10 runs of 63 and one of 10; a shelf in the rows 200 to 219 */
+            *at++ = (unsigned char)(0xc0 | (k < 10 ? 63 : 10));
+            *at++ = row >= 200 && row < 220 ? 9 : 0;
+        }
+    }
+    out = fopen("shelves_test.pcx", "wb");
+    check(out != NULL, "a picture with see-through pixels can be made");
+    if (out == NULL) {
+        return;
+    }
+    fwrite(file, 1, sizeof(file), out);
+    fclose(out);
+    set_option(OPTION_MODERN_HUD, 1);
+    set_option(OPTION_VECTOR_UI, 1);
+    set_option(OPTION_MODERN_FONTS, 1);
+    picture_area[0] = 0;
+    picture_area[1] = 0;
+    picture_area[2] = 300;
+    picture_area[3] = 460;
+    for (i = 0; i < 2; i++) {
+        hud_clear(window);
+        hud_add_shaded_box(window, 20, 100, 80, 40, 0x700, 0, 10, 11); /* of the page behind */
+        draw_panel_box(160, 42, 10, 12, "SUSPENSION");
+        same(load_page_picture("shelves_test.pcx", 0, 0, 0x280, 0x1cc, kinds[i]), 1, "a picture with see-through pixels is loaded");
+        for (k = 0; k < 640 * 460; k++) {
+            pixels[k] = 0x00808080;
+        }
+        hud_render(window, dc, pixels, 640, 460, &all, 640, 460, 0);
+        check(pixels[300 * 640 + 300] != 0x00808080, "the panel is still there behind it");
+        check(pixels[120 * 640 + 50] != 0x00808080, "and so is what the page behind shows");
+        check(pixels[210 * 640 + 200] == 0x00808080, "the picture lies on the panel");
+        check((pixels[210 * 640 + 400] == 0x00808080) == (i == 0), "where the game drew it");
+    }
+    hud_clear(window);
+    DeleteDC(dc);
+    remove("shelves_test.pcx");
+}
+
 static void check_pit_lane(void)
 {
     unsigned char *picture = (unsigned char *)track_picture;
@@ -897,6 +955,7 @@ static void check_functions(void)
     check_rating_texts();
     check_stars(); /* late: from here on the options are those of a new player */
     check_strip_over_panel();
+    check_shelves();
     check_text_field();
 }
 

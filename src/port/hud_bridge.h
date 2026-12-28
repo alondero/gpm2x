@@ -51,6 +51,8 @@ void hud_add_shaded_box(void *window, int x, int y, int width, int height, int s
                         int border_light_colour, int border_dark_colour);
 void hud_drawn_on_page(void *window, int x, int y, int width, int height, const unsigned char *pixels, int pitch,
                        int step);
+int hud_any_modern_option(void);
+void hud_add_overlay(void *window, int x, int y, int width, int height, const unsigned char *pixels, int pitch);
 void hud_add_bevel(void *window, int left, int top, int right, int bottom, int dark_colour, int light_colour, int inset);
 void hud_add_text_field(void *window, int left, int top, int right, int bottom, int inset, int has_border, int has_bg,
                         const char *text, int text_x, int text_y, int cursor);
