@@ -1943,6 +1943,20 @@ static int label_length(const char *text)
     return min((int)strlen(text), MAX_LABEL);
 }
 
+/* Fills `ends` with where each letter ends in the selected font and returns the width of the text. */
+static int measure_letters(HDC dc, const char *text, int len, int ends[MAX_LABEL])
+{
+    SIZE size;
+    int i;
+
+    if (!GetTextExtentExPointA(dc, text, len, 0, NULL, ends, &size)) {
+        for (i = 0; i < len; i++) { /* a guess, so that the text can still be read */
+            ends[i] = (i + 1) * 8;
+        }
+    }
+    return len > 0 ? ends[len - 1] : 0;
+}
+
 /* Selects the font that draw_hd_text uses for a text and returns the one before it. `ends` receives where each letter ends,
  * counted from the start of the text. Whoever has to know where a letter stands takes it from there: the widths of the
  * game's own letters are different ones.
@@ -1953,11 +1967,10 @@ static int label_length(const char *text)
 static HFONT select_hd_font(HDC dc, const char *text, int max_w, int font_style, double sx, double sy, int *height,
                             int ends[MAX_LABEL])
 {
-    int base_h, weight, italic, px_h, closer, natural, i;
+    int base_h, weight, italic, px_h, closer, text_width, i;
     int room = max_w > 0 ? round_i(max_w * sx) : 0, width = 0;
     int len = label_length(text);
     HFONT old_font;
-    SIZE sz;
 
     weight = FW_NORMAL;
     italic = 0;
@@ -2010,25 +2023,24 @@ static HFONT select_hd_font(HDC dc, const char *text, int max_w, int font_style,
     }
     px_h = max(10, base_h);
     old_font = (HFONT)SelectObject(dc, get_cached_font(font_style, px_h, weight, italic, 0));
-    GetTextExtentExPointA(dc, text, len, 0, NULL, ends, &sz);
+    text_width = measure_letters(dc, text, len, ends);
 
     closer = len * px_h / 20;
-    natural = sz.cx;
-    while (room > 0 && sz.cx - closer > room && width != 1) {
+    while (room > 0 && text_width - closer > room && width != 1) {
         if (width == 0) {
-            TEXTMETRICA metrics;
+            TEXTMETRICA metrics = {0};
             GetTextMetricsA(dc, &metrics);
-            width = max(1, min(metrics.tmAveCharWidth - 1, MulDiv(metrics.tmAveCharWidth, room + closer, natural)));
-        } else {
-            width--;
+            width = metrics.tmAveCharWidth;
         }
+        /* In proportion, so that few fonts are made on the way to the one that fits. */
+        width = max(1, min(width - 1, MulDiv(width, room + closer, text_width)));
         SelectObject(dc, old_font); /* the cache may delete the font that was selected */
         SelectObject(dc, get_cached_font(font_style, px_h, weight, italic, width));
-        GetTextExtentExPointA(dc, text, len, 0, NULL, ends, &sz);
+        text_width = measure_letters(dc, text, len, ends);
     }
-    closer = room > 0 ? min(closer, max(0, (int)sz.cx - room)) : 0;
+    closer = room > 0 ? min(closer, max(0, text_width - room)) : 0;
     for (i = 0; i < len; i++) {
-        ends[i] -= MulDiv(closer, i + 1, len);
+        ends[i] = max(ends[i] - MulDiv(closer, i + 1, len), i > 0 ? ends[i - 1] : 0); /* no letter goes back */
     }
     *height = px_h;
     return old_font;

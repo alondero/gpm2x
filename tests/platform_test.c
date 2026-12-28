@@ -852,7 +852,8 @@ static void check_text_size(void)
                 GdiFlush();
                 box[k] = drawn_box(bits);
             }
-            other_height += box[0].top != box[1].top || box[0].bottom != box[1].bottom;
+            /* Windows draws the edge of a narrowed letter up to one pixel off. A smaller font is off by more at scale 4. */
+            other_height += abs(box[0].top - box[1].top) > 1 || abs(box[0].bottom - box[1].bottom) > 1;
             /* The frame of an outline and the smoothed edge of a letter may reach out a little. */
             too_wide += box[0].right > (10 + 34 + 2) * scale + 1;
             narrower += box[0].right < box[1].right;
