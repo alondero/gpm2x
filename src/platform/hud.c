@@ -1936,14 +1936,41 @@ static void blend_triangle_down(DWORD *px, int w, int h, double cx, double y_top
 
 /* Text Rendering Helper ------------------------------------------------------------------------------------------- */
 
-/* Selects the font that draw_hd_text uses for a text and returns the one before it. Whoever has to know where a letter
- * stands measures with this font: the widths of the game's own letters are different ones. */
-static HFONT select_hd_font(HDC dc, const char *text, int max_w, int font_style, double sx, double sy, int *height)
+#define MAX_LABEL 256 /* as hud_item.text */
+
+static int label_length(const char *text)
 {
-    int base_h, weight, italic, px_h;
-    int len = (int)strlen(text);
+    return min((int)strlen(text), MAX_LABEL);
+}
+
+/* Fills `ends` with where each letter ends in the selected font and returns the width of the text. */
+static int measure_letters(HDC dc, const char *text, int len, int ends[MAX_LABEL])
+{
+    SIZE size;
+    int i;
+
+    if (!GetTextExtentExPointA(dc, text, len, 0, NULL, ends, &size)) {
+        for (i = 0; i < len; i++) { /* a guess, so that the text can still be read */
+            ends[i] = (i + 1) * 8;
+        }
+    }
+    return len > 0 ? ends[len - 1] : 0;
+}
+
+/* Selects the font that draw_hd_text uses for a text and returns the one before it. `ends` receives where each letter ends,
+ * counted from the start of the text. Whoever has to know where a letter stands takes it from there: the widths of the
+ * game's own letters are different ones.
+ *
+ * All texts of a style have the same height, because texts of different height beside each other look wrong. The letters
+ * of 1996 had other proportions, so "Minardi" is too wide for its old place and "Benetton" is not. A text that is too wide
+ * for `max_w` first gets its letters closer together, by up to a twentieth of their height, then narrower letters. */
+static HFONT select_hd_font(HDC dc, const char *text, int max_w, int font_style, double sx, double sy, int *height,
+                            int ends[MAX_LABEL])
+{
+    int base_h, weight, italic, px_h, closer, text_width, i;
+    int room = max_w > 0 ? round_i(max_w * sx) : 0, width = 0;
+    int len = label_length(text);
     HFONT old_font;
-    SIZE sz;
 
     weight = FW_NORMAL;
     italic = 0;
@@ -1996,41 +2023,51 @@ static HFONT select_hd_font(HDC dc, const char *text, int max_w, int font_style,
     }
     px_h = max(10, base_h);
     old_font = (HFONT)SelectObject(dc, get_cached_font(font_style, px_h, weight, italic, 0));
-    GetTextExtentPoint32A(dc, text, len, &sz);
+    text_width = measure_letters(dc, text, len, ends);
 
-    /* Gently scale down if the TrueType string would exceed its allotted original column/box width. */
-    if (max_w > 0 && sz.cx > round_i(max_w * sx * 1.02) && px_h > 9) {
-        int fit_h = max(9, MulDiv(px_h, round_i(max_w * sx * 0.99), sz.cx));
-        if (fit_h < px_h) {
-            px_h = fit_h;
-            SelectObject(dc, get_cached_font(font_style, px_h, weight, italic, 0));
+    closer = len * px_h / 20;
+    while (room > 0 && text_width - closer > room && width != 1) {
+        if (width == 0) {
+            TEXTMETRICA metrics = {0};
+            GetTextMetricsA(dc, &metrics);
+            width = metrics.tmAveCharWidth;
         }
+        /* In proportion, so that few fonts are made on the way to the one that fits. */
+        width = max(1, min(width - 1, MulDiv(width, room + closer, text_width)));
+        SelectObject(dc, old_font); /* the cache may delete the font that was selected */
+        SelectObject(dc, get_cached_font(font_style, px_h, weight, italic, width));
+        text_width = measure_letters(dc, text, len, ends);
+    }
+    closer = room > 0 ? min(closer, max(0, text_width - room)) : 0;
+    for (i = 0; i < len; i++) {
+        ends[i] = max(ends[i] - MulDiv(closer, i + 1, len), i > 0 ? ends[i - 1] : 0); /* no letter goes back */
     }
     *height = px_h;
     return old_font;
 }
 
-/* TextOut with the widths that measuring gives. Left to itself, Wine draws small letters closer together than it says, and
- * carets and underlines would stand beside their letters. */
-static void put_text(HDC dc, int x, int y, const char *text, int len)
+static int width_of_letters(const int *ends, int count)
 {
-    int ends[256], i;
-    SIZE size;
+    return count > 0 ? ends[count - 1] : 0;
+}
 
-    if (len > (int)(sizeof(ends) / sizeof(ends[0])) || !GetTextExtentExPointA(dc, text, len, 0, NULL, ends, &size)) {
-        TextOutA(dc, x, y, text, len);
-        return;
+/* TextOut with the letters where select_hd_font says. Left to itself, Wine draws small letters closer together than it
+ * measures, and carets and underlines would stand beside their letters. */
+static void put_text(HDC dc, int x, int y, const char *text, int len, const int *ends)
+{
+    int widths[MAX_LABEL], i;
+
+    for (i = 0; i < len; i++) {
+        widths[i] = ends[i] - width_of_letters(ends, i);
     }
-    for (i = len - 1; i > 0; i--) {
-        ends[i] -= ends[i - 1];
-    }
-    ExtTextOutA(dc, x, y, 0, NULL, text, len, ends);
+    ExtTextOutA(dc, x, y, 0, NULL, text, len, widths);
 }
 
 static void draw_hd_text(HDC dc, const char *text, int x, int y, int max_w, int font_style, COLORREF color,
                          double sx, double sy, int underline_idx, int centered_in_rect, const RECT *box)
 {
     int px_h, draw_x, draw_y;
+    int ends[MAX_LABEL];
     HFONT old_font;
     SIZE sz;
     int len;
@@ -2038,9 +2075,10 @@ static void draw_hd_text(HDC dc, const char *text, int x, int y, int max_w, int 
     if (text == NULL || text[0] == '\0') {
         return;
     }
-    len = (int)strlen(text);
-    old_font = select_hd_font(dc, text, max_w, font_style, sx, sy, &px_h);
+    len = label_length(text);
+    old_font = select_hd_font(dc, text, max_w, font_style, sx, sy, &px_h, ends);
     GetTextExtentPoint32A(dc, text, len, &sz);
+    sz.cx = width_of_letters(ends, len);
 
     if (centered_in_rect && box != NULL) {
         draw_x = box->left + (box->right - box->left - sz.cx) / 2;
@@ -2058,37 +2096,33 @@ static void draw_hd_text(HDC dc, const char *text, int x, int y, int max_w, int 
         int k;
         SetTextColor(dc, RGB(8, 10, 14));
         for (k = 0; k < 8; k++) {
-            put_text(dc, draw_x + ox[k] * rad, draw_y + oy[k] * rad, text, len);
+            put_text(dc, draw_x + ox[k] * rad, draw_y + oy[k] * rad, text, len, ends);
         }
     } else if (font_style == HUD_FONT_SHADOW || font_style == HUD_FONT_HEADING_SHADOW) {
         int d = max(1, round_i(1.1 * sy));
         SetTextColor(dc, RGB(8, 10, 14));
-        put_text(dc, draw_x + d, draw_y + d, text, len);
+        put_text(dc, draw_x + d, draw_y + d, text, len, ends);
     }
 
     SetTextColor(dc, color);
-    put_text(dc, draw_x, draw_y, text, len);
+    put_text(dc, draw_x, draw_y, text, len, ends);
 
     if (underline_idx >= 0 && underline_idx < len) {
-        SIZE pre = {0, 0}, ch = {0, 0};
+        int left = draw_x + width_of_letters(ends, underline_idx), right = draw_x + ends[underline_idx];
         HPEN pen, old_pen;
         int uy = draw_y + sz.cy - max(1, px_h / 10);
-        if (underline_idx > 0) {
-            GetTextExtentPoint32A(dc, text, underline_idx, &pre);
-        }
-        GetTextExtentPoint32A(dc, text + underline_idx, 1, &ch);
         if (font_style == HUD_FONT_OUTLINE) {
             pen = CreatePen(PS_SOLID, max(1, round_i(sy * 0.9)), RGB(8, 10, 14));
             old_pen = (HPEN)SelectObject(dc, pen);
-            MoveToEx(dc, draw_x + pre.cx, uy + 1, NULL);
-            LineTo(dc, draw_x + pre.cx + ch.cx, uy + 1);
+            MoveToEx(dc, left, uy + 1, NULL);
+            LineTo(dc, right, uy + 1);
             SelectObject(dc, old_pen);
             DeleteObject(pen);
         }
         pen = CreatePen(PS_SOLID, max(1, round_i(sy * 0.9)), color);
         old_pen = (HPEN)SelectObject(dc, pen);
-        MoveToEx(dc, draw_x + pre.cx, uy, NULL);
-        LineTo(dc, draw_x + pre.cx + ch.cx, uy);
+        MoveToEx(dc, left, uy, NULL);
+        LineTo(dc, right, uy);
         SelectObject(dc, old_pen);
         DeleteObject(pen);
     }
@@ -2107,29 +2141,20 @@ static int field_text_room(int left, int right)
     return right - left - 8;
 }
 
-static int width_of_letters(HDC dc, const char *text, int count)
-{
-    SIZE size = {0, 0};
-
-    if (count > 0) {
-        GetTextExtentPoint32A(dc, text, count, &size);
-    }
-    return size.cx;
-}
-
 /* Draws the text of a field and returns the caret in client pixels, empty if there is none. */
 static void draw_field_text(HDC dc, const struct hud_item *it, const RECT *shown, double sx, double sy, RECT *caret)
 {
     int x = shown->left + round_i(it->c * sx), top = shown->top + round_i((it->d + FIELD_CARET) * sy);
-    int room = field_text_room(it->x, it->x + it->w), length = (int)strlen(it->text), height;
-    HFONT old_font = select_hd_font(dc, it->text, room, HUD_FONT_REGULAR, sx, sy, &height);
+    int room = field_text_room(it->x, it->x + it->w), length = label_length(it->text), height;
+    int ends[MAX_LABEL];
+    HFONT old_font = select_hd_font(dc, it->text, room, HUD_FONT_REGULAR, sx, sy, &height, ends);
     TEXTMETRICA metrics;
 
     GetTextMetricsA(dc, &metrics);
     SetRectEmpty(caret);
     if (it->e >= 0) {
-        int at = min(it->e, length), start = x + width_of_letters(dc, it->text, at);
-        int end = at < length ? x + width_of_letters(dc, it->text, at + 1) : start + round_i(FIELD_CARET_AT_END * sx);
+        int at = min(it->e, length), start = x + width_of_letters(ends, at);
+        int end = at < length ? x + width_of_letters(ends, at + 1) : start + round_i(FIELD_CARET_AT_END * sx);
         SetRect(caret, start, top, end, top + max(2, round_i(sy)));
     }
     SelectObject(dc, old_font);
@@ -2142,7 +2167,8 @@ int hud_field_letter_at(HWND window, int left, int right, const char *text, int 
 {
     const struct hud_surface *s = find_surface(window, 0);
     double sx = s != NULL && s->scale_x > 0.0 ? s->scale_x : 1.0, sy = s != NULL && s->scale_y > 0.0 ? s->scale_y : 1.0;
-    int length = (int)strlen(text), letter = 0, height;
+    int length = label_length(text), letter = 0, height;
+    int ends[MAX_LABEL];
     HFONT old_font;
     HDC dc;
 
@@ -2153,8 +2179,8 @@ int hud_field_letter_at(HWND window, int left, int right, const char *text, int 
     if (dc == NULL) {
         return length;
     }
-    old_font = select_hd_font(dc, text, field_text_room(left, right), HUD_FONT_REGULAR, sx, sy, &height);
-    while (letter < length && width_of_letters(dc, text, letter + 1) <= round_i((x - text_x) * sx)) {
+    old_font = select_hd_font(dc, text, field_text_room(left, right), HUD_FONT_REGULAR, sx, sy, &height, ends);
+    while (letter < length && width_of_letters(ends, letter + 1) <= round_i((x - text_x) * sx)) {
         letter++;
     }
     SelectObject(dc, old_font);
@@ -2563,7 +2589,7 @@ static void item_extent(const struct hud_item *it, const RECT *shown, double sx,
         }
         /* fall through */
     default:
-        /* Labels shrink to the width they have, but not below 9 pixels; two kinds never shrink. */
+        /* Labels get as narrow as the width they have (select_hd_font); two kinds do not. */
         room = text_room(it->text, it->kind == HUD_ITEM_TOGGLE_BUTTON || it->kind == HUD_ITEM_STAT_BAR
                                        ? max(12, round_i(17.0 * sy)) : 12);
         break;
