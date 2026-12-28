@@ -28,6 +28,7 @@
 #include "../src/platform/options.h"
 #include "../src/platform/paint.h"
 #include "../src/port/career.h"
+#include "../src/port/labels.h"
 #include "../src/port/livery.h"
 #include "../src/port/livery_presets.h"
 #include "car.h"
@@ -46,6 +47,7 @@
 #include "sponsor.h"
 #include "staff.h"
 #include "team.h"
+#include "text_field.h"
 #include "track.h"
 
 #define CARS 39
@@ -71,6 +73,8 @@ void separate_rating_texts(void);
 void draw_drop_down_button(int control, int line);
 int draw_text();
 void *hud_current_window_handle(void);
+extern char text_field_text[];
+extern int mouse_x, mouse_y;
 extern unsigned short race_flags;
 extern unsigned char race_speed, said_qualifying_opening;
 extern short ticks_between_cars, cars_on_track;
@@ -100,6 +104,9 @@ int write_race_state(int file);
 void read_race_state(HFILE file);
 int find_driver(unsigned int team, unsigned int seat);
 
+int label_letter_width(char letter);
+int draw_text_field(char *text, unsigned int flags);
+void place_text_cursor(void);
 int book_payment(unsigned int team, int item, int amount);
 int control_with_value(int value);
 int count_assistants(int team, int role);
@@ -784,6 +791,93 @@ static void check_strip_over_panel(void)
     DeleteFileA(ini);
 }
 
+/* A text field takes the place of its caret and of a click from the font that shows its text, and so do underlines. */
+static void check_text_field(void)
+{
+    static const char ini[] = ".\\game_test_field.ini";
+    static const char text[] = "Miller Williams";
+    enum { WIDTH = 1280, HEIGHT = 200 };
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), WIDTH, -HEIGHT, 1, 32, BI_RGB}};
+    RECT shown = {0, 0, 1280, 920};
+    HDC dc = CreateCompatibleDC(NULL);
+    DWORD *pixels = NULL, *plain = calloc(WIDTH * HEIGHT, sizeof(DWORD));
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, (void **)&pixels, NULL, 0);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    int kept_window = main_window, kept_framebuffer = framebuffer, kept_saved = saved_screen, kept_x = mouse_x, kept_y = mouse_y;
+    int mode, letter, i, wrong;
+
+    SetEnvironmentVariableA("GPM2X_INI", ini);
+    load_options();
+    main_window = 0x12345;
+    framebuffer = (int)calloc(480, 640);
+    saved_screen = (int)calloc(480, 640);
+    memset(&text_field, 0, sizeof(text_field));
+    text_field.left = 20;
+    text_field.top = 30;
+    text_field.right = 240;
+    text_field.bottom = 48;
+    text_field.text_x = 25;
+    text_field.text_y = 32;
+    strcpy(text_field_text, text);
+    mouse_y = 40;
+    for (mode = 0; mode < 4; mode++) { /* bit 0: vector_ui, bit 1: modern_fonts */
+        set_option(OPTION_VECTOR_UI, mode & 1);
+        set_option(OPTION_MODERN_FONTS, mode >> 1);
+        wrong = 0;
+        for (letter = 0; letter <= (int)strlen(text); letter++) {
+            int left = WIDTH, right = 0, pass;
+            if (mode == 0) { /* the original adds up the letters of its own font */
+                left = 25 * 2;
+                for (i = 0; i < letter; i++) {
+                    left += 2 * label_letter_width(text[i]);
+                }
+                right = left + 2;
+            }
+            for (pass = 0; mode != 0 && pass < 2; pass++) {
+                text_field.cursor = letter;
+                hud_clear((HWND)(INT_PTR)main_window);
+                draw_text_field((char *)text, pass == 0 ? 1 : 5);
+                memset(pixels, 0, WIDTH * HEIGHT * sizeof(DWORD));
+                hud_render((HWND)(INT_PTR)main_window, dc, pixels, WIDTH, HEIGHT, &shown, 640, 460, 0);
+                GdiFlush();
+                if (pass == 0) {
+                    memcpy(plain, pixels, WIDTH * HEIGHT * sizeof(DWORD));
+                }
+            }
+            for (i = 0; mode != 0 && i < WIDTH * HEIGHT; i++) {
+                if (pixels[i] != plain[i]) {
+                    left = min(left, i % WIDTH);
+                    right = max(right, i % WIDTH + 1);
+                }
+            }
+            mouse_x = (left + right) / 4;
+            text_field.cursor = 99;
+            place_text_cursor();
+            wrong += (int)text_field.cursor != letter;
+        }
+        same(wrong, 0, mode == 0 ? "a click finds the letter in the original font"
+                     : mode == 1 ? "a click on the caret finds its letter with vector_ui alone"
+                     : mode == 2 ? "with modern_fonts alone" : "and with both");
+        same(draw_label("Options", 100, 100, 0, 7, 6), mode >> 1, "the font of a label underlines its hotkey");
+    }
+    same(underlined_letter("Options", label_letter_width('O'), 6), 1, "the letter of an underline is found by its place");
+    same(underlined_letter("Options", 0, 0), -1, "and none without an underline");
+
+    hud_close_window((HWND)(INT_PTR)main_window);
+    free((void *)framebuffer);
+    free((void *)saved_screen);
+    free(plain);
+    main_window = kept_window;
+    framebuffer = kept_framebuffer;
+    saved_screen = kept_saved;
+    mouse_x = kept_x;
+    mouse_y = kept_y;
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    DeleteFileA(ini);
+}
+
 static void check_functions(void)
 {
     new_game(1);
@@ -803,6 +897,7 @@ static void check_functions(void)
     check_rating_texts();
     check_stars(); /* late: from here on the options are those of a new player */
     check_strip_over_panel();
+    check_text_field();
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */

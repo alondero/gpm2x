@@ -136,7 +136,12 @@ void hud_add_shaded_box(HWND window, int x, int y, int width, int height, int sh
 void hud_drawn_on_page(HWND window, int x, int y, int width, int height, const unsigned char *pixels, int pitch, int step);
 void hud_add_bevel(HWND window, int left, int top, int right, int bottom, int dark_colour, int light_colour, int inset);
 void hud_add_text_field(HWND window, int left, int top, int right, int bottom, int inset, int has_border, int has_bg,
-                        const char *text, int text_x, int text_y, int has_cursor, int cursor_x, int cursor_w);
+                        const char *text, int text_x, int text_y, int cursor); /* letters before the caret, -1: none */
+/* The text and the caret alone, with modern_fonts, for a box that the game draws itself. */
+void hud_add_field_text(HWND window, int left, int top, int right, int bottom, const char *text, int text_x, int text_y,
+                        int cursor);
+/* The letter of such a text at x, all in pixels of the page; the length of the text behind its end. */
+int hud_field_letter_at(HWND window, int left, int right, const char *text, int text_x, int x);
 void hud_add_stat_bar(HWND window, int x, int y, int width, int height, int fill_milli, int right_to_left, int style,
                       int colour1, int colour2, int has_frame, const char *label, int label_x, int label_y);
 void hud_add_tooltip(HWND window, int x, int y, int width, int height, const char *text);

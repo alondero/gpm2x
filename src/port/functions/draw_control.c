@@ -3,9 +3,11 @@
  * Changed: when OPTION_VECTOR_UI is enabled, renders translucent glass push buttons,
  * toggle/checkbox buttons, 20x20 +/-/reset controls, and crisp HD bevel/focus frames
  * on picture buttons via hud.c at native window resolution.
+ * With OPTION_MODERN_FONTS, the line under the hotkey of a label is where that font has the letter.
  */
 #include "control.h"
 #include "../hud_bridge.h"
+#include "../labels.h"
 
 extern char race_button_pictures[];
 extern char page_text[];
@@ -27,24 +29,6 @@ extern int refresh_area();
 extern int show_area();
 extern int draw_red_button();
 extern int draw_page_text_field();
-extern int label_letter_width(unsigned char);
-
-static int underline_char_index(const char *label, int underline_x, int underline_w)
-{
-    int acc = 0, idx = 0;
-
-    if (label == 0 || underline_w <= 0) {
-        return -1;
-    }
-    while (label[idx] != 0) {
-        if (acc >= underline_x) {
-            return idx;
-        }
-        acc += label_letter_width((unsigned char)label[idx]);
-        idx++;
-    }
-    return -1;
-}
 
 void draw_control(int control, int flags)
 {
@@ -60,6 +44,7 @@ void draw_control(int control, int flags)
     int f;
     int x_2;
     int j;
+    int underlined = 0;
     int vec = option(OPTION_VECTOR_UI);
     void *hwnd = hud_current_window_handle();
 
@@ -172,7 +157,7 @@ void draw_control(int control, int flags)
                     if (page_controls[control].type == 2) {
                         hud_add_toggle_button(hwnd, f, h, 0x20, 0x1a, (flags & 0x40) != 0, dimmed,
                             lbl, f + 0x28, h + 8,
-                            underline_char_index(lbl, page_controls[control].underline_x, page_controls[control].underline_width),
+                            underlined_letter(lbl, page_controls[control].underline_x, page_controls[control].underline_width),
                             page_controls[control].underline_width);
                     }
                     else {
@@ -180,7 +165,7 @@ void draw_control(int control, int flags)
                         hud_add_glass_button(hwnd, f, h, bw, 0x1a, (flags & 0x40) != 0,
                             focused_control == control, dimmed, lbl,
                             page_controls[control].text_x, page_controls[control].top + 8, 0xb,
-                            underline_char_index(lbl, page_controls[control].underline_x, page_controls[control].underline_width),
+                            underlined_letter(lbl, page_controls[control].underline_x, page_controls[control].underline_width),
                             page_controls[control].underline_width, 1);
                     }
                     if ((flags & 4) == 0) {
@@ -235,13 +220,15 @@ void draw_control(int control, int flags)
             text_colour = 0xb;
             if (page_controls[control].type == 2) {
                 x_2 += 0x28;
-                draw_text((int)(page_text + control * 0x32), x_2, h + 8, 0xb);
+                underlined = draw_label(page_text + control * 0x32, x_2, h + 8, 0xb,
+                    page_controls[control].underline_x, page_controls[control].underline_width);
             }
             else {
                 x_2 = page_controls[control].text_x + flag_a;
-                draw_text((int)(page_text + control * 0x32), x_2, page_controls[control].top + flag_2 + 8, 0xb);
+                underlined = draw_label(page_text + control * 0x32, x_2, page_controls[control].top + flag_2 + 8, 0xb,
+                    page_controls[control].underline_x, page_controls[control].underline_width);
             }
-            if (page_controls[control].underline_width != 0) {
+            if (!underlined && page_controls[control].underline_width != 0) {
                 draw_line(page_controls[control].underline_x + x_2 - 1, page_controls[control].top + flag_2 + 0x13, page_controls[control].underline_width + page_controls[control].underline_x + x_2 - 1, page_controls[control].top + flag_2 + 0x13, 0xa);
                 draw_line(page_controls[control].underline_x + x_2, page_controls[control].top + flag_2 + 0x14, page_controls[control].underline_width + page_controls[control].underline_x + x_2, page_controls[control].top + flag_2 + 0x14, 0xb);
             }
