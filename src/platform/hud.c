@@ -14,6 +14,8 @@
 #define HUD_SAVE_DEPTH 4
 #define FONT_CACHE_SIZE 64
 #define MAX_MENU_ROWS 16
+#define PAGE_WIDTH 640
+#define PAGE_HEIGHT 460
 
 enum hud_item_kind {
     HUD_ITEM_TEXT = 1,
@@ -70,6 +72,7 @@ struct hud_snapshot {
     int count;
     int capacity;
     struct hud_item *items;
+    unsigned char *on_top; /* for each pixel of the page: drawn after the box or panel there; NULL while there are none */
     struct hud_topbar_state topbar;
 };
 
@@ -78,6 +81,7 @@ struct hud_surface {
     int count;
     int capacity;
     struct hud_item *items;
+    unsigned char *on_top; /* for each pixel of the page: drawn after the box or panel there; NULL while there are none */
     struct hud_topbar_state topbar;
     struct hud_snapshot saved_screen;
     int area_depth;
@@ -90,6 +94,7 @@ struct hud_surface {
     int shown_hover_y;
     int shown_has_hover;
     int shown_options;
+    RECT on_top_changed; /* part of the page where on_top may differ from what the window shows */
 };
 
 struct font_entry {
@@ -377,8 +382,79 @@ static int ensure_items(struct hud_item **items, int *capacity, int needed)
     return 1;
 }
 
+/* Pixels of the page on top of boxes ------------------------------------------------------------------------------ */
+
+static int clip_to_page(int *x, int *y, int *right, int *bottom)
+{
+    *x = clamp_int(*x, 0, PAGE_WIDTH);
+    *y = clamp_int(*y, 0, PAGE_HEIGHT);
+    *right = clamp_int(*right, 0, PAGE_WIDTH);
+    *bottom = clamp_int(*bottom, 0, PAGE_HEIGHT);
+    return *x < *right && *y < *bottom;
+}
+
+/* Without `from` there are no marks. */
+static void copy_all_on_top(unsigned char **to, const unsigned char *from)
+{
+    if (from == NULL) {
+        free(*to);
+        *to = NULL;
+        return;
+    }
+    if (*to == NULL) {
+        *to = (unsigned char *)malloc(PAGE_WIDTH * PAGE_HEIGHT);
+    }
+    if (*to != NULL) {
+        memcpy(*to, from, PAGE_WIDTH * PAGE_HEIGHT);
+    }
+}
+
+static void on_top_has_changed(struct hud_surface *s, int left, int top, int right, int bottom)
+{
+    RECT part, both;
+
+    SetRect(&part, left, top, right, bottom);
+    UnionRect(&both, &s->on_top_changed, &part);
+    s->on_top_changed = both;
+}
+
+/* Makes the marks of the whole page those of `from`. */
+static void replace_on_top(struct hud_surface *s, const unsigned char *from)
+{
+    if (s->on_top != NULL || from != NULL) {
+        copy_all_on_top(&s->on_top, from);
+        on_top_has_changed(s, 0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+    }
+}
+
+/* Makes the marks of a rectangle those of `from`; without `from` there are none. */
+static void replace_part_on_top(struct hud_surface *s, const unsigned char *from, int x, int y, int width, int height)
+{
+    static const unsigned char none[PAGE_WIDTH];
+    int right = x + width, bottom = y + height;
+
+    if ((s->on_top == NULL && from == NULL) || !clip_to_page(&x, &y, &right, &bottom)) {
+        return;
+    }
+    if (s->on_top == NULL) {
+        s->on_top = (unsigned char *)calloc(PAGE_WIDTH, PAGE_HEIGHT);
+        if (s->on_top == NULL) {
+            return;
+        }
+    }
+    for (; y < bottom; y++) {
+        unsigned char *row = s->on_top + y * PAGE_WIDTH + x;
+        const unsigned char *source = from != NULL ? from + y * PAGE_WIDTH + x : none;
+        if (memcmp(row, source, (size_t)(right - x)) != 0) {
+            memcpy(row, source, (size_t)(right - x));
+            on_top_has_changed(s, x, y, right, y + 1);
+        }
+    }
+}
+
 static void free_snapshot(struct hud_snapshot *snap)
 {
+    free(snap->on_top);
     free(snap->items);
     memset(snap, 0, sizeof(*snap));
 }
@@ -390,6 +466,7 @@ void hud_close_window(HWND window)
 
     if (s != NULL) {
         free(s->items);
+        free(s->on_top);
         free_snapshot(&s->saved_screen);
         free_snapshot(&s->shown);
         for (i = 0; i < HUD_SAVE_DEPTH; i++) {
@@ -411,6 +488,7 @@ void hud_clear(HWND window)
         return;
     }
     s->count = 0;
+    replace_on_top(s, NULL);
     s->topbar.mode = HUD_TOPBAR_NONE;
     s->topbar.open_menu = 0;
     s->topbar.highlighted_row = -1;
@@ -445,7 +523,8 @@ static int item_covered_by_rect(const struct hud_item *it, int rx, int ry, int r
     return 0;
 }
 
-void hud_clear_rect(HWND window, int x, int y, int width, int height)
+/* Takes away the items that a new one replaces. What the game drew into its page there stays. */
+static void remove_items(HWND window, int x, int y, int width, int height)
 {
     struct hud_surface *s;
     int i, out = 0;
@@ -468,6 +547,7 @@ void hud_clear_rect(HWND window, int x, int y, int width, int height)
             s->topbar.open_menu = 0;
         }
         s->count = 0;
+        replace_on_top(s, NULL);
         return;
     }
     for (i = 0; i < s->count; i++) {
@@ -479,6 +559,16 @@ void hud_clear_rect(HWND window, int x, int y, int width, int height)
         }
     }
     s->count = out;
+}
+
+void hud_clear_rect(HWND window, int x, int y, int width, int height)
+{
+    struct hud_surface *s = find_surface(window, 0);
+
+    remove_items(window, x, y, width, height);
+    if (s != NULL) {
+        replace_part_on_top(s, NULL, x, y, width, height);
+    }
 }
 
 void hud_save_screen(HWND window)
@@ -500,6 +590,7 @@ void hud_save_screen(HWND window)
     if (s->count > 0) {
         memcpy(s->saved_screen.items, s->items, (size_t)s->count * sizeof(s->items[0]));
     }
+    copy_all_on_top(&s->saved_screen.on_top, s->on_top);
     s->saved_screen.topbar = s->topbar;
 }
 
@@ -521,6 +612,7 @@ void hud_restore_screen(HWND window)
     if (s->count > 0) {
         memcpy(s->items, s->saved_screen.items, (size_t)s->count * sizeof(s->items[0]));
     }
+    replace_on_top(s, s->saved_screen.on_top);
     s->topbar = s->saved_screen.topbar;
     s->topbar.open_menu = 0;
     s->topbar.highlighted_row = -1;
@@ -542,6 +634,7 @@ void hud_restore_area(HWND window, int x, int y, int width, int height)
     if (!s->saved_screen.valid) {
         return;
     }
+    replace_part_on_top(s, s->saved_screen.on_top, x, y, width + 1, height + 1);
     for (i = 0; i < s->saved_screen.count && s->count < HUD_MAX_ITEMS; i++) {
         if (item_covered_by_rect(&s->saved_screen.items[i], x, y, width + 1, height + 1)) {
             if (!ensure_items(&s->items, &s->capacity, s->count + 1)) {
@@ -584,6 +677,7 @@ void hud_save_area(HWND window, int x, int y, int width, int height)
     if (s->count > 0) {
         memcpy(slot->items, s->items, (size_t)s->count * sizeof(s->items[0]));
     }
+    copy_all_on_top(&slot->on_top, s->on_top);
     slot->topbar = s->topbar;
 }
 
@@ -610,6 +704,7 @@ void hud_restore_saved_area(HWND window)
     if (s->count > 0) {
         memcpy(s->items, slot->items, (size_t)s->count * sizeof(s->items[0]));
     }
+    replace_on_top(s, slot->on_top);
     s->topbar.mode = slot->topbar.mode;
     s->topbar.open_menu = 0;
     s->topbar.highlighted_row = -1;
@@ -807,6 +902,64 @@ int hud_dropdown_is_open(HWND window)
     return s != NULL && s->topbar.open_menu > 0 && s->topbar.row_count > 0;
 }
 
+/* Boxes and panels that the game draws on ------------------------------------------------------------------------- */
+
+static int is_box(const struct hud_item *it)
+{
+    return it->kind == HUD_ITEM_PANEL_BOX || it->kind == HUD_ITEM_SHADED_BOX;
+}
+
+static void cover_page(HWND window, const struct hud_item *it)
+{
+    struct hud_surface *s = find_surface(window, 0);
+
+    if (s != NULL) {
+        replace_part_on_top(s, NULL, it->x, it->y, it->w, it->h);
+    }
+}
+
+void hud_drawn_on_page(HWND window, int x, int y, int width, int height, const unsigned char *pixels, int pitch, int step)
+{
+    struct hud_surface *s;
+    int left = x, top = y, right = x + width, bottom = y + height;
+    int i, column, row, k;
+
+    if (!option(OPTION_VECTOR_UI) || !option(OPTION_MODERN_FONTS) || !clip_to_page(&left, &top, &right, &bottom)) {
+        return;
+    }
+    s = find_surface(window, 0);
+    if (s == NULL) {
+        return;
+    }
+    for (i = 0; i < s->count; i++) {
+        const struct hud_item *it = &s->items[i];
+        if (is_box(it) && left < it->x + it->w && right > it->x && top < it->y + it->h && bottom > it->y) {
+            break;
+        }
+    }
+    if (i == s->count) {
+        return; /* nothing there to be on top of, as for all of the race */
+    }
+    if (s->on_top == NULL) {
+        s->on_top = (unsigned char *)calloc(PAGE_WIDTH, PAGE_HEIGHT);
+        if (s->on_top == NULL) {
+            return;
+        }
+    }
+    for (row = top; row < bottom; row++) {
+        for (column = left; column < right; column++) {
+            int drawn = pixels == NULL;
+            for (k = 0; k < step && !drawn; k++) {
+                drawn = pixels[(row - y) * pitch + (column - x) * step + k] != 0;
+            }
+            if (drawn && !s->on_top[row * PAGE_WIDTH + column]) {
+                s->on_top[row * PAGE_WIDTH + column] = 1;
+                on_top_has_changed(s, column, row, column + 1, row + 1);
+            }
+        }
+    }
+}
+
 /* Primitive recorders --------------------------------------------------------------------------------------------- */
 
 void hud_add_text(HWND window, const char *text, int x, int y, int orig_width, int font, int palette_colour,
@@ -840,7 +993,7 @@ void hud_add_pitboard_text(HWND window, const char *text, int x, int y, int widt
     if (text == NULL || text[0] == '\0') {
         return;
     }
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_PITBOARD);
     if (it == NULL) {
         return;
@@ -858,7 +1011,7 @@ void hud_add_glass_button(HWND window, int x, int y, int width, int height, int 
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_GLASS_BUTTON);
     if (it == NULL) {
         return;
@@ -881,7 +1034,7 @@ void hud_add_toggle_button(HWND window, int x, int y, int width, int height, int
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_TOGGLE_BUTTON);
     if (it == NULL) {
         return;
@@ -902,7 +1055,7 @@ void hud_add_small_button(HWND window, int x, int y, int width, int height, int 
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_SMALL_BUTTON);
     if (it == NULL) {
         return;
@@ -919,7 +1072,7 @@ void hud_add_dropdown_button(HWND window, int x, int y, int width, int height, c
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_DROPDOWN_BUTTON);
     if (it == NULL) {
         return;
@@ -935,7 +1088,7 @@ void hud_add_car_strip(HWND window, int x, int y, int width, int height)
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_CAR_STRIP);
     if (it == NULL) {
         return;
@@ -950,7 +1103,7 @@ void hud_add_picture_frame(HWND window, int x, int y, int width, int height, int
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_PICTURE_FRAME);
     if (it == NULL) {
         return;
@@ -966,7 +1119,7 @@ void hud_add_panel_box(HWND window, int x, int y, int width, int height, const c
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_PANEL_BOX);
     if (it == NULL) {
         return;
@@ -975,6 +1128,7 @@ void hud_add_panel_box(HWND window, int x, int y, int width, int height, const c
     it->y = y;
     it->w = width;
     it->h = height;
+    cover_page(window, it);
     copy_str(it->text, sizeof(it->text), title);
 }
 
@@ -983,7 +1137,7 @@ void hud_add_shaded_box(HWND window, int x, int y, int width, int height, int sh
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_SHADED_BOX);
     if (it == NULL) {
         return;
@@ -992,6 +1146,7 @@ void hud_add_shaded_box(HWND window, int x, int y, int width, int height, int sh
     it->y = y;
     it->w = width;
     it->h = height;
+    cover_page(window, it);
     it->a = shade;
     it->b = has_border ? 1 : 0;
     it->rgb1 = hud_palette_rgb(border_light_colour);
@@ -1023,7 +1178,7 @@ void hud_add_text_field(HWND window, int left, int top, int right, int bottom, i
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, left, top, right - left + 1, bottom - top + 1);
+    remove_items(window, left, top, right - left + 1, bottom - top + 1);
     it = append_item(window, HUD_ITEM_TEXT_FIELD);
     if (it == NULL) {
         return;
@@ -1045,7 +1200,7 @@ void hud_add_stat_bar(HWND window, int x, int y, int width, int height, int fill
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x - 2, y - 2, width + 4, height + 4);
+    remove_items(window, x - 2, y - 2, width + 4, height + 4);
     it = append_item(window, HUD_ITEM_STAT_BAR);
     if (it == NULL) {
         return;
@@ -1072,7 +1227,7 @@ void hud_add_tooltip(HWND window, int x, int y, int width, int height, const cha
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_TOOLTIP);
     if (it == NULL) {
         return;
@@ -1088,7 +1243,7 @@ void hud_add_menu_row(HWND window, int x, int y, int width, int height, int sele
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    remove_items(window, x, y, width, height);
     it = append_item(window, HUD_ITEM_MENU_ROW);
     if (it == NULL) {
         return;
@@ -1870,6 +2025,64 @@ static void render_topbar(struct hud_topbar_state *tb, HDC dc, DWORD *px, int cw
     SelectObject(dc, old_font);
 }
 
+/* The page as it was under a box, to bring back what the game drew on the box. */
+struct page_part {
+    int left, top, right, bottom; /* in the picture, inside drawn_part */
+    DWORD *pixels;                /* NULL if nothing lies on the box */
+};
+
+static void keep_page_part(struct page_part *part, const unsigned char *on_top, const struct hud_item *it,
+                           const DWORD *px, int w, int x0, int y0, int x1, int y1)
+{
+    int x = it->x, y = it->y, right = it->x + it->w, bottom = it->y + it->h;
+    int row, width;
+
+    memset(part, 0, sizeof(*part));
+    if (on_top == NULL || !clip_to_page(&x, &y, &right, &bottom)) {
+        return;
+    }
+    while (y < bottom && memchr(on_top + y * PAGE_WIDTH + x, 1, (size_t)(right - x)) == NULL) {
+        y++;
+    }
+    part->left = clamp_int(x0, drawn_part.left, drawn_part.right);
+    part->top = clamp_int(y0, drawn_part.top, drawn_part.bottom);
+    part->right = clamp_int(x1, drawn_part.left, drawn_part.right);
+    part->bottom = clamp_int(y1, drawn_part.top, drawn_part.bottom);
+    width = part->right - part->left;
+    if (y == bottom || width <= 0 || part->bottom <= part->top) {
+        return;
+    }
+    part->pixels = (DWORD *)malloc((size_t)width * (size_t)(part->bottom - part->top) * sizeof(DWORD));
+    if (part->pixels == NULL) {
+        return;
+    }
+    for (row = part->top; row < part->bottom; row++) {
+        memcpy(part->pixels + (row - part->top) * width, px + row * w + part->left, (size_t)width * sizeof(DWORD));
+    }
+}
+
+static void bring_back_page_part(struct page_part *part, const unsigned char *on_top, DWORD *px, int w,
+                                 const RECT *shown, int game_w, int game_h)
+{
+    int shown_w = shown->right - shown->left, shown_h = shown->bottom - shown->top;
+    int x, y, width = part->right - part->left;
+
+    if (part->pixels == NULL) {
+        return;
+    }
+    for (y = part->top; y < part->bottom; y++) {
+        int page_y = clamp_int((2 * (y - shown->top) + 1) * game_h / (2 * shown_h), 0, PAGE_HEIGHT - 1);
+        for (x = part->left; x < part->right; x++) {
+            int page_x = clamp_int((2 * (x - shown->left) + 1) * game_w / (2 * shown_w), 0, PAGE_WIDTH - 1);
+            if (on_top[page_y * PAGE_WIDTH + page_x]) {
+                px[y * w + x] = part->pixels[(y - part->top) * width + x - part->left];
+            }
+        }
+    }
+    free(part->pixels);
+    part->pixels = NULL;
+}
+
 /* Main Compositor ------------------------------------------------------------------------------------------------- */
 
 static int is_hovered(const struct hud_item *it, int has_hover, int x, int y)
@@ -1973,6 +2186,15 @@ int hud_changed_parts(HWND window, const RECT *shown, int game_w, int game_h, RE
             }
         }
     }
+    if (!IsRectEmpty(&s->on_top_changed)) {
+        const RECT *changed = &s->on_top_changed;
+        if (count == most) {
+            return -1;
+        }
+        SetRect(&parts[count++], shown->left + (int)floor(changed->left * sx) - 1,
+                shown->top + (int)floor(changed->top * sy) - 1, shown->left + (int)ceil(changed->right * sx) + 1,
+                shown->top + (int)ceil(changed->bottom * sy) + 1);
+    }
     return count;
 }
 
@@ -1996,6 +2218,7 @@ void hud_mark_shown(HWND window)
     s->shown_hover_x = s->hover_game_x;
     s->shown_hover_y = s->hover_game_y;
     s->shown_options = shown_options();
+    SetRectEmpty(&s->on_top_changed);
     s->shown.valid = 1;
 }
 
@@ -2093,6 +2316,8 @@ void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, i
             {
                 int hdr_h = round_i(26.0 * sy);
                 int sh = max(4, round_i(5.0 * sy));
+                struct page_part part;
+                keep_page_part(&part, s->on_top, it, pixels, client_w, x0, y0, x1, y1);
                 blend_shadow(pixels, client_w, client_h, x0, y0, x1, y1, sh, 125);
                 /* Frosted dark motorsport slate glass body. */
                 blend_vgrad(pixels, client_w, client_h, x0, y0 + hdr_h, x1, y1,
@@ -2103,6 +2328,7 @@ void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, i
                 /* Subtle specular sheen along header top and motorsport divider below header. */
                 blend_rect(pixels, client_w, client_h, x0 + t, y0 + t, x1 - t, y0 + t * 2, 210, 224, 240, 110);
                 blend_rect(pixels, client_w, client_h, x0 + t, y0 + hdr_h - t, x1 - t, y0 + hdr_h, 190, 42, 42, 200);
+                bring_back_page_part(&part, s->on_top, pixels, client_w, shown, game_w, game_h);
                 /* Crisp 3D outer metallic bevel. */
                 blend_frame(pixels, client_w, client_h, x0, y0, x1, y1, max(1, t),
                             215, 226, 240, 235, 16, 22, 30, 245);
@@ -2357,8 +2583,11 @@ void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, i
             }
             {
                 int alpha = it->a == 0 ? 225 : (it->a >= 0x700 ? 175 : 155);
+                struct page_part part;
+                keep_page_part(&part, s->on_top, it, pixels, client_w, x0, y0, x1, y1);
                 blend_vgrad(pixels, client_w, client_h, x0, y0, x1, y1,
                             14, 22, 32, alpha, 8, 14, 22, min(235, alpha + 18));
+                bring_back_page_part(&part, s->on_top, pixels, client_w, shown, game_w, game_h);
                 if (it->b) {
                     blend_frame(pixels, client_w, client_h, x0, y0, x1, y1, max(1, t),
                                 GetRValue(it->rgb1), GetGValue(it->rgb1), GetBValue(it->rgb1), 220,
