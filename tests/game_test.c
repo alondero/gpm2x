@@ -23,6 +23,7 @@
 #include <windows.h>
 
 #include "../src/modern/save.h"
+#include "../src/platform/hud.h"
 #include "../src/platform/options.h"
 #include "../src/port/career.h"
 #include "car.h"
@@ -56,7 +57,9 @@ extern unsigned char session_type, season_number;
 extern short track_points, track_path[], track_path_y[], first_finisher, laps_to_run, car_count, focus_car, race_index;
 extern short leader_lap, cars_finished, race_view_on;
 extern int control_count[], framebuffer, saved_screen, track_picture, panel_x, panel_y;
-extern int control_sheet_mono;
+extern int control_sheet_mono, main_window;
+void draw_panel_box(int x, int y, int tiles_across, int tiles_down, char *text);
+void draw_split(int x, int width, int unused);
 extern unsigned short race_flags;
 extern unsigned char race_speed, said_qualifying_opening;
 extern short ticks_between_cars, cars_on_track;
@@ -622,6 +625,55 @@ static void check_step_of_qualifying(void)
     session_over_ticks = over_before;
 }
 
+/* The original shades a strip over the box of a panel, title included, and writes the title at its left. The HD box has
+ * to go as well, or the title is there twice. Runs last, because it reads the options. */
+static void check_strip_over_panel(void)
+{
+    static const char ini[] = ".\\game_test_strip.ini";
+    enum { WIDTH = 640, HEIGHT = 460, GREY = 0x00808080 };
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), WIDTH, -HEIGHT, 1, 32, BI_RGB}};
+    RECT shown = {0, 0, WIDTH, HEIGHT};
+    HDC dc = CreateCompatibleDC(NULL);
+    DWORD *pixels = NULL;
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, (void **)&pixels, NULL, 0);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    int kept_window = main_window, kept_framebuffer = framebuffer, kept_saved = saved_screen;
+    int i, step, changed[2] = {0, 0};
+
+    SetEnvironmentVariableA("GPM2X_INI", ini);
+    load_options();
+    main_window = 0x12345;
+    framebuffer = (int)calloc(480, 640);
+    saved_screen = (int)calloc(480, 640);
+    draw_panel_box(15, 34, 19, 11, "CUSTOMISE: TEAMS"); /* as on the page Customise Teams */
+    for (step = 0; step < 2; step++) {
+        if (step == 1) {
+            draw_split(15 + 7, 19 * 32 - 14, 0);
+        }
+        for (i = 0; i < WIDTH * HEIGHT; i++) {
+            pixels[i] = GREY;
+        }
+        hud_render((HWND)(INT_PTR)main_window, dc, pixels, WIDTH, HEIGHT, &shown, WIDTH, HEIGHT, 0);
+        GdiFlush();
+        for (i = 0; i < WIDTH * HEIGHT; i++) {
+            changed[step] += pixels[i] != GREY;
+        }
+    }
+    check(changed[0] > 0, "a panel has an HD box");
+    same(changed[1], 0, "the strip of a page takes the HD box and its title away");
+
+    hud_close_window((HWND)(INT_PTR)main_window);
+    free((void *)framebuffer);
+    free((void *)saved_screen);
+    main_window = kept_window;
+    framebuffer = kept_framebuffer;
+    saved_screen = kept_saved;
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    DeleteFileA(ini);
+}
+
 static void check_functions(void)
 {
     new_game(1);
@@ -638,6 +690,7 @@ static void check_functions(void)
     check_texts();
     check_pit_lane();
     check_step_of_qualifying();
+    check_strip_over_panel();
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */
