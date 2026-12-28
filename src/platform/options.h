@@ -46,6 +46,7 @@ struct option_choice {
     const char *label;
     int value;
 };
+const char *option_section(enum option which); /* of gpm2x.ini */
 const char *option_label(enum option which);
 const struct option_choice *option_choices(enum option which);
 int option_needs_restart(enum option which);

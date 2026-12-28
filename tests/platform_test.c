@@ -14,6 +14,8 @@
 #include "mods.h"
 #include "network.h"
 #include "messages.h"
+#include "dialogs.h"
+#include "options_page.h"
 #include "options.h"
 #include "paint.h"
 #include "view.h"
@@ -1412,6 +1414,140 @@ static int ask(UINT flags, int key, int second_key)
 }
 
 /* Notices go by themselves and never stop the game; questions wait for an answer, as MessageBox did. */
+/* Dialogs --------------------------------------------------------------------------------------------------------- */
+
+static int file_step;
+static char typed_name[60];
+static int dialog_was_drawn, files_listed, asked_to_replace, page_was_modal;
+
+/* Answers the list of files: types a name or takes the first file, then presses the button. */
+static VOID CALLBACK answer_files(HWND unused, UINT message, UINT_PTR timer, DWORD time)
+{
+    HWND question = FindWindowA("gpm2x question", NULL), dialog = FindWindowA("#32770", NULL);
+
+    if (question != NULL) {
+        asked_to_replace++;
+        PostMessageA(question, WM_KEYDOWN, file_step == 2 ? VK_ESCAPE : VK_RETURN, 0);
+        file_step = 3;
+        return;
+    }
+    if (dialog == NULL || !IsWindowVisible(dialog)) {
+        return;
+    }
+    if (file_step == 3) {
+        PostMessageA(dialog, WM_COMMAND, IDCANCEL, 0);
+        return;
+    }
+    dialog_was_drawn = dialog_is_drawn(dialog);
+    files_listed = (int)SendDlgItemMessageA(dialog, FILE_LIST, LB_GETCOUNT, 0, 0);
+    if (typed_name[0] != 0) {
+        SetDlgItemTextA(dialog, FILE_NAME, typed_name);
+    }
+    PostMessageA(dialog, WM_COMMAND, IDOK, 0);
+}
+
+static int choose(HWND owner, int is_save, const char *typed, int step, char *path, char *title)
+{
+    OPENFILENAMEA wanted = {0};
+    UINT_PTR timer;
+    int result;
+
+    wanted.lStructSize = sizeof(wanted);
+    wanted.hwndOwner = owner;
+    wanted.lpstrFile = path;
+    wanted.nMaxFile = MAX_PATH;
+    wanted.lpstrFileTitle = title;
+    wanted.nMaxFileTitle = 60;
+    wanted.lpstrDefExt = "*.gps                 "; /* as set_file_filters gives it */
+    snprintf(typed_name, sizeof(typed_name), "%s", typed);
+    file_step = step;
+    asked_to_replace = 0;
+    timer = SetTimer(NULL, 0, 30, answer_files);
+    result = is_save ? dialog_GetSaveFileNameA(&wanted) : dialog_GetOpenFileNameA(&wanted);
+    KillTimer(NULL, timer);
+    return result;
+}
+
+static int page_keys[8], page_key;
+
+static VOID CALLBACK press_on_page(HWND unused, UINT message, UINT_PTR timer, DWORD time)
+{
+    HWND page = FindWindowA("gpm2x settings", NULL);
+
+    if (page != NULL && page_keys[page_key] != 0) {
+        page_was_modal = !IsWindowEnabled(view_main_window());
+        PostMessageA(page, WM_KEYDOWN, page_keys[page_key++], 0);
+    }
+}
+
+static void check_dialogs(void)
+{
+    WNDCLASSA description = {0};
+    char kept[MAX_PATH], folder[MAX_PATH], path[MAX_PATH], other[MAX_PATH], title[60];
+    HWND window;
+    HANDLE file;
+    UINT_PTR timer;
+    int scale;
+
+    DeleteFileA(settings_file());
+    load_options();
+    description.lpfnWndProc = DefWindowProcA;
+    description.lpszClassName = "dialogs test";
+    description.hInstance = GetModuleHandleA(NULL);
+    RegisterClassA(&description);
+    window = CreateWindowExA(0, "dialogs test", "", WS_POPUP | WS_VISIBLE, 0, 0, 640, 460, NULL, NULL, description.hInstance, NULL);
+    view_open(window, 0, 640, 460);
+    SetForegroundWindow(window);
+    GetCurrentDirectoryA(MAX_PATH, kept);
+    CreateDirectoryA("dialogs_test", NULL);
+    SetCurrentDirectoryA("dialogs_test");
+    GetCurrentDirectoryA(MAX_PATH, folder);
+    DeleteFileA("Monza.gps");
+    file = CreateFileA("notes.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    CloseHandle(file);
+
+    strcpy(path, "*.gps");
+    check(choose(window, 1, "Monza.GPS", 0, path, title) && dialog_was_drawn, "the list of files gives a name to save");
+    snprintf(other, sizeof(other), "%s\\Monza.gps", folder);
+    check(lstrcmpiA(path, other) == 0 && strcmp(title, "Monza.gps") == 0, "with its folder and one extension");
+    check(IsWindowEnabled(window) && files_listed == 0, "other files are not in the list, and the game goes on");
+    file = CreateFileA("Monza.gps", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    CloseHandle(file);
+    strcpy(path, "*.gps");
+    check(!choose(window, 1, "monza", 2, path, title) && asked_to_replace == 1 && strcmp(path, "*.gps") == 0,
+          "a file is not replaced when the player says no");
+    check(choose(window, 1, "monza", 1, path, title) && asked_to_replace == 1, "and replaced after a yes");
+    strcpy(path, "*.gps");
+    check(!choose(window, 1, "..\\monza", 2, path, title) && asked_to_replace == 1, "a name with a folder in it is refused");
+    strcpy(path, "*.gps");
+    check(choose(window, 0, "", 0, path, title) && files_listed == 1 && lstrcmpiA(path, other) == 0, "the list opens the newest file");
+    DeleteFileA("Monza.gps");
+    DeleteFileA("notes.txt");
+    SetCurrentDirectoryA(kept);
+    RemoveDirectoryA(folder);
+
+    /* The options as a page of the game */
+    check(settings_next_value(OPTION_MODERN_MESSAGES, 1) == 0 && settings_next_value(OPTION_MODERN_MESSAGES, -1) == 0,
+          "a switch goes to its other side");
+    scale = option_choices(OPTION_SCALE)[0].value;
+    set_option(OPTION_SCALE, scale);
+    check(settings_next_value(OPTION_SCALE, -1) == scale && settings_next_value(OPTION_SCALE, 1) == option_choices(OPTION_SCALE)[1].value,
+          "a row of choices ends at its first");
+    page_keys[0] = VK_RIGHT;
+    page_keys[1] = VK_LEFT;
+    page_keys[2] = VK_RIGHT;
+    page_keys[3] = VK_ESCAPE;
+    timer = SetTimer(NULL, 0, 30, press_on_page);
+    check(show_settings_page(window) && page_was_modal, "the page of options opens, and the game waits");
+    KillTimer(NULL, timer);
+    check(IsWindowEnabled(window) && chosen_option(OPTION_SCALE) == option_choices(OPTION_SCALE)[1].value, "its keys change an option");
+    set_option(OPTION_MODERN_MESSAGES, 0);
+    check(!show_settings_page(window), "with the option off, the page of Windows stays");
+    SetWindowLongA(window, GWL_WNDPROC, (LONG)(LONG_PTR)view_main_proc);
+    DestroyWindow(window);
+    DeleteFileA(settings_file());
+}
+
 static void check_messages(void)
 {
     WNDCLASSA description = {0};
@@ -1490,6 +1626,7 @@ int main(int count, char **arguments)
     check_hud_parts();
     check_icons();
     check_messages();
+    check_dialogs();
     check_mixer();
     check_paint();
     check_pace();

@@ -31,6 +31,9 @@
 /* Questions of the game, drawn by the port (src/platform/messages.c). */
 #define MessageBoxA message_MessageBoxA
 
+#define GetSaveFileNameA dialog_GetSaveFileNameA /* src/platform/dialogs.c */
+#define GetOpenFileNameA dialog_GetOpenFileNameA
+
 /* Mods may have the file (src/platform/mods.c). */
 #define _lopen mod_lopen
 

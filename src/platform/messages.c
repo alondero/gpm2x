@@ -8,7 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "hud.h"
+#include "card.h"
+#include "dialogs.h"
 #include "messages.h"
 #include "options.h"
 #include "view.h"
@@ -20,23 +21,6 @@
 #define TICK 16 /* milliseconds */
 #define FADE 180
 #define BUTTONS 2
-
-/* 0xRRGGBB, as in the memory of a picture */
-#define CARD_COLOUR 0x141B27
-#define EDGE_COLOUR 0x3A4A62
-#define GOLD 0xFFDE3C
-#define DARK 0x12161C
-#define WHITE 0xF8FAFC
-#define GREY 0xAEB9C8
-#define BUTTON_COLOUR 0x2A374A
-
-struct picture {
-    HDC dc;
-    HBITMAP bitmap;
-    HGDIOBJ old;
-    DWORD *pixels;
-    int width, height;
-};
 
 struct notice {
     HWND window;
@@ -67,189 +51,6 @@ static UINT_PTR timer;
 static DWORD last_tick;
 static int questions_open;
 
-/* Drawing --------------------------------------------------------------------------------------------------------- */
-
-static void free_picture(struct picture *picture)
-{
-    if (picture->dc != NULL) {
-        SelectObject(picture->dc, picture->old);
-        DeleteDC(picture->dc);
-    }
-    if (picture->bitmap != NULL) {
-        DeleteObject(picture->bitmap);
-    }
-    memset(picture, 0, sizeof(*picture));
-}
-
-static int make_picture(struct picture *picture, int width, int height)
-{
-    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
-
-    memset(picture, 0, sizeof(*picture));
-    picture->dc = CreateCompatibleDC(NULL);
-    picture->bitmap = CreateDIBSection(NULL, &info, DIB_RGB_COLORS, (void **)&picture->pixels, NULL, 0);
-    if (picture->dc == NULL || picture->bitmap == NULL) {
-        free_picture(picture);
-        return 0;
-    }
-    picture->old = SelectObject(picture->dc, picture->bitmap);
-    picture->width = width;
-    picture->height = height;
-    SetBkMode(picture->dc, TRANSPARENT);
-    return 1;
-}
-
-static COLORREF gdi_colour(DWORD colour)
-{
-    return RGB(colour >> 16 & 255, colour >> 8 & 255, colour & 255);
-}
-
-/* How far a pixel is outside of a rectangle with round corners; negative inside. */
-static double distance(const RECT *area, double radius, int x, int y)
-{
-    double half_width = (area->right - area->left) / 2.0, half_height = (area->bottom - area->top) / 2.0;
-    double dx = fabs(x + 0.5 - area->left - half_width) - half_width + radius;
-    double dy = fabs(y + 0.5 - area->top - half_height) - half_height + radius;
-
-    if (dx > 0 && dy > 0) {
-        return sqrt(dx * dx + dy * dy) - radius;
-    }
-    return (dx > dy ? dx : dy) - radius;
-}
-
-static DWORD blend(DWORD under, DWORD over, int share) /* share of 256 */
-{
-    DWORD red_blue = ((under & 0xFF00FF) * (256 - share) + (over & 0xFF00FF) * share) >> 8;
-    DWORD green = ((under & 0x00FF00) * (256 - share) + (over & 0x00FF00) * share) >> 8;
-
-    return (red_blue & 0xFF00FF) | (green & 0x00FF00);
-}
-
-/* A rectangle with round corners; soft is the width of the edge over which it fades out, for a shadow. */
-static void fill_round(struct picture *picture, const RECT *area, double radius, double soft, DWORD colour, int share)
-{
-    int reach = (int)soft + 1, x, y;
-
-    for (y = max(0, area->top - reach); y < min(picture->height, area->bottom + reach); y++) {
-        DWORD *row = picture->pixels + y * picture->width;
-
-        for (x = max(0, area->left - reach); x < min(picture->width, area->right + reach); x++) {
-            double cover = soft > 0 ? 1 - distance(area, radius, x, y) / soft : 0.5 - distance(area, radius, x, y);
-
-            if (cover > 0) {
-                cover = min(cover, 1.0);
-                row[x] = blend(row[x], colour, (int)((soft > 0 ? cover * cover : cover) * share));
-            }
-        }
-    }
-}
-
-static void fill_framed(struct picture *picture, const RECT *area, double radius, int line, DWORD colour, DWORD edge)
-{
-    RECT inner = *area;
-
-    GdiFlush();
-    fill_round(picture, area, radius, 0, edge, 256);
-    InflateRect(&inner, -line, -line);
-    fill_round(picture, &inner, radius - line, 0, colour, 256);
-}
-
-static HFONT make_font(int height, int weight)
-{
-    return CreateFontA(-max(height, 8), 0, 0, 0, weight, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_TT_PRECIS,
-                       CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, hud_font_face());
-}
-
-static int scaled(int measure, int percent)
-{
-    return MulDiv(measure, percent, 100);
-}
-
-/* Draws the text line by line, or only measures it, and returns its height. What follows an empty line is less
- * important and grey. A line with a tab is an entry of a list: its key, and what the key does. */
-static int lay_out_text(HDC dc, const char *text, int left, int top, int width, int percent, int size, int is_drawn)
-{
-    int is_list = strchr(text, '\t') != NULL, y = top, is_first_part = 1;
-    HFONT font = make_font(scaled(size, percent), FW_NORMAL);
-    HGDIOBJ old = SelectObject(dc, font);
-    const UINT flags = DT_WORDBREAK | DT_NOPREFIX | (is_drawn ? 0 : DT_CALCRECT);
-
-    while (*text != 0) {
-        int length = (int)strcspn(text, "\n"), key = (int)strcspn(text, "\t"), x = left, height;
-        const char *line = text;
-        RECT area;
-
-        text += length + (text[length] != 0);
-        if (length == 0) {
-            y += scaled(size, percent) * 2 / 3;
-            is_first_part = 0;
-            continue;
-        }
-        if (key < length) {
-            SetRect(&area, left, y, left + width, y);
-            SetTextColor(dc, gdi_colour(GOLD));
-            DrawTextA(dc, line, key, &area, DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
-            line += key + 1;
-            length -= key + 1;
-            x += width * 2 / 5;
-        }
-        SetRect(&area, x, y, left + width, y + 10000);
-        SetTextColor(dc, gdi_colour(is_first_part || is_list ? WHITE : GREY));
-        height = DrawTextA(dc, line, length, &area, flags);
-        y += height;
-    }
-    SelectObject(dc, old);
-    DeleteObject(font);
-    return y - top;
-}
-
-static void draw_line(HDC dc, const char *text, const RECT *place, int size, int weight, DWORD colour, UINT flags)
-{
-    HFONT font = make_font(size, weight);
-    HGDIOBJ old = SelectObject(dc, font);
-    RECT area = *place;
-
-    SetTextColor(dc, gdi_colour(colour));
-    DrawTextA(dc, text, -1, &area, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
-    SelectObject(dc, old);
-    DeleteObject(font);
-}
-
-static int message_percent(void)
-{
-    int percent = option(OPTION_MESSAGE_SCALE) != 0 ? option(OPTION_MESSAGE_SCALE) : view_scale();
-
-    return max(percent, 100);
-}
-
-static int belongs_to_us(HWND window)
-{
-    DWORD process = GetCurrentProcessId();
-
-    if (window != NULL) {
-        GetWindowThreadProcessId(window, &process);
-    }
-    return process == GetCurrentProcessId();
-}
-
-static int game_is_shown(void)
-{
-    HWND game = view_main_window();
-
-    return game != NULL && IsWindowVisible(game) && !IsIconic(game);
-}
-
-static void register_class(const char *name, WNDPROC procedure, LPCSTR cursor)
-{
-    WNDCLASSA description = {0};
-
-    description.lpfnWndProc = procedure;
-    description.lpszClassName = name;
-    description.hInstance = GetModuleHandleA(NULL);
-    description.hCursor = LoadCursorA(NULL, cursor);
-    RegisterClassA(&description); /* fails when it is there already */
-}
-
 /* Notices --------------------------------------------------------------------------------------------------------- */
 
 int message_reading_time(const char *text)
@@ -260,41 +61,41 @@ int message_reading_time(const char *text)
 static void draw_notice(struct notice *notice, int percent)
 {
     RECT game, card, line;
-    int width, height, inner, padding = scaled(10, percent), title_height = scaled(15, percent), i;
+    int width, height, inner, padding = card_scaled(10, percent), title_height = card_scaled(15, percent), i;
     struct picture *picture = &notice->picture;
     HDC dc = CreateCompatibleDC(NULL);
 
     view_main_area(&game);
-    width = min(scaled(250, percent), (game.right - game.left) * 9 / 10);
-    inner = width - 2 * padding - scaled(3, percent);
-    height = 2 * padding + title_height + scaled(2, percent)
-             + lay_out_text(dc, notice->text, 0, 0, inner, percent, 12, 0);
+    width = min(card_scaled(250, percent), (game.right - game.left) * 9 / 10);
+    inner = width - 2 * padding - card_scaled(3, percent);
+    height = 2 * padding + title_height + card_scaled(2, percent)
+             + card_lay_out_text(dc, notice->text, 0, 0, inner, percent, 12, 0);
     DeleteDC(dc);
-    free_picture(picture);
+    card_free_picture(picture);
     notice->percent = percent;
-    if (!make_picture(picture, width, height)) {
+    if (!card_make_picture(picture, width, height)) {
         return;
     }
     SetRect(&card, 0, 0, width, height);
-    fill_framed(picture, &card, scaled(5, percent), max(1, percent / 100), CARD_COLOUR, EDGE_COLOUR);
-    SetRect(&line, 0, 0, scaled(3, percent), height);
-    fill_round(picture, &line, 0, 0, GOLD, 256);
+    card_fill_framed(picture, &card, card_scaled(5, percent), max(1, percent / 100), CARD_COLOUR, EDGE_COLOUR);
+    SetRect(&line, 0, 0, card_scaled(3, percent), height);
+    card_fill_round(picture, &line, 0, 0, GOLD, 256);
     GdiFlush();
-    line.left = padding + scaled(3, percent);
-    line.top = padding - scaled(1, percent);
+    line.left = padding + card_scaled(3, percent);
+    line.top = padding - card_scaled(1, percent);
     line.right = line.left + inner - title_height;
     line.bottom = line.top + title_height;
-    draw_line(picture->dc, notice->title, &line, scaled(11, percent), FW_BOLD, GOLD, DT_LEFT);
+    card_draw_line(picture->dc, notice->title, &line, card_scaled(11, percent), FW_BOLD, GOLD, DT_LEFT);
     line.right = line.left + inner;
-    draw_line(picture->dc, "\xD7", &line, scaled(14, percent), FW_NORMAL, GREY, DT_RIGHT); /* the sign for times */
-    lay_out_text(picture->dc, notice->text, line.left, line.bottom + scaled(2, percent), inner, percent, 12, 1);
+    card_draw_line(picture->dc, "\xD7", &line, card_scaled(14, percent), FW_NORMAL, GREY, DT_RIGHT); /* the sign for times */
+    card_lay_out_text(picture->dc, notice->text, line.left, line.bottom + card_scaled(2, percent), inner, percent, 12, 1);
     GdiFlush();
     /* GDI knows no transparency: the corners get theirs at the end. */
     for (i = 0; i < width * height; i++) {
-        double cover = 0.5 - distance(&card, scaled(5, percent), i % width, i / width);
+        double cover = 0.5 - card_distance(&card, card_scaled(5, percent), i % width, i / width);
         int alpha = cover <= 0 ? 0 : cover >= 1 ? 255 : (int)(cover * 255);
 
-        picture->pixels[i] = blend(0, picture->pixels[i], alpha + (alpha == 255)) | (DWORD)alpha << 24;
+        picture->pixels[i] = card_blend(0, picture->pixels[i], alpha + (alpha == 255)) | (DWORD)alpha << 24;
     }
     notice->shown_alpha = -1;
 }
@@ -344,7 +145,7 @@ static void remove_notice(int place)
     if (IsWindow(notice->window)) {
         DestroyWindow(notice->window);
     }
-    free_picture(&notice->picture);
+    card_free_picture(&notice->picture);
     free(notice);
 }
 
@@ -352,7 +153,7 @@ static int open_notice_window(struct notice *notice)
 {
     static const char kind[] = "gpm2x notice";
 
-    register_class(kind, notice_message, (LPCSTR)IDC_HAND);
+    card_register_class(kind, notice_message, (LPCSTR)IDC_HAND);
     notice->window = CreateWindowExA(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, kind, notice->title, WS_POPUP,
                                      0, 0, 1, 1, view_main_window(), NULL, GetModuleHandleA(NULL), NULL);
     return notice->window != NULL;
@@ -370,7 +171,7 @@ static void raise_notices(void)
 
 static void pass_time(int elapsed, int is_test)
 {
-    int percent = message_percent(), i, may_go;
+    int percent = card_percent(), i, may_go;
     static int since_raised;
     double target = 0;
     RECT game;
@@ -385,10 +186,10 @@ static void pass_time(int elapsed, int is_test)
         }
     }
     /* Nobody reads while a question is open or another program is in front. */
-    if (questions_open > 0 || !game_is_shown()) {
+    if (questions_open > 0 || !card_game_is_shown()) {
         return;
     }
-    may_go = is_test || belongs_to_us(GetForegroundWindow());
+    may_go = is_test || card_belongs_to_us(GetForegroundWindow());
     since_raised += elapsed;
     if (may_go && since_raised > 500) {
         since_raised = 0;
@@ -432,11 +233,11 @@ static void pass_time(int elapsed, int is_test)
         if (fabs(target - notice->y) < 1) {
             notice->y = target;
         }
-        target += notice->picture.height + scaled(6, percent);
+        target += notice->picture.height + card_scaled(6, percent);
         alpha = 255 * min(min(notice->age, notice->left), FADE) / FADE;
-        x = game.right - scaled(8, percent) - notice->picture.width;
-        x += scaled(24, percent) * (FADE - min(notice->age, FADE)) / FADE;
-        show_notice(notice, x, game.top + scaled(28, percent) + (int)notice->y, alpha);
+        x = game.right - card_scaled(8, percent) - notice->picture.width;
+        x += card_scaled(24, percent) * (FADE - min(notice->age, FADE)) / FADE;
+        show_notice(notice, x, game.top + card_scaled(28, percent) + (int)notice->y, alpha);
     }
 }
 
@@ -509,20 +310,20 @@ void message_test_pass_time(int milliseconds)
 static void draw_question(struct question *question)
 {
     struct picture *picture = &question->picture;
-    int percent = message_percent(), width, height, inner, padding, text_height, button_width, button_height, i;
+    int percent = card_percent(), width, height, inner, padding, text_height, button_width, button_height, i;
     int is_list = strchr(question->text, '\t') != NULL;
     int size = is_list ? 11 : 14;
     RECT card, line;
 
     /* Smaller where the window has no room, so that the buttons can always be reached. */
     for (;; percent = percent * 9 / 10) {
-        width = scaled(is_list ? 420 : 340, percent);
-        padding = scaled(18, percent);
+        width = card_scaled(is_list ? 420 : 340, percent);
+        padding = card_scaled(18, percent);
         inner = width - 2 * padding;
-        text_height = lay_out_text(picture->dc, question->text, 0, 0, inner, percent, size, 0);
-        button_width = scaled(84, percent);
-        button_height = scaled(25, percent);
-        height = 2 * padding + scaled(24, percent) + text_height + scaled(18, percent) + button_height;
+        text_height = card_lay_out_text(picture->dc, question->text, 0, 0, inner, percent, size, 0);
+        button_width = card_scaled(84, percent);
+        button_height = card_scaled(25, percent);
+        height = 2 * padding + card_scaled(24, percent) + text_height + card_scaled(18, percent) + button_height;
         if (percent <= 40 || (width <= picture->width * 95 / 100 && height <= picture->height * 95 / 100)) {
             break;
         }
@@ -532,13 +333,13 @@ static void draw_question(struct question *question)
     SetRect(&card, 0, 0, width, height);
     OffsetRect(&card, (picture->width - width) / 2, (picture->height - height) / 2);
     line = card;
-    OffsetRect(&line, 0, scaled(4, percent));
-    fill_round(picture, &line, scaled(7, percent), scaled(16, percent), 0, 150);
-    fill_framed(picture, &card, scaled(7, percent), max(1, percent / 100), CARD_COLOUR, EDGE_COLOUR);
-    SetRect(&line, card.left + padding, card.top + padding - scaled(3, percent), card.right - padding,
-            card.top + padding + scaled(17, percent));
-    draw_line(picture->dc, question->title, &line, scaled(15, percent), FW_BOLD, GOLD, DT_LEFT);
-    lay_out_text(picture->dc, question->text, line.left, card.top + padding + scaled(24, percent), inner, percent, size, 1);
+    OffsetRect(&line, 0, card_scaled(4, percent));
+    card_fill_round(picture, &line, card_scaled(7, percent), card_scaled(16, percent), 0, 150);
+    card_fill_framed(picture, &card, card_scaled(7, percent), max(1, percent / 100), CARD_COLOUR, EDGE_COLOUR);
+    SetRect(&line, card.left + padding, card.top + padding - card_scaled(3, percent), card.right - padding,
+            card.top + padding + card_scaled(17, percent));
+    card_draw_line(picture->dc, question->title, &line, card_scaled(15, percent), FW_BOLD, GOLD, DT_LEFT);
+    card_lay_out_text(picture->dc, question->text, line.left, card.top + padding + card_scaled(24, percent), inner, percent, size, 1);
     for (i = 0; i < question->count; i++) {
         RECT *place = &question->places[i];
         int is_first = i == 0, is_down = question->pressed == i && question->hover == i;
@@ -546,18 +347,18 @@ static void draw_question(struct question *question)
 
         SetRect(place, 0, 0, button_width, button_height);
         OffsetRect(place, card.right - padding - button_width
-                              - (question->count - 1 - i) * (button_width + scaled(10, percent)),
+                              - (question->count - 1 - i) * (button_width + card_scaled(10, percent)),
                    card.bottom - padding - button_height);
         if (is_down || question->hover == i) {
-            colour = blend(colour, is_down ? 0 : 0xFFFFFF, 40);
+            colour = card_blend(colour, is_down ? 0 : 0xFFFFFF, 40);
         }
         if (question->focus == i && question->count > 1) {
             line = *place;
-            InflateRect(&line, scaled(3, percent), scaled(3, percent));
-            fill_framed(picture, &line, scaled(6, percent), max(1, scaled(1, percent)), CARD_COLOUR, WHITE);
+            InflateRect(&line, card_scaled(3, percent), card_scaled(3, percent));
+            card_fill_framed(picture, &line, card_scaled(6, percent), max(1, card_scaled(1, percent)), CARD_COLOUR, WHITE);
         }
-        fill_framed(picture, place, scaled(4, percent), max(1, percent / 100), colour, is_first ? colour : EDGE_COLOUR);
-        draw_line(picture->dc, question->labels[i], place, scaled(13, percent), FW_SEMIBOLD, is_first ? DARK : WHITE,
+        card_fill_framed(picture, place, card_scaled(4, percent), max(1, percent / 100), colour, is_first ? colour : EDGE_COLOUR);
+        card_draw_line(picture->dc, question->labels[i], place, card_scaled(13, percent), FW_SEMIBOLD, is_first ? DARK : WHITE,
                   DT_CENTER);
     }
     GdiFlush();
@@ -668,43 +469,6 @@ static LRESULT CALLBACK question_message(HWND window, UINT message, WPARAM wpara
     return DefWindowProcA(window, message, wparam, lparam);
 }
 
-/* The game as the player sees it now, with the windows of the race and the notices, but darker. */
-static int take_page(struct picture *page, const RECT *area)
-{
-    HRESULT(WINAPI * flush)(void) = NULL;
-    HMODULE library = LoadLibraryA("dwmapi.dll");
-    HWND game = view_main_window();
-    HDC source;
-    int is_in_front = belongs_to_us(GetForegroundWindow()), i;
-
-    if (!make_picture(page, area->right - area->left, area->bottom - area->top)) {
-        return 0;
-    }
-    if (library != NULL) {
-        flush = (void *)GetProcAddress(library, "DwmFlush");
-    }
-    if (flush != NULL) {
-        flush(); /* a window that was hidden just now is still on the screen until then */
-    }
-    if (is_in_front) {
-        source = GetDC(NULL);
-        BitBlt(page->dc, 0, 0, page->width, page->height, source, area->left, area->top, SRCCOPY);
-        ReleaseDC(NULL, source);
-    } else { /* the screen shows another program there */
-        source = GetDC(game);
-        BitBlt(page->dc, 0, 0, page->width, page->height, source, 0, 0, SRCCOPY);
-        ReleaseDC(game, source);
-    }
-    if (library != NULL) {
-        FreeLibrary(library);
-    }
-    GdiFlush();
-    for (i = 0; i < page->width * page->height; i++) {
-        page->pixels[i] = blend(page->pixels[i], 0x05080D, 150);
-    }
-    return 1;
-}
-
 struct window_list {
     HWND windows[32];
     int count;
@@ -748,7 +512,7 @@ int message_is_drawn(HWND owner, UINT flags)
 {
     struct question question;
 
-    return option(OPTION_MODERN_MESSAGES) && (owner == NULL || owner == view_main_window()) && game_is_shown()
+    return option(OPTION_MODERN_MESSAGES) && (owner == NULL || owner == view_main_window() || dialog_is_drawn(owner)) && card_game_is_shown()
            && set_answers(&question, flags);
 }
 
@@ -774,8 +538,8 @@ int WINAPI message_MessageBoxA(HWND owner, LPCSTR text, LPCSTR title, UINT flags
     ClientToScreen(game, &corner);
     OffsetRect(&area, corner.x, corner.y);
     questions_open++;
-    if (take_page(&question.page, &area) && make_picture(&question.picture, question.page.width, question.page.height)) {
-        register_class(kind, question_message, (LPCSTR)IDC_ARROW);
+    if (card_take_page(&question.page, &area) && card_make_picture(&question.picture, question.page.width, question.page.height)) {
+        card_register_class(kind, question_message, (LPCSTR)IDC_ARROW);
         question.window = CreateWindowExA(0, kind, question.title, WS_POPUP, area.left, area.top, question.page.width,
                                           question.page.height, game, NULL, GetModuleHandleA(NULL), NULL);
     }
@@ -813,8 +577,8 @@ int WINAPI message_MessageBoxA(HWND owner, LPCSTR text, LPCSTR title, UINT flags
             DestroyWindow(question.window);
         }
     }
-    free_picture(&question.picture);
-    free_picture(&question.page);
+    card_free_picture(&question.picture);
+    card_free_picture(&question.page);
     questions_open--;
     for (i = 0; questions_open == 0 && i < notice_count; i++) {
         ShowWindow(notices[i]->window, SW_SHOWNOACTIVATE);

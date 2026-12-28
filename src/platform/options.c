@@ -111,6 +111,11 @@ void set_option(enum option which, int value)
     WritePrivateProfileStringA(table[which].section, table[which].key, text, settings_file());
 }
 
+const char *option_section(enum option which)
+{
+    return table[which].section;
+}
+
 const char *option_label(enum option which)
 {
     return table[which].label;
