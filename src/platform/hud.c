@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "hud.h"
+#include "icons.h"
 #include "options.h"
 
 #define HUD_WINDOWS 8
@@ -14,6 +15,7 @@
 #define HUD_SAVE_DEPTH 4
 #define FONT_CACHE_SIZE 64
 #define MAX_MENU_ROWS 16
+#define ICON_CACHE_SIZE 128 /* more than any page shows at once */
 
 enum hud_item_kind {
     HUD_ITEM_TEXT = 1,
@@ -30,7 +32,9 @@ enum hud_item_kind {
     HUD_ITEM_TEXT_FIELD,
     HUD_ITEM_STAT_BAR,
     HUD_ITEM_TOOLTIP,
-    HUD_ITEM_MENU_ROW
+    HUD_ITEM_MENU_ROW,
+    HUD_ITEM_ICON,
+    HUD_ITEM_COVER /* the game drew over a part of an icon: the page is seen there again */
 };
 
 struct hud_item {
@@ -96,6 +100,15 @@ struct font_entry {
     HFONT handle;
 };
 
+/* Drawing an icon takes a while, so each size of it is drawn once. */
+struct icon_image {
+    int icon, width, height;
+    unsigned used; /* when, for the choice of the one that makes room */
+    unsigned *pixels;
+};
+
+static struct icon_image icon_images[ICON_CACHE_SIZE];
+static unsigned icon_clock;
 static struct hud_surface surfaces[HUD_WINDOWS];
 static COLORREF palette_rgb[256];
 static int palette_ready;
@@ -418,6 +431,9 @@ static int item_covered_by_rect(const struct hud_item *it, int rx, int ry, int r
     if (rw <= 0 || rh <= 0) {
         return 0;
     }
+    if (it->kind == HUD_ITEM_ICON) {
+        return it->x >= rx && it->y >= ry && it->x + it->w <= rx2 && it->y + it->h <= ry2; /* else see cover_icons */
+    }
     if (it->kind == HUD_ITEM_TEXT || it->kind == HUD_ITEM_PITBOARD) {
         cx = it->x + it->w / 2;
         cy = it->y + it->h / 2;
@@ -438,7 +454,7 @@ static int item_covered_by_rect(const struct hud_item *it, int rx, int ry, int r
     return 0;
 }
 
-void hud_clear_rect(HWND window, int x, int y, int width, int height)
+static void clear_rect_but(HWND window, int x, int y, int width, int height, int kept_kind)
 {
     struct hud_surface *s;
     int i, out = 0;
@@ -464,7 +480,7 @@ void hud_clear_rect(HWND window, int x, int y, int width, int height)
         return;
     }
     for (i = 0; i < s->count; i++) {
-        if (!item_covered_by_rect(&s->items[i], x, y, width, height)) {
+        if ((int)s->items[i].kind == kept_kind || !item_covered_by_rect(&s->items[i], x, y, width, height)) {
             if (out != i) {
                 s->items[out] = s->items[i];
             }
@@ -472,6 +488,50 @@ void hud_clear_rect(HWND window, int x, int y, int width, int height)
         }
     }
     s->count = out;
+}
+
+static struct hud_item *append_item(HWND window, enum hud_item_kind kind);
+
+/* Call when the game has drawn over this rectangle. An icon that lies only partly under it is still there and must not
+ * show through. When the game brings back the saved page instead (restored), icons of that page may.
+ */
+static void cover_icons(HWND window, int x, int y, int width, int height, int restored)
+{
+    struct hud_surface *s = find_surface(window, 0);
+    int i, k;
+
+    for (i = 0; s != NULL && i < s->count; i++) {
+        const struct hud_item *it = &s->items[i];
+        if (it->kind == HUD_ITEM_ICON && it->x < x + width && it->x + it->w > x && it->y < y + height
+            && it->y + it->h > y) {
+            struct hud_item *cover;
+            for (k = 0; restored && s->saved_screen.valid && k < s->saved_screen.count; k++) {
+                const struct hud_item *saved = &s->saved_screen.items[k];
+                if (saved->kind == HUD_ITEM_ICON && saved->x == it->x && saved->y == it->y && saved->b == it->b) {
+                    break;
+                }
+            }
+            if (restored && s->saved_screen.valid && k < s->saved_screen.count) {
+                continue;
+            }
+            cover = append_item(window, HUD_ITEM_COVER);
+            if (cover != NULL) {
+                cover->x = x;
+                cover->y = y;
+                cover->w = width;
+                cover->h = height;
+            }
+            return;
+        }
+    }
+}
+
+void hud_clear_rect(HWND window, int x, int y, int width, int height)
+{
+    clear_rect_but(window, x, y, width, height, 0);
+    if (width > 0 && height > 0) {
+        cover_icons(window, x, y, width, height, 0);
+    }
 }
 
 void hud_save_screen(HWND window)
@@ -531,7 +591,8 @@ void hud_restore_area(HWND window, int x, int y, int width, int height)
     if (s == NULL) {
         return;
     }
-    hud_clear_rect(window, x, y, width + 1, height + 1);
+    clear_rect_but(window, x, y, width + 1, height + 1, 0);
+    cover_icons(window, x, y, width + 1, height + 1, 1);
     if (!s->saved_screen.valid) {
         return;
     }
@@ -833,7 +894,7 @@ void hud_add_pitboard_text(HWND window, const char *text, int x, int y, int widt
     if (text == NULL || text[0] == '\0') {
         return;
     }
-    hud_clear_rect(window, x, y, width, height);
+    clear_rect_but(window, x, y, width, height, 0);
     it = append_item(window, HUD_ITEM_PITBOARD);
     if (it == NULL) {
         return;
@@ -851,7 +912,7 @@ void hud_add_glass_button(HWND window, int x, int y, int width, int height, int 
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    clear_rect_but(window, x, y, width, height, 0);
     it = append_item(window, HUD_ITEM_GLASS_BUTTON);
     if (it == NULL) {
         return;
@@ -874,7 +935,7 @@ void hud_add_toggle_button(HWND window, int x, int y, int width, int height, int
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    clear_rect_but(window, x, y, width, height, 0);
     it = append_item(window, HUD_ITEM_TOGGLE_BUTTON);
     if (it == NULL) {
         return;
@@ -895,7 +956,7 @@ void hud_add_small_button(HWND window, int x, int y, int width, int height, int 
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    clear_rect_but(window, x, y, width, height, 0);
     it = append_item(window, HUD_ITEM_SMALL_BUTTON);
     if (it == NULL) {
         return;
@@ -912,7 +973,7 @@ void hud_add_dropdown_button(HWND window, int x, int y, int width, int height, c
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    clear_rect_but(window, x, y, width, height, 0);
     it = append_item(window, HUD_ITEM_DROPDOWN_BUTTON);
     if (it == NULL) {
         return;
@@ -928,7 +989,7 @@ void hud_add_car_strip(HWND window, int x, int y, int width, int height)
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    clear_rect_but(window, x, y, width, height, 0);
     it = append_item(window, HUD_ITEM_CAR_STRIP);
     if (it == NULL) {
         return;
@@ -943,7 +1004,7 @@ void hud_add_picture_frame(HWND window, int x, int y, int width, int height, int
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    clear_rect_but(window, x, y, width, height, HUD_ITEM_ICON); /* the icon inside came first */
     it = append_item(window, HUD_ITEM_PICTURE_FRAME);
     if (it == NULL) {
         return;
@@ -953,6 +1014,54 @@ void hud_add_picture_frame(HWND window, int x, int y, int width, int height, int
     it->w = width;
     it->h = height;
     it->a = (pressed ? 1 : 0) | (focused ? 2 : 0) | (dimmed ? 4 : 0);
+}
+
+/* A picture of the game is about to be drawn. If gpm2x has an icon for it, the icon takes its place and the answer is 1. */
+int hud_add_icon(HWND window, const unsigned char *pixels, int x, int y, int width, int height, int lit)
+{
+    const struct icon_picture *picture;
+    struct hud_surface *s;
+    int i, out = 0;
+
+    if (!option(OPTION_VECTOR_UI) || !option(OPTION_MODERN_ICONS)) {
+        return 0;
+    }
+    /* Like the picture, the icon covers icons that were there. */
+    s = find_surface(window, 0);
+    if (s != NULL) {
+        for (i = 0; i < s->count; i++) {
+            const struct hud_item *old = &s->items[i];
+            if (old->kind != HUD_ITEM_ICON || old->x < x || old->y < y || old->x + old->w > x + width
+                || old->y + old->h > y + height) {
+                if (out != i) {
+                    s->items[out] = s->items[i];
+                }
+                out++;
+            }
+        }
+        s->count = out;
+    }
+    picture = icon_find(pixels, width, height);
+    return picture != NULL && hud_add_known_icon(window, picture->icon, picture->plate, picture->label, x, y, width, height,
+                                                 (picture->pressed ? 1 : 0) | (lit ? 2 : 0));
+}
+
+int hud_add_known_icon(HWND window, int icon, int plate, const char *label, int x, int y, int width, int height, int state)
+{
+    struct hud_item *it = append_item(window, HUD_ITEM_ICON);
+
+    if (it == NULL) {
+        return 0;
+    }
+    it->x = x;
+    it->y = y;
+    it->w = width;
+    it->h = height;
+    it->a = state;
+    it->b = icon;
+    it->c = plate;
+    copy_str(it->text, sizeof(it->text), label);
+    return 1;
 }
 
 void hud_add_panel_box(HWND window, int x, int y, int width, int height, const char *title)
@@ -1016,7 +1125,7 @@ void hud_add_text_field(HWND window, int left, int top, int right, int bottom, i
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, left, top, right - left + 1, bottom - top + 1);
+    clear_rect_but(window, left, top, right - left + 1, bottom - top + 1, 0);
     it = append_item(window, HUD_ITEM_TEXT_FIELD);
     if (it == NULL) {
         return;
@@ -1038,7 +1147,7 @@ void hud_add_stat_bar(HWND window, int x, int y, int width, int height, int fill
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x - 2, y - 2, width + 4, height + 4);
+    clear_rect_but(window, x - 2, y - 2, width + 4, height + 4, 0);
     it = append_item(window, HUD_ITEM_STAT_BAR);
     if (it == NULL) {
         return;
@@ -1065,7 +1174,7 @@ void hud_add_tooltip(HWND window, int x, int y, int width, int height, const cha
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    clear_rect_but(window, x, y, width, height, 0);
     it = append_item(window, HUD_ITEM_TOOLTIP);
     if (it == NULL) {
         return;
@@ -1081,7 +1190,7 @@ void hud_add_menu_row(HWND window, int x, int y, int width, int height, int sele
 {
     struct hud_item *it;
 
-    hud_clear_rect(window, x, y, width, height);
+    clear_rect_but(window, x, y, width, height, 0);
     it = append_item(window, HUD_ITEM_MENU_ROW);
     if (it == NULL) {
         return;
@@ -1268,7 +1377,7 @@ int hud_set_hover_pos(HWND window, int client_x, int client_y, const RECT *clien
             struct hud_item *it = &s->items[i];
             if (it->kind == HUD_ITEM_GLASS_BUTTON || it->kind == HUD_ITEM_TOGGLE_BUTTON
                 || it->kind == HUD_ITEM_SMALL_BUTTON || it->kind == HUD_ITEM_DROPDOWN_BUTTON
-                || it->kind == HUD_ITEM_PICTURE_FRAME) {
+                || it->kind == HUD_ITEM_PICTURE_FRAME || it->kind == HUD_ITEM_ICON) {
                 if (s->has_hover && old_hover_item < 0 && s->hover_game_x >= it->x && s->hover_game_x < it->x + it->w
                     && s->hover_game_y >= it->y && s->hover_game_y < it->y + it->h) {
                     old_hover_item = i;
@@ -1612,6 +1721,10 @@ static void draw_hd_text(HDC dc, const char *text, int x, int y, int max_w, int 
         base_h = round_i(14.0 * sy);
         weight = FW_NORMAL;
         break;
+    case HUD_FONT_CAPTION:
+        base_h = round_i(12.2 * sy);
+        weight = FW_MEDIUM;
+        break;
     case HUD_FONT_SHADOW:
     case HUD_FONT_REGULAR:
     default:
@@ -1861,6 +1974,116 @@ static void render_topbar(struct hud_topbar_state *tb, HDC dc, DWORD *px, int cw
     SelectObject(dc, old_font);
 }
 
+/* Icons ----------------------------------------------------------------------------------------------------------- */
+
+static const unsigned *icon_image(int icon, int width, int height)
+{
+    struct icon_image *image, *oldest = &icon_images[0];
+    unsigned *pixels;
+    int i;
+
+    icon_clock++;
+    for (i = 0; i < ICON_CACHE_SIZE; i++) {
+        image = &icon_images[i];
+        if (image->pixels != NULL && image->icon == icon && image->width == width && image->height == height) {
+            image->used = icon_clock;
+            return image->pixels;
+        }
+        if (image->used < oldest->used) {
+            oldest = image;
+        }
+    }
+    pixels = malloc((size_t)width * height * sizeof(*pixels));
+    if (pixels == NULL || !icon_draw((enum icon)icon, width, height, pixels)) {
+        free(pixels);
+        return NULL;
+    }
+    free(oldest->pixels);
+    oldest->icon = icon;
+    oldest->width = width;
+    oldest->height = height;
+    oldest->used = icon_clock;
+    oldest->pixels = pixels;
+    return pixels;
+}
+
+static void blend_icon(DWORD *px, int w, int h, int icon, int x0, int y0, int x1, int y1)
+{
+    const unsigned *image;
+    int x, y, width = x1 - x0, height = y1 - y0;
+
+    if (width < 4 || height < 4 || (image = icon_image(icon, width, height)) == NULL) {
+        return;
+    }
+    for (y = max(0, -y0); y < height && y0 + y < h; y++) {
+        for (x = max(0, -x0); x < width && x0 + x < w; x++) {
+            DWORD from = image[y * width + x], *to = &px[(y0 + y) * w + x0 + x];
+            DWORD keep = 255 - (from >> 24), rb, g;
+            if (keep == 255) {
+                continue;
+            }
+            rb = (*to & 0xFF00FF) * keep + 0x800080;
+            g = (*to & 0x00FF00) * keep + 0x008000;
+            rb = ((rb + ((rb >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF;
+            g = ((g + ((g >> 8) & 0x00FF00)) >> 8) & 0x00FF00;
+            *to = (from & 0xFFFFFF) + (rb | g);
+        }
+    }
+}
+
+static void render_icon(const struct hud_item *it, HDC dc, DWORD *px, int w, int h, int x0, int y0, int x1, int y1,
+                        double sx, double sy, int hovered)
+{
+    int pressed = (it->a & 1) != 0, lit = (it->a & 2) != 0, bt = max(1, round_i(sy * 1.1));
+    int shift_x = pressed ? max(1, round_i(sx)) : 0, shift_y = pressed ? max(1, round_i(sy)) : 0;
+    double side = 0, above = 0, below = 0; /* free space around the icon, in pixels of the game */
+
+    switch (it->c) {
+    case ICON_PLATE_BUTTON:
+        if (lit) {
+            blend_vgrad(px, w, h, x0, y0, x1, y1, 132, 92, 20, 235, 66, 40, 6, 240);
+        } else if (pressed) {
+            blend_vgrad(px, w, h, x0, y0, x1, y1, 6, 10, 16, 235, 26, 34, 46, 225);
+        } else {
+            blend_vgrad(px, w, h, x0, y0, x1, y1, hovered ? 58 : 38, hovered ? 72 : 50, hovered ? 90 : 64, 205,
+                        8, 13, 20, 225);
+        }
+        blend_frame(px, w, h, x0, y0, x1, y1, bt, pressed ? 8 : 150, pressed ? 12 : 164, pressed ? 16 : 180, 235,
+                    pressed ? 150 : 10, pressed ? 164 : 14, pressed ? 180 : 18, 245);
+        side = above = below = it->w >= 60 ? 5 : 3;
+        if (it->text[0] != '\0') {
+            above = 3;
+            below = 13;
+            side = 4;
+        }
+        break;
+    case ICON_PLATE_TOOL:
+        if (pressed) {
+            blend_vgrad(px, w, h, x0, y0, x1, y1, 150, 158, 170, 255, 196, 203, 212, 255);
+        } else {
+            blend_vgrad(px, w, h, x0, y0, x1, y1, 250, 252, 254, 255, hovered ? 214 : 188, hovered ? 222 : 196,
+                        hovered ? 232 : 208, 255);
+        }
+        blend_frame(px, w, h, x0, y0, x1, y1, max(1, round_i(sy * 0.6)), pressed ? 70 : 255, pressed ? 78 : 255,
+                    pressed ? 90 : 255, 255, pressed ? 240 : 92, pressed ? 244 : 102, pressed ? 248 : 116, 255);
+        side = above = below = 2;
+        break;
+    case ICON_PLATE_SKY:
+        blend_vgrad(px, w, h, x0, y0, x1, y1, 48, 104, 178, 255, 142, 190, 232, 255);
+        side = above = below = 1;
+        break;
+    }
+    blend_icon(px, w, h, it->b, x0 + round_i(side * sx) + shift_x, y0 + round_i(above * sy) + shift_y,
+               x1 - round_i(side * sx) + shift_x, y1 - round_i(below * sy) + shift_y);
+    if (it->text[0] != '\0') {
+        RECT word;
+        SetRect(&word, x0 + shift_x, y1 - round_i(14.0 * sy) + shift_y, x1 + shift_x, y1 - round_i(1.2 * sy) + shift_y);
+        GdiFlush();
+        draw_hd_text(dc, it->text, 0, 0, it->w - 5, HUD_FONT_CAPTION, RGB(250, 250, 252), sx, sy, -1, 1, &word);
+        GdiFlush();
+    }
+}
+
 /* Main Compositor ------------------------------------------------------------------------------------------------- */
 
 void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int client_h,
@@ -1870,6 +2093,7 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
     double sx, sy;
     int i, t, use_fonts, use_vec;
     RECT client;
+    DWORD *page = NULL; /* the page without anything on it, for HUD_ITEM_COVER */
 
     if (s == NULL || pixels == NULL || shown == NULL || game_w <= 0 || game_h <= 0) {
         return;
@@ -1882,6 +2106,15 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
     use_vec = option(OPTION_VECTOR_UI);
 
     GdiFlush();
+    for (i = 0; i < s->count && page == NULL; i++) {
+        if (s->items[i].kind == HUD_ITEM_COVER) {
+            page = malloc((size_t)client_w * client_h * sizeof(*page));
+            if (page == NULL) {
+                break;
+            }
+            memcpy(page, pixels, (size_t)client_w * client_h * sizeof(*page));
+        }
+    }
 
     for (i = 0; i < s->count; i++) {
         const struct hud_item *it = &s->items[i];
@@ -2200,6 +2433,22 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
             }
             break;
 
+        case HUD_ITEM_ICON:
+            if (use_vec && option(OPTION_MODERN_ICONS)) {
+                render_icon(it, present_dc, pixels, client_w, client_h, x0, y0, x1, y1, sx, sy, hovered);
+            }
+            break;
+
+        case HUD_ITEM_COVER:
+            if (page != NULL) {
+                int row, from = clamp_int(x0, 0, client_w), to = clamp_int(x1, 0, client_w);
+                GdiFlush();
+                for (row = max(0, y0); row < y1 && row < client_h && from < to; row++) {
+                    memcpy(pixels + row * client_w + from, page + row * client_w + from, (size_t)(to - from) * sizeof(*page));
+                }
+            }
+            break;
+
         case HUD_ITEM_SHADED_BOX:
             if (!use_vec || !use_fonts) {
                 break;
@@ -2356,6 +2605,7 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
         }
     }
 
+    free(page);
     if (is_main) {
         render_topbar(&s->topbar, present_dc, pixels, client_w, client_h, &client, shown);
     }

@@ -25,7 +25,8 @@ enum hud_font_style {
     HUD_FONT_DISPLAY_MONO = 9,
     HUD_FONT_DISPLAY_COLOR = 10,
     HUD_FONT_OUTLINE = 11,
-    HUD_FONT_LETTER = 20
+    HUD_FONT_LETTER = 20,
+    HUD_FONT_CAPTION = 21 /* the word under an icon */
 };
 
 enum hud_topbar_mode {
@@ -117,6 +118,9 @@ void hud_add_small_button(HWND window, int x, int y, int width, int height, int 
 void hud_add_dropdown_button(HWND window, int x, int y, int width, int height, const char *label);
 void hud_add_car_strip(HWND window, int x, int y, int width, int height);
 void hud_add_picture_frame(HWND window, int x, int y, int width, int height, int pressed, int focused, int dimmed);
+int hud_add_icon(HWND window, const unsigned char *pixels, int x, int y, int width, int height, int lit);
+/* icon and plate: icons.h; state: 1 pressed, 2 lit */
+int hud_add_known_icon(HWND window, int icon, int plate, const char *label, int x, int y, int width, int height, int state);
 void hud_add_panel_box(HWND window, int x, int y, int width, int height, const char *title);
 void hud_add_shaded_box(HWND window, int x, int y, int width, int height, int shade, int has_border,
                         int border_light_colour, int border_dark_colour);

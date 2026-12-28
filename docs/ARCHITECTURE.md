@@ -36,6 +36,7 @@ The modern career: records with numbers of their own, its saved games and its ne
 - `wing.c`: WinG, the drawing library of Windows 3.1, on top of GDI (the drawing functions of Windows).
 - `options.c`: the table of all options, from `gpm2x.ini`; `option(OPTION_...)` asks for one. `options_page.c` shows the table. A new option is one line there.
 - `view.c`: the window layer. The game draws its page of 640 by 460; the view shows it in any size, turns places of the mouse back, and looks after the race windows.
+- `icons.c`: the drawn icons on buttons, in the bar below the menu and in its menus. `icon_art.h` has their shapes, and `icon_pictures.c`, written by `tools/icon_pictures.py`, says by a hash which picture of the original each one replaces. The replacements of `draw_picture`, `draw_shadowed_picture` and `draw_tinted_picture` ask for them through `src/port/button_icons.c`; a picture without an icon, such as that of a mod, is drawn as ever. `hud.c` shows them.
 - `audio.c`: mixes music, films, speech and effects for one sound device.
 - `mods.c`: opens the file of a mod in place of the game's. `compat.h` sends `_lopen` here.
 - `network.c`: DirectPlay on top of sockets. The Master relays between the others, and the game's own network code runs as it was. The serial port still fails.

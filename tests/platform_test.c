@@ -9,6 +9,7 @@
 #include "audio.h"
 #include "folder.h"
 #include "hud.h"
+#include "icons.h"
 #include "mods.h"
 #include "network.h"
 #include "options.h"
@@ -82,7 +83,8 @@ static void check_options(void)
     char name[MAX_PATH], text[20];
 
     check(option(OPTION_SMOOTH_RACE) == 0 && option(OPTION_SCALE) == 100 && option(OPTION_AUTOSAVE) == 0
-              && option(OPTION_MODERN_HUD) == 0 && option(OPTION_MODERN_FONTS) == 0 && option(OPTION_VECTOR_UI) == 0,
+              && option(OPTION_MODERN_HUD) == 0 && option(OPTION_MODERN_FONTS) == 0 && option(OPTION_VECTOR_UI) == 0
+              && option(OPTION_MODERN_ICONS) == 0,
           "before the options are read, everything is as in the original");
     GetTempPathA(sizeof(name) - 20, name);
     strcat(name, "gpm2x_test.ini");
@@ -162,6 +164,58 @@ static void check_view(void)
     SetRect(&moving, 745, 700, 945, 900);
     view_snap(&moving, &fixed, 14);
     check(is_area(&moving, 745, 700, 945, 900), "nor when it is somewhere else in the other direction");
+}
+
+/* The picture of the original's OK button is not here, so the icons are looked for by a hash that a test can make: that of
+ * the pixels is all icon_find knows. Unknown pictures must stay pictures.
+ */
+static void check_icons(void)
+{
+    static unsigned char unknown[60 * 44];
+    static DWORD pixels[320 * 230], page[320 * 230];
+    HWND window = (HWND)(INT_PTR)0x23456;
+    RECT shown = {0, 0, 320, 230};
+    HDC dc = CreateCompatibleDC(NULL);
+    int i, changed = 0;
+
+    check(icon_find(unknown, 60, 44) == NULL && icon_find(unknown, 7, 9) == NULL, "an unknown picture has no icon");
+    set_option(OPTION_VECTOR_UI, 1);
+    set_option(OPTION_MODERN_ICONS, 1);
+    hud_clear(window);
+    check(hud_add_icon(window, unknown, 10, 10, 60, 44, 0) == 0, "and the game draws it itself");
+
+    for (i = 0; i < 320 * 230; i++) {
+        page[i] = pixels[i] = 0x00808080;
+    }
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    for (i = 0; i < 320 * 230; i++) {
+        changed += pixels[i] != page[i];
+    }
+    check(changed == 30 * 22, "an icon fills its button and nothing beside it");
+
+    /* A menu that opens over the right half of the button: what is drawn there is the page again. */
+    memcpy(pixels, page, sizeof(page));
+    hud_clear_rect(window, 130, 60, 200, 120);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[60 * 320 + 55] != 0x00808080 && pixels[60 * 320 + 70] == 0x00808080,
+          "an icon does not show through what the game draws over a part of it");
+
+    /* Another picture in its place. */
+    memcpy(pixels, page, sizeof(page));
+    hud_clear(window);
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_add_icon(window, unknown, 100, 100, 60, 44, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(memcmp(pixels, page, sizeof(page)) == 0, "an icon leaves when the game draws a picture over it");
+
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    set_option(OPTION_MODERN_ICONS, 0);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(memcmp(pixels, page, sizeof(page)) == 0, "modern_icons=0 shows none");
+    set_option(OPTION_MODERN_ICONS, 1);
+    hud_close_window(window);
+    DeleteDC(dc);
 }
 
 static void check_hud(void)
@@ -676,6 +730,7 @@ int main(void)
     check_folder();
     check_view();
     check_hud();
+    check_icons();
     check_mixer();
     check_pace();
     check_mods();
