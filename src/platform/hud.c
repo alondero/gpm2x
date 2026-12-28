@@ -466,7 +466,6 @@ static void clear_part_bits(struct hud_surface *s, int bits, int x, int y, int w
 }
 
 /* Makes the marks of a rectangle those of `from`; without `from` there are none. */
-
 static void replace_part_on_top(struct hud_surface *s, const unsigned char *from, int x, int y, int width, int height)
 {
     static const unsigned char none[PAGE_WIDTH];
@@ -1122,6 +1121,25 @@ static int is_hidden(const struct hud_surface *s, const struct hud_item *it, int
     return 1;
 }
 
+/* Does a solid pixel of the picture lie on the item? */
+static int is_touched(const struct hud_item *it, int x, int y, int width, int height, const unsigned char *pixels, int pitch)
+{
+    int left = max(it->x, x), top = max(it->y, y), right = min(it->x + it->w, x + width);
+    int bottom = min(it->y + it->h, y + height), column, row;
+
+    if (!clip_to_page(&left, &top, &right, &bottom)) {
+        return 0;
+    }
+    for (row = top; row < bottom; row++) {
+        for (column = left; column < right; column++) {
+            if (pixels[(row - y) * pitch + column - x] != 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static int overlay_bits(const struct hud_item *items, int count)
 {
     int i, bits = 0;
@@ -1147,7 +1165,7 @@ void hud_add_overlay(HWND window, int x, int y, int width, int height, const uns
             opaque += pixels[(row - y) * pitch + column - x] != 0;
         }
     }
-    if (opaque >= (right - left) * (bottom - top) / 100 * 95) {
+    if (opaque * 100 >= (right - left) * (bottom - top) * 95) {
         hud_clear_rect(window, x, y, width, height); /* a page or a photograph with a few black specks */
         return;
     }
@@ -1173,9 +1191,18 @@ void hud_add_overlay(HWND window, int x, int y, int width, int height, const uns
     used = overlay_bits(s->items, s->count) | overlay_bits(s->saved_screen.items, s->saved_screen.count);
     for (bit = FIRST_OVERLAY; bit < LAST_OVERLAY && (used & bit) != 0; bit <<= 1) {
     }
-    if ((used & bit) == 0) {
-        clear_part_bits(s, bit, 0, 0, PAGE_WIDTH, PAGE_HEIGHT); /* left by an overlay that is gone */
+    if ((used & bit) != 0) {
+        /* No bit is free, and to share one would hide what came between two overlays. What lies partly under this picture
+         * goes as a whole instead. The game never has so many on a page. */
+        for (i = 0, out = 0; i < s->count; i++) {
+            if (s->items[i].kind == HUD_ITEM_OVERLAY || !is_touched(&s->items[i], x, y, width, height, pixels, pitch)) {
+                s->items[out++] = s->items[i];
+            }
+        }
+        s->count = out;
+        return;
     }
+    clear_part_bits(s, bit, 0, 0, PAGE_WIDTH, PAGE_HEIGHT); /* left by an overlay that is gone */
     it = append_item(window, HUD_ITEM_OVERLAY);
     if (it == NULL) {
         return;

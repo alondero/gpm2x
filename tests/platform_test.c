@@ -331,7 +331,7 @@ static void check_overlay(void)
     HWND window = (HWND)(INT_PTR)0x23456;
     RECT shown = {0, 0, 640, 460};
     HDC dc = CreateCompatibleDC(NULL);
-    int i;
+    int i, k;
 
     memset(shelves + 200 * 640, 7, 20 * 640);
     memset(full, 7, sizeof(full));
@@ -380,6 +380,38 @@ static void check_overlay(void)
     }
     hud_render(window, dc, pixels, 640, 460, &shown, 640, 460, 0);
     check(pixels[300 * 640 + 300] == 0x00808080 && pixels[320 * 640 + 155] == 0x00808080, "a picture without holes is a new page");
+
+    /* A very small picture that is all holes takes nothing away. */
+    memset(shelves, 0, sizeof(shelves));
+    hud_clear(window);
+    hud_add_menu_row(window, 100, 100, 9, 9, 1);
+    hud_add_overlay(window, 100, 100, 9, 9, shelves, 640);
+    for (i = 0; i < 640 * 460; i++) {
+        pixels[i] = 0x00808080;
+    }
+    hud_render(window, dc, pixels, 640, 460, &shown, 640, 460, 0);
+    check(pixels[104 * 640 + 104] != 0x00808080, "a small picture of holes only hides nothing");
+
+    /* More pictures than there are bits for them. Each has a row of its own, and an item comes after it on that row. */
+    hud_clear(window);
+    hud_add_panel_box(window, 400, 40, 100, 300, "");
+    hud_add_menu_row(window, 20, 215, 100, 40, 1); /* half under the picture 8 */
+    for (i = 0; i < 9; i++) {
+        memset(shelves, 0, sizeof(shelves));
+        memset(shelves + (60 + 20 * i) * 640, 7, 10 * 640);
+        hud_add_overlay(window, 0, 0, 640, 460, shelves, 640);
+        hud_add_menu_row(window, 200, 58 + 20 * i, 100, 14, 1);
+    }
+    for (i = 0; i < 640 * 460; i++) {
+        pixels[i] = 0x00808080;
+    }
+    hud_render(window, dc, pixels, 640, 460, &shown, 640, 460, 0);
+    for (i = 0, k = 0; i < 9; i++) {
+        k += pixels[(65 + 20 * i) * 640 + 250] != 0x00808080;
+    }
+    check(k == 9, "what comes between many pictures with holes stays");
+    check(pixels[225 * 640 + 50] == 0x00808080 && pixels[205 * 640 + 450] == 0x00808080 && pixels[65 * 640 + 450] == 0x00808080,
+          "and each of them hides what lies under it");
     hud_close_window(window);
     DeleteDC(dc);
 }
