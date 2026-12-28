@@ -134,6 +134,9 @@ void hud_add_shaded_box(HWND window, int x, int y, int width, int height, int sh
  * holds `width` * `height` pixels of the page, each `step` bytes of a row `pitch` bytes long; a pixel whose bytes are all 0
  * was left alone. NULL stands for a solid rectangle. */
 void hud_drawn_on_page(HWND window, int x, int y, int width, int height, const unsigned char *pixels, int pitch, int step);
+/* The game drew a picture with holes (pixels that are 0) over the page, such as the shelves of the car parts. It hides
+ * everything recorded so far, but not in its holes, and the top bar stays. A picture almost without holes is a new page. */
+void hud_add_overlay(HWND window, int x, int y, int width, int height, const unsigned char *pixels, int pitch);
 void hud_add_bevel(HWND window, int left, int top, int right, int bottom, int dark_colour, int light_colour, int inset);
 void hud_add_text_field(HWND window, int left, int top, int right, int bottom, int inset, int has_border, int has_bg,
                         const char *text, int text_x, int text_y, int cursor); /* letters before the caret, -1: none */

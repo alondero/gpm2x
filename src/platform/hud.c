@@ -20,6 +20,8 @@
 #define PAGE_HEIGHT 460
 #define ON_BOXES 1 /* the game drew this pixel after the box or panel there */
 #define ON_ICONS 2 /* and after the icon there as well */
+#define FIRST_OVERLAY 4 /* this bit and those above it: a pixel of the HUD_ITEM_OVERLAY that has the bit */
+#define LAST_OVERLAY 128
 #define FIELD_ONLY_TEXT 8 /* hud_item.a of a text field whose box the game draws */
 
 enum hud_item_kind {
@@ -39,7 +41,8 @@ enum hud_item_kind {
     HUD_ITEM_TOOLTIP,
     HUD_ITEM_MENU_ROW,
     HUD_ITEM_ICON,
-    HUD_ITEM_COVER /* the game drew over a part of an icon: the page is seen there again */
+    HUD_ITEM_COVER, /* the game drew over a part of an icon: the page is seen there again */
+    HUD_ITEM_OVERLAY /* the game drew a picture with holes: the page is seen again at the pixels that have the bit `a` */
 };
 
 struct hud_item {
@@ -79,7 +82,7 @@ struct hud_snapshot {
     int count;
     int capacity;
     struct hud_item *items;
-    unsigned char *on_top; /* for each pixel of the page an ON_... value; NULL while all are 0 */
+    unsigned char *on_top; /* for each pixel of the page ON_... and overlay bits; NULL while all are 0 */
     struct hud_topbar_state topbar;
 };
 
@@ -88,7 +91,7 @@ struct hud_surface {
     int count;
     int capacity;
     struct hud_item *items;
-    unsigned char *on_top; /* for each pixel of the page an ON_... value; NULL while all are 0 */
+    unsigned char *on_top; /* for each pixel of the page ON_... and overlay bits; NULL while all are 0 */
     struct hud_topbar_state topbar;
     struct hud_snapshot saved_screen;
     int area_depth;
@@ -450,6 +453,24 @@ static void replace_on_top(struct hud_surface *s, const unsigned char *from)
     }
 }
 
+/* Takes bits off the marks of a rectangle. */
+static void clear_part_bits(struct hud_surface *s, int bits, int x, int y, int width, int height)
+{
+    int column, right = x + width, bottom = y + height;
+
+    if (s->on_top == NULL || !clip_to_page(&x, &y, &right, &bottom)) {
+        return;
+    }
+    for (; y < bottom; y++) {
+        for (column = x; column < right; column++) {
+            if ((s->on_top[y * PAGE_WIDTH + column] & bits) != 0) {
+                s->on_top[y * PAGE_WIDTH + column] &= (unsigned char)~bits;
+                on_top_has_changed(s, column, y, column + 1, y + 1);
+            }
+        }
+    }
+}
+
 /* Makes the marks of a rectangle those of `from`; without `from` there are none. */
 static void replace_part_on_top(struct hud_surface *s, const unsigned char *from, int x, int y, int width, int height)
 {
@@ -485,8 +506,8 @@ static void lower_part_on_top(struct hud_surface *s, int x, int y, int width, in
     }
     for (; y < bottom; y++) {
         for (column = x; column < right; column++) {
-            if (s->on_top[y * PAGE_WIDTH + column] == ON_ICONS) {
-                s->on_top[y * PAGE_WIDTH + column] = ON_BOXES;
+            if ((s->on_top[y * PAGE_WIDTH + column] & ON_ICONS) != 0) {
+                s->on_top[y * PAGE_WIDTH + column] ^= ON_ICONS | ON_BOXES;
                 on_top_has_changed(s, column, y, column + 1, y + 1);
             }
         }
@@ -498,7 +519,7 @@ static void hud_clear_marks(HWND window, int x, int y, int width, int height)
     struct hud_surface *s = find_surface(window, 0);
 
     if (s != NULL) {
-        replace_part_on_top(s, NULL, x, y, width, height);
+        clear_part_bits(s, ON_BOXES | ON_ICONS, x, y, width, height); /* an overlay goes on hiding what lies under it */
     }
 }
 
@@ -686,7 +707,7 @@ void hud_clear_rect(HWND window, int x, int y, int width, int height)
 
     remove_items(window, x, y, width, height);
     if (s != NULL) {
-        replace_part_on_top(s, NULL, x, y, width, height);
+        clear_part_bits(s, ON_BOXES | ON_ICONS, x, y, width, height); /* an overlay goes on hiding what lies under it */
     }
     if (width > 0 && height > 0) {
         cover_icons(window, x, y, width, height, 0);
@@ -1074,12 +1095,137 @@ void hud_drawn_on_page(HWND window, int x, int y, int width, int height, const u
             for (k = 0; k < step && !drawn; k++) {
                 drawn = pixels[(row - y) * pitch + (column - x) * step + k] != 0;
             }
-            if (drawn && s->on_top[row * PAGE_WIDTH + column] != ON_ICONS) {
-                s->on_top[row * PAGE_WIDTH + column] = ON_ICONS;
+            if (drawn && (s->on_top[row * PAGE_WIDTH + column] & ON_ICONS) == 0) {
+                s->on_top[row * PAGE_WIDTH + column] &= ~ON_BOXES;
+                s->on_top[row * PAGE_WIDTH + column] |= ON_ICONS;
                 on_top_has_changed(s, column, row, column + 1, row + 1);
             }
         }
     }
+}
+
+/* Is the item nowhere to be seen under the picture of hud_add_overlay? */
+static int is_hidden(const struct hud_surface *s, const struct hud_item *it, int x, int y, int width, int height,
+                     const unsigned char *pixels, int pitch)
+{
+    int left = it->x, top = it->y, right = it->x + it->w, bottom = it->y + it->h, column, row;
+
+    if (!clip_to_page(&left, &top, &right, &bottom)) {
+        return 0;
+    }
+    for (row = top; row < bottom; row++) {
+        for (column = left; column < right; column++) {
+            if (it->kind == HUD_ITEM_OVERLAY && (s->on_top == NULL || (s->on_top[row * PAGE_WIDTH + column] & it->a) == 0)) {
+                continue;
+            }
+            if (column < x || column >= x + width || row < y || row >= y + height
+                || pixels[(row - y) * pitch + column - x] == 0) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+/* Does a solid pixel of the picture lie on the item? */
+static int is_touched(const struct hud_item *it, int x, int y, int width, int height, const unsigned char *pixels, int pitch)
+{
+    int left = max(it->x, x), top = max(it->y, y), right = min(it->x + it->w, x + width);
+    int bottom = min(it->y + it->h, y + height), column, row;
+
+    if (!clip_to_page(&left, &top, &right, &bottom)) {
+        return 0;
+    }
+    for (row = top; row < bottom; row++) {
+        for (column = left; column < right; column++) {
+            if (pixels[(row - y) * pitch + column - x] != 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int overlay_bits(const struct hud_item *items, int count)
+{
+    int i, bits = 0;
+
+    for (i = 0; i < count; i++) {
+        bits |= items[i].kind == HUD_ITEM_OVERLAY ? items[i].a : 0;
+    }
+    return bits;
+}
+
+void hud_add_overlay(HWND window, int x, int y, int width, int height, const unsigned char *pixels, int pitch)
+{
+    struct hud_surface *s;
+    struct hud_item *it;
+    int left = x, top = y, right = x + width, bottom = y + height;
+    int i, column, row, bit, used, out = 0, opaque = 0;
+
+    if (!hud_any_modern_option() || !clip_to_page(&left, &top, &right, &bottom)) {
+        return;
+    }
+    for (row = top; row < bottom; row++) {
+        for (column = left; column < right; column++) {
+            opaque += pixels[(row - y) * pitch + column - x] != 0;
+        }
+    }
+    if (opaque * 100 >= (right - left) * (bottom - top) * 95) {
+        hud_clear_rect(window, x, y, width, height); /* a page or a photograph with a few black specks */
+        return;
+    }
+    s = find_surface(window, 0);
+    if (s == NULL) {
+        return;
+    }
+    for (i = 0; i < s->count; i++) {
+        if (!is_hidden(s, &s->items[i], x, y, width, height, pixels, pitch)) {
+            s->items[out++] = s->items[i];
+        }
+    }
+    s->count = out;
+    if (opaque == 0 || out == 0) {
+        return; /* nothing to hide, as for the strip below the track */
+    }
+    if (s->on_top == NULL) {
+        s->on_top = (unsigned char *)calloc(PAGE_WIDTH, PAGE_HEIGHT);
+        if (s->on_top == NULL) {
+            return;
+        }
+    }
+    used = overlay_bits(s->items, s->count) | overlay_bits(s->saved_screen.items, s->saved_screen.count);
+    for (bit = FIRST_OVERLAY; bit < LAST_OVERLAY && (used & bit) != 0; bit <<= 1) {
+    }
+    if ((used & bit) != 0) {
+        /* No bit is free, and to share one would hide what came between two overlays. What lies partly under this picture
+         * goes as a whole instead. The game never has so many on a page. */
+        for (i = 0, out = 0; i < s->count; i++) {
+            if (s->items[i].kind == HUD_ITEM_OVERLAY || !is_touched(&s->items[i], x, y, width, height, pixels, pitch)) {
+                s->items[out++] = s->items[i];
+            }
+        }
+        s->count = out;
+        return;
+    }
+    clear_part_bits(s, bit, 0, 0, PAGE_WIDTH, PAGE_HEIGHT); /* left by an overlay that is gone */
+    it = append_item(window, HUD_ITEM_OVERLAY);
+    if (it == NULL) {
+        return;
+    }
+    it->x = left;
+    it->y = top;
+    it->w = right - left;
+    it->h = bottom - top;
+    it->a = bit;
+    for (row = top; row < bottom; row++) {
+        for (column = left; column < right; column++) {
+            if (pixels[(row - y) * pitch + column - x] != 0) {
+                s->on_top[row * PAGE_WIDTH + column] |= (unsigned char)bit;
+            }
+        }
+    }
+    on_top_has_changed(s, left, top, right, bottom);
 }
 
 /* Primitive recorders --------------------------------------------------------------------------------------------- */
@@ -2496,63 +2642,28 @@ static void hide_symbol(const struct hud_item *it, const DWORD *page, DWORD *px,
     }
 }
 
-/* The page as it was under a box or an icon, to bring back what the game drew on it: the pixels marked `level` or higher. */
-struct page_part {
-    int left, top, right, bottom; /* in the picture, inside drawn_part */
-    DWORD *pixels;                /* NULL if nothing lies on the box */
-};
-
-static void keep_page_part(struct page_part *part, const unsigned char *on_top, int level, const struct hud_item *it,
-                           const DWORD *px, int w, int x0, int y0, int x1, int y1)
-{
-    int x = it->x, y = it->y, right = it->x + it->w, bottom = it->y + it->h;
-    int row, width;
-
-    memset(part, 0, sizeof(*part));
-    if (on_top == NULL || !clip_to_page(&x, &y, &right, &bottom)) {
-        return;
-    }
-    while (y < bottom && memchr(on_top + y * PAGE_WIDTH + x, ON_ICONS, (size_t)(right - x)) == NULL
-           && (level > ON_BOXES || memchr(on_top + y * PAGE_WIDTH + x, ON_BOXES, (size_t)(right - x)) == NULL)) {
-        y++;
-    }
-    part->left = clamp_int(x0, drawn_part.left, drawn_part.right);
-    part->top = clamp_int(y0, drawn_part.top, drawn_part.bottom);
-    part->right = clamp_int(x1, drawn_part.left, drawn_part.right);
-    part->bottom = clamp_int(y1, drawn_part.top, drawn_part.bottom);
-    width = part->right - part->left;
-    if (y == bottom || width <= 0 || part->bottom <= part->top) {
-        return;
-    }
-    part->pixels = (DWORD *)malloc((size_t)width * (size_t)(part->bottom - part->top) * sizeof(DWORD));
-    if (part->pixels == NULL) {
-        return;
-    }
-    for (row = part->top; row < part->bottom; row++) {
-        memcpy(part->pixels + (row - part->top) * width, px + row * w + part->left, (size_t)width * sizeof(DWORD));
-    }
-}
-
-static void bring_back_page_part(struct page_part *part, const unsigned char *on_top, int level, DWORD *px, int w,
-                                 const RECT *shown, int game_w, int game_h)
+/* Shows the untouched page again at the pixels of an item whose marks have one of these bits: the game drew them after what
+ * the HUD has there. `page` holds drawn_part. */
+static void bring_back_page(const DWORD *page, const unsigned char *on_top, int bits, DWORD *px, int w, int x0, int y0,
+                            int x1, int y1, const RECT *shown, int game_w, int game_h)
 {
     int shown_w = shown->right - shown->left, shown_h = shown->bottom - shown->top;
-    int x, y, width = part->right - part->left;
+    int left = max(x0, drawn_part.left), right = min(x1, drawn_part.right);
+    int x, y, bottom = min(y1, drawn_part.bottom), width = drawn_part.right - drawn_part.left;
 
-    if (part->pixels == NULL) {
+    if (page == NULL || on_top == NULL) {
         return;
     }
-    for (y = part->top; y < part->bottom; y++) {
+    GdiFlush();
+    for (y = max(y0, drawn_part.top); y < bottom; y++) {
         int page_y = clamp_int((2 * (y - shown->top) + 1) * game_h / (2 * shown_h), 0, PAGE_HEIGHT - 1);
-        for (x = part->left; x < part->right; x++) {
+        for (x = left; x < right; x++) {
             int page_x = clamp_int((2 * (x - shown->left) + 1) * game_w / (2 * shown_w), 0, PAGE_WIDTH - 1);
-            if (on_top[page_y * PAGE_WIDTH + page_x] >= level) {
-                px[y * w + x] = part->pixels[(y - part->top) * width + x - part->left];
+            if ((on_top[page_y * PAGE_WIDTH + page_x] & bits) != 0) {
+                px[y * w + x] = page[(y - drawn_part.top) * width + x - drawn_part.left];
             }
         }
     }
-    free(part->pixels);
-    part->pixels = NULL;
 }
 
 /* Main Compositor ------------------------------------------------------------------------------------------------- */
@@ -2744,7 +2855,7 @@ void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, i
     int i, t, use_fonts, use_vec;
     RECT client, extent, common;
     int page_width;
-    DWORD *page = NULL; /* drawn_part of the page without anything on it, for HUD_ITEM_COVER and ICON_PLATE_PAGE */
+    DWORD *page = NULL; /* drawn_part of the page without anything on it, for what the game drew on top */
 
     if (s == NULL || pixels == NULL || shown == NULL || game_w <= 0 || game_h <= 0) {
         return;
@@ -2765,7 +2876,9 @@ void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, i
     GdiFlush();
     for (i = 0; i < s->count && page == NULL; i++) {
         item_extent(&s->items[i], shown, sx, sy, &extent);
-        if ((s->items[i].kind == HUD_ITEM_COVER || is_page_icon(&s->items[i])) && IntersectRect(&common, &extent, &drawn_part)) {
+        if ((s->items[i].kind == HUD_ITEM_COVER || is_page_icon(&s->items[i])
+             || (s->on_top != NULL && (s->items[i].kind == HUD_ITEM_OVERLAY || is_box(&s->items[i]) || is_shown_icon(&s->items[i]))))
+            && IntersectRect(&common, &extent, &drawn_part)) {
             int row;
             page = malloc((size_t)page_width * (drawn_part.bottom - drawn_part.top) * sizeof(*page));
             if (page == NULL) {
@@ -2840,8 +2953,6 @@ void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, i
             {
                 int hdr_h = round_i(26.0 * sy);
                 int sh = max(4, round_i(5.0 * sy));
-                struct page_part part;
-                keep_page_part(&part, s->on_top, ON_BOXES, it, pixels, client_w, x0, y0, x1, y1);
                 blend_shadow(pixels, client_w, client_h, x0, y0, x1, y1, sh, 125);
                 /* Frosted dark motorsport slate glass body. */
                 blend_vgrad(pixels, client_w, client_h, x0, y0 + hdr_h, x1, y1,
@@ -2852,7 +2963,7 @@ void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, i
                 /* Subtle specular sheen along header top and motorsport divider below header. */
                 blend_rect(pixels, client_w, client_h, x0 + t, y0 + t, x1 - t, y0 + t * 2, 210, 224, 240, 110);
                 blend_rect(pixels, client_w, client_h, x0 + t, y0 + hdr_h - t, x1 - t, y0 + hdr_h, 190, 42, 42, 200);
-                bring_back_page_part(&part, s->on_top, ON_BOXES, pixels, client_w, shown, game_w, game_h);
+                bring_back_page(page, s->on_top, ON_BOXES | ON_ICONS, pixels, client_w, x0, y0, x1, y1, shown, game_w, game_h);
                 /* Crisp 3D outer metallic bevel. */
                 blend_frame(pixels, client_w, client_h, x0, y0, x1, y1, max(1, t),
                             215, 226, 240, 235, 16, 22, 30, 245);
@@ -3103,17 +3214,15 @@ void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, i
 
         case HUD_ITEM_ICON:
             if (is_shown_icon(it)) {
-                struct page_part part;
                 if (it->c == ICON_PLATE_PAGE && page == NULL) {
                     break;
                 }
                 GdiFlush();
-                keep_page_part(&part, s->on_top, ON_ICONS, it, pixels, client_w, x0, y0, x1, y1);
                 if (it->c == ICON_PLATE_PAGE) {
                     hide_symbol(it, page, pixels, client_w, x0, y0, x1, y1, sx, sy);
                 }
                 render_icon(it, present_dc, pixels, client_w, client_h, x0, y0, x1, y1, sx, sy, hovered);
-                bring_back_page_part(&part, s->on_top, ON_ICONS, pixels, client_w, shown, game_w, game_h);
+                bring_back_page(page, s->on_top, ON_ICONS, pixels, client_w, x0, y0, x1, y1, shown, game_w, game_h);
             }
             break;
 
@@ -3129,17 +3238,19 @@ void hud_render_part(HWND window, HDC present_dc, DWORD *pixels, int client_w, i
             }
             break;
 
+        case HUD_ITEM_OVERLAY:
+            bring_back_page(page, s->on_top, it->a, pixels, client_w, x0, y0, x1, y1, shown, game_w, game_h);
+            break;
+
         case HUD_ITEM_SHADED_BOX:
             if (!use_vec || !use_fonts) {
                 break;
             }
             {
                 int alpha = it->a == 0 ? 225 : (it->a >= 0x700 ? 175 : 155);
-                struct page_part part;
-                keep_page_part(&part, s->on_top, ON_BOXES, it, pixels, client_w, x0, y0, x1, y1);
                 blend_vgrad(pixels, client_w, client_h, x0, y0, x1, y1,
                             14, 22, 32, alpha, 8, 14, 22, min(235, alpha + 18));
-                bring_back_page_part(&part, s->on_top, ON_BOXES, pixels, client_w, shown, game_w, game_h);
+                bring_back_page(page, s->on_top, ON_BOXES | ON_ICONS, pixels, client_w, x0, y0, x1, y1, shown, game_w, game_h);
                 if (it->b) {
                     blend_frame(pixels, client_w, client_h, x0, y0, x1, y1, max(1, t),
                                 GetRValue(it->rgb1), GetGValue(it->rgb1), GetBValue(it->rgb1), 220,

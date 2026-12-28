@@ -1,7 +1,8 @@
 /* Replaces src/game/functions/load_page_picture.c.
  *
  * Changed: clears retained HD HUD primitives inside the loaded picture area so stale
- * overlays from the previous page never linger over a newly loaded backdrop. The symbols that are painted into the page of
+ * overlays from the previous page never linger over a newly loaded backdrop. A picture with see-through pixels, such as the
+ * shelves of the car parts, hides them only where it has a pixel (hud_add_overlay). The symbols that are painted into the page of
  * the track and that of two cars get their icons (OPTION_MODERN_ICONS); the pixels of the page stay as they are.
  * With the option livery_editor, tells src/port/livery.c what it drew, so that a picture of a car is shown in the
  * colours the player chose.
@@ -37,8 +38,27 @@ int set_system_colours(int colours, int count);
 int __stdcall WinGSetDIBColorTable(int, int, int, int);
 int free();
 int malloc();
+void *calloc();
 int strcat();
 int strcpy();
+
+/* unpack_pcx leaves see-through pixels alone, so on an empty screen it shows where the picture has any. */
+static void hud_overlay_loaded(unsigned char *encoded, int x_start, int y, int x_end, int height, unsigned int flags)
+{
+    unsigned char *drawn;
+
+    if (!hud_any_modern_option() || height <= 0 || x_end <= x_start) {
+        return;
+    }
+    drawn = (unsigned char *)calloc(height + 4, 0x280); /* rows to spare for places and runs beyond the edges */
+    if (drawn == NULL) {
+        hud_clear_rect(hud_current_window_handle(), x_start, y, x_end - x_start, height);
+        return;
+    }
+    unpack_pcx(drawn + 0x500, encoded, x_start, x_end, height, flags);
+    hud_add_overlay(hud_current_window_handle(), x_start, y, x_end - x_start, height, drawn + 0x500 + x_start, 0x280);
+    free(drawn);
+}
 
 unsigned int load_page_picture(LPCSTR name, int x, int y, int width, int height_2, unsigned int flags)
 {
@@ -165,7 +185,12 @@ valid_header:
             if ((flags & 2) != 0) {
                 clear_y += ((height_2 - 1) - height_a) / 2;
             }
-            hud_clear_rect(hud_current_window_handle(), x_start, clear_y, x_end - x_start, height_a);
+            if ((flags & 0x220) != 0) {
+                hud_overlay_loaded(encoded_cursor_7, x_start, clear_y, x_end, height_a, flags);
+            }
+            else {
+                hud_clear_rect(hud_current_window_handle(), x_start, clear_y, x_end - x_start, height_a);
+            }
         }
         unpack_pcx(screen_m, encoded_cursor_7, x_start, x_end, height_a, flags);
         if ((flags & 0x100) == 0) {

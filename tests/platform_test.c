@@ -326,6 +326,99 @@ static void check_icons(void)
     DeleteDC(dc);
 }
 
+/* A picture with holes over the whole page, as the shelves of the car parts: rows 200 to 219 and one row at the top right. */
+static void check_overlay(void)
+{
+    static unsigned char shelves[640 * 460], full[640 * 460];
+    static DWORD pixels[640 * 460], dimmed[640 * 460];
+    HWND window = (HWND)(INT_PTR)0x23456;
+    RECT shown = {0, 0, 640, 460};
+    HDC dc = CreateCompatibleDC(NULL);
+    int i, k;
+
+    memset(shelves + 200 * 640, 7, 20 * 640);
+    memset(full, 7, sizeof(full));
+    set_option(OPTION_VECTOR_UI, 1);
+    set_option(OPTION_MODERN_FONTS, 1);
+    hud_clear(window);
+    hud_add_menu_row(window, 20, 190, 100, 40, 1);  /* half under the picture */
+    hud_add_menu_row(window, 20, 202, 100, 10, 1);  /* wholly under it */
+    hud_add_panel_box(window, 160, 40, 320, 384, "");
+    hud_add_overlay(window, 0, 0, 640, 460, shelves, 640);
+    hud_add_menu_row(window, 500, 190, 100, 40, 1); /* on it */
+    for (i = 0; i < 640 * 460; i++) {
+        pixels[i] = 0x00808080;
+    }
+    hud_render(window, dc, pixels, 640, 460, &shown, 640, 460, 0);
+    memcpy(dimmed, pixels, sizeof(pixels));
+    check(pixels[300 * 640 + 300] != 0x00808080, "a panel stays when the game draws a picture with holes over it");
+    check(pixels[210 * 640 + 300] == 0x00808080 && pixels[205 * 640 + 50] == 0x00808080, "the picture hides what lies under it");
+    check(pixels[195 * 640 + 50] != 0x00808080 && pixels[225 * 640 + 50] != 0x00808080, "but nothing in its holes");
+    check(pixels[210 * 640 + 550] != 0x00808080, "and what comes later lies on it");
+
+    /* The line of text on the shelves is filled and written again and again. */
+    hud_clear_rect(window, 200, 205, 100, 10);
+    hud_drawn_on_page(window, 200, 205, 100, 10, NULL, 0, 1);
+    hud_clear_rect(window, 200, 205, 100, 10);
+    for (i = 0; i < 640 * 460; i++) {
+        pixels[i] = 0x00808080;
+    }
+    hud_render(window, dc, pixels, 640, 460, &shown, 640, 460, 0);
+    check(memcmp(pixels, dimmed, sizeof(pixels)) == 0, "it goes on hiding what lies under it where the game draws again");
+
+    /* A picture on the panel shows the page, not what the HUD has under the panel. */
+    hud_clear(window);
+    hud_add_menu_row(window, 150, 300, 100, 40, 1);
+    hud_add_panel_box(window, 160, 40, 320, 384, "");
+    hud_drawn_on_page(window, 200, 310, 20, 20, NULL, 0, 1);
+    for (i = 0; i < 640 * 460; i++) {
+        pixels[i] = 0x00808080;
+    }
+    hud_render(window, dc, pixels, 640, 460, &shown, 640, 460, 0);
+    check(pixels[320 * 640 + 210] == 0x00808080, "a picture on a panel is not mixed with what lies under the panel");
+
+    hud_add_overlay(window, 0, 0, 640, 460, full, 640);
+    for (i = 0; i < 640 * 460; i++) {
+        pixels[i] = 0x00808080;
+    }
+    hud_render(window, dc, pixels, 640, 460, &shown, 640, 460, 0);
+    check(pixels[300 * 640 + 300] == 0x00808080 && pixels[320 * 640 + 155] == 0x00808080, "a picture without holes is a new page");
+
+    /* A very small picture that is all holes takes nothing away. */
+    memset(shelves, 0, sizeof(shelves));
+    hud_clear(window);
+    hud_add_menu_row(window, 100, 100, 9, 9, 1);
+    hud_add_overlay(window, 100, 100, 9, 9, shelves, 640);
+    for (i = 0; i < 640 * 460; i++) {
+        pixels[i] = 0x00808080;
+    }
+    hud_render(window, dc, pixels, 640, 460, &shown, 640, 460, 0);
+    check(pixels[104 * 640 + 104] != 0x00808080, "a small picture of holes only hides nothing");
+
+    /* More pictures than there are bits for them. Each has a row of its own, and an item comes after it on that row. */
+    hud_clear(window);
+    hud_add_panel_box(window, 400, 40, 100, 300, "");
+    hud_add_menu_row(window, 20, 215, 100, 40, 1); /* half under the picture 8 */
+    for (i = 0; i < 9; i++) {
+        memset(shelves, 0, sizeof(shelves));
+        memset(shelves + (60 + 20 * i) * 640, 7, 10 * 640);
+        hud_add_overlay(window, 0, 0, 640, 460, shelves, 640);
+        hud_add_menu_row(window, 200, 58 + 20 * i, 100, 14, 1);
+    }
+    for (i = 0; i < 640 * 460; i++) {
+        pixels[i] = 0x00808080;
+    }
+    hud_render(window, dc, pixels, 640, 460, &shown, 640, 460, 0);
+    for (i = 0, k = 0; i < 9; i++) {
+        k += pixels[(65 + 20 * i) * 640 + 250] != 0x00808080;
+    }
+    check(k == 9, "what comes between many pictures with holes stays");
+    check(pixels[225 * 640 + 50] == 0x00808080 && pixels[205 * 640 + 450] == 0x00808080 && pixels[65 * 640 + 450] == 0x00808080,
+          "and each of them hides what lies under it");
+    hud_close_window(window);
+    DeleteDC(dc);
+}
+
 static void check_hud(void)
 {
     static const char *titles[3] = {"File", "Options", "Help"};
@@ -544,7 +637,10 @@ static void change_hud(HWND window, int step)
     const char *name = names[rand() % 5];
     int x = rand() % 560, y = 24 + rand() % 400;
 
-    switch (step % 19) {
+    static unsigned char holes[70 * 50];
+    int i;
+
+    switch (step % 20) {
     case 0: hud_add_text(window, name, x, y, 60, rand() % 12, 11, step % 3 - 1); break;
     case 1: hud_add_glass_button(window, x, y, 90, 26, rand() % 2, rand() % 2, 0, name, x + 20, y + 6, 11, 0, 6, rand() % 2); break;
     case 2: hud_add_toggle_button(window, x, y, 90, 26, rand() % 2, 0, name, x + 36, y + 6, 0, 6); break;
@@ -564,6 +660,12 @@ static void change_hud(HWND window, int step)
     case 16: hud_add_known_icon(window, ICON_CROSS, ICON_PLATE_PAGE, "", x, y, 30, 24, 0); break;
     case 17: hud_clear_rect(window, x, y, 40, 30); break; /* covers a part of an icon */
     case 18: hud_drawn_on_page(window, x, y, 40, 30, NULL, 0, 1); break; /* on boxes and icons */
+    case 19:
+        for (i = 0; i < 70 * 50; i++) {
+            holes[i] = i % 70 / 10 % 2 == 0; /* upright bars */
+        }
+        hud_add_overlay(window, x, y, 70, 50, holes, 70);
+        break;
     }
 }
 
@@ -1780,6 +1882,7 @@ int main(int count, char **arguments)
     check_icons();
     check_messages();
     check_dialogs();
+    check_overlay();
     check_mixer();
     check_paint();
     check_pace();
