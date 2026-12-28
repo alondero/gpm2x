@@ -21,7 +21,7 @@ gpm2-decomp ──tools/import_decomp.py──> src/game/        the game, never
 
 A file here takes the place of the imported file with the same name. Its first comment says what it replaces and what changed. The build stops if there is nothing to replace.
 
-`src/port/*.c` holds what several replacements share: `shortcuts.c` (keys), `race_pace.c` (steps of the race by the clock), `autosave.c`, `career.c` (the modern career beside the 1996 game), `livery.c` (the liveries of the player's own: the paint of every picture of a car, the films of the race messages, the `.liv` files), `livery_editor.c` (the editor panel) and `livery_presets.h` (the 40 presets). `docs/LIVERY-EDITOR.md` describes the feature for the player.
+`src/port/*.c` holds what several replacements share: `shortcuts.c` (keys), `race_pace.c` (steps of the race by the clock), `autosave.c`, `career.c` (the modern career beside the 1996 game), `livery.c` (the liveries of the player's own: the paint of every picture of a car, the films of the race messages, the `.liv` files), `livery_editor.c` (the editor panel), `livery_presets.h` (the 40 presets) and `livery_designs.h` (the 15 layouts that are not of 1996). `docs/LIVERY-EDITOR.md` describes the feature for the player.
 
 After an import, look at the changes in `src/game/functions/` for every function that has a replacement; the importer lists them.
 

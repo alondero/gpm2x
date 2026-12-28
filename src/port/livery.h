@@ -20,6 +20,10 @@
 #define LIVERY_COUNT 13
 #define LIVERY_GROUPS 8
 #define LIVERY_PRESETS 40
+#define LIVERY_DESIGNS 15 /* the layouts that are not of 1996 (livery_designs.h) */
+#define LIVERY_LAYOUTS (LIVERY_COUNT + LIVERY_DESIGNS)
+/* What livery_get_all and livery_set_all exchange: the layout of every livery and the colours of its groups. */
+#define LIVERY_STATE (LIVERY_COUNT * (LIVERY_GROUPS * 3 + 1))
 
 /* The pictures that show a livery. From LIVERY_FAMILY_FRONT on they are scenes: a car in front of other things. */
 enum livery_family {
@@ -54,6 +58,12 @@ int livery_open(void);
 int livery_active(void);
 void livery_close(void);
 
+/* The layout a livery drives: 0 to 12 are the layouts of 1996, whose paint is that of the pictures of the livery;
+ * from LIVERY_COUNT on are the designs of livery_designs.h, which are drawn over the pictures of the livery. */
+int livery_layout(int livery);
+int livery_set_layout(int livery, int layout);
+const char *livery_layout_name(int layout);
+
 /* The paint groups of a layout, the largest first. */
 int livery_group_count(int livery);
 int livery_group_share(int livery, int group); /* parts per thousand of the paint */
@@ -75,7 +85,8 @@ int livery_preset_year(int preset);
 int livery_preset_layout(int preset);
 int livery_apply_preset(int livery, int preset); /* how many groups took a colour */
 
-/* A picture of a livery and where its paint is (1 where the colour belongs to a group), for the editor. */
+/* A picture of a livery and where its paint is, for the editor: the mask is 1 where the colour belongs to a group of
+ * the layout of 1996, and with a design it is the group + 1 of every pixel of paint, 0 for the rest. */
 const unsigned char *livery_view(int view, int livery, int heading, int *width, int *height, const unsigned char **mask);
 /* The paint mask of a scene, which is made when it is first asked for. */
 const unsigned char *livery_scene_mask(enum livery_family family, int *width, int *height);
@@ -87,7 +98,7 @@ void livery_table(int livery, int scene, unsigned int *colours);
  * (width by height is the picture itself, 0 is see-through); mask says where its paint is, or NULL for all of it. */
 void livery_picture_drawn(int livery, int scene, const unsigned char *picture, const unsigned char *mask, int x, int y,
                           int width, int height, int step);
-/* The colours of every livery, LIVERY_COUNT * LIVERY_GROUPS * 3 bytes, to put back what a cancel must undo. */
+/* The layout and the colours of every livery, LIVERY_STATE bytes, to put back what a cancel must undo. */
 void livery_get_all(unsigned char *colours);
 void livery_set_all(const unsigned char *colours);
 
@@ -111,9 +122,12 @@ void livery_movie_stop(void);
  *     gpm2x-livery 1
  *     name Williams FW19
  *     livery 1
+ *     design 3
  *     colour 51,103,171 0,40,140
  *
- * Every colour line says which colour of 1996 a group had and which it has now. livery_write writes the livery only, or
+ * Every colour line says which colour the group had and which it has now. A design line, which a file of an earlier
+ * version does not have, names the design of livery_designs.h that the livery drives; without it the livery has the
+ * layout of 1996. livery_write writes the livery only, or
  * with -1 every livery that is not the one of 1996; it returns how many it wrote. livery_read reads such a file: with
  * first set it takes the first livery of the file and says in *layout which that is, without it takes all of them and
  * puts the other layouts back to 1996; a file that holds none leaves every livery as it is. */

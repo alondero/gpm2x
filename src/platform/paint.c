@@ -274,6 +274,49 @@ void paint_drawn(unsigned char *bits, int x, int y, int width, int height, int c
     }
 }
 
+void paint_drawn_group(unsigned char *bits, int x, int y, int width, int height, int context,
+                       const unsigned char *picture, int stride, const unsigned char *groups, int group, int step,
+                       int transparent, int clear)
+{
+    struct surface *s = find(bits);
+    int x0, y0, x1, y1, row, col;
+
+    if (s == NULL || picture == NULL || groups == NULL || step < 1 || stride < 1
+        || !clip(x, y, width, height, s->width, s->height, &x0, &y0, &x1, &y1)) {
+        return;
+    }
+    if (context != 0 && !contexts[context].used) {
+        context = 0;
+    }
+    if (context != 0 ? !live(s) : s->owner == NULL) {
+        return;
+    }
+    for (row = y0; row < y1; row++) {
+        const unsigned char *from = picture + (size_t)((row - y) / step) * stride;
+        const unsigned char *parts = groups + (size_t)((row - y) / step) * stride;
+        int p = row * s->width + x0;
+
+        for (col = x0; col < x1; col++, p++) {
+            int at = (col - x) / step;
+
+            if (from[at] == 0 && transparent) {
+                continue; /* the picture left this pixel alone */
+            }
+            if (context != 0 && parts[at] == group + 1) {
+                if (s->owner[p] == 0) {
+                    s->marked++;
+                }
+                s->owner[p] = (unsigned char)context;
+                s->source[p] = from[at];
+                s->now[p] = bits[p];
+            } else if (clear && s->owner[p] != 0) {
+                s->owner[p] = 0;
+                s->marked--;
+            }
+        }
+    }
+}
+
 void paint_drawn_by(unsigned char *bits, int x, int y, int width, int height, const unsigned char *owners,
                     const unsigned char *picture, int stride)
 {
