@@ -97,7 +97,7 @@ set_target_properties(gpm2x PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_D
 enable_testing()
 add_executable(platform_test tests/platform_test.c src/platform/runtime.c src/platform/screen.c src/platform/wing.c
     src/platform/view.c src/platform/hud.c src/platform/icons.c
-    src/platform/icon_pictures.c src/platform/options.c src/platform/audio.c src/platform/mods.c
+    src/platform/icon_pictures.c src/platform/options.c src/platform/paint.c src/platform/audio.c src/platform/mods.c
     src/platform/network.c src/platform/folder.c src/port/race_pace.c)
 target_include_directories(platform_test PRIVATE src/platform)
 target_link_libraries(platform_test PRIVATE ws2_32 user32 gdi32 winmm)
@@ -130,7 +130,7 @@ target_compile_definitions(game_test PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_compile_options(game_test PRIVATE ${packing})
 target_link_libraries(game_test PRIVATE ${windows_libraries})
 target_link_options(game_test PRIVATE ${program_layout})
-foreach(part functions save race career modern)
+foreach(part functions save race career modern livery)
     add_test(NAME game_${part} COMMAND game_test ${part})
     set_tests_properties(game_${part} PROPERTIES TIMEOUT 60) # a message box waits for ever
 endforeach()

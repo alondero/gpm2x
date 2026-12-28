@@ -1,8 +1,10 @@
 /* Replaces src/game/functions/shade_area.c.
  *
- * Changed: prunes retained HD HUD primitives inside the shaded rectangle.
+ * Changed: prunes retained HD HUD primitives inside the shaded rectangle, and takes the marks of the paint layer off
+ * the pixels it shades (src/port/livery.c).
  */
 #include "../hud_bridge.h"
+#include "../../platform/paint.h"
 
 extern int unused_0;
 extern int unused_1;
@@ -40,4 +42,5 @@ void shade_area(int x, int y, int width, int height, int shade)
         screen_2 += 640;
         screen_2 -= width;
     }
+    paint_clear((unsigned char *)framebuffer, x, y, width, height);
 }

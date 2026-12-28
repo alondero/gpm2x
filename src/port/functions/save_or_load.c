@@ -6,11 +6,14 @@
  * With the option modern_career, a game that is saved outside a network game is a modern save (src/port/career.c). Such a
  * save can be loaded unless the option original is on. In a network game the file goes to the other players, so it stays in
  * the format of 1996.
+ * With the option livery_editor, the liveries of the player's own are kept in a file beside the saved game
+ * (src/port/livery.c). A network game does not share them.
  */
 
 #include "../../modern/save.h"
 #include "../../platform/options.h"
 #include "../career.h"
+#include "../livery.h"
 #include "network_state.h"
 #include "text.h"
 #include "message_type.h"
@@ -262,6 +265,14 @@ int save_or_load(int mode, char *name)
     case 0x200:
         the_result = read_save_file((int)wanted_file_name, mode, show_errors);
         break;
+    }
+    if (the_result == 0 && network.mode == 0) {
+        if (mode == 1 || mode == 4 || mode == 0x80) {
+            livery_sidecar_save(wanted_file_name);
+        }
+        else if (mode == 8) {
+            livery_sidecar_load(wanted_file_name);
+        }
     }
     change_drive(game_drive);
     _chdir((int)game_folder);
