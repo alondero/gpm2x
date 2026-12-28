@@ -33,6 +33,7 @@ void view_keep_shape(RECT *window, int edge, int frame_width, int frame_height, 
 void view_snap(RECT *moving, const RECT *to, int distance);
 DWORD view_test_present_pixel(HWND window, int x, int y);
 const DWORD *view_test_present_bits(HWND window, int *width, int *height);
+void view_test_show_part(HWND window, HDC target, int x, int y, int width, int height); /* without the modern HUD */
 long long view_test_composed_pixels(void); /* by all windows since the start */
 
 #endif

@@ -60,7 +60,6 @@ extern int send_save_choice();
 __declspec(dllimport) int __stdcall LoadStringA(int, int, int, int);
 extern int _chdir();
 extern int _chdrive();
-extern int sprintf();
 extern int strcmp();
 extern int strcpy();
 extern int strrchr();
