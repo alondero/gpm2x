@@ -47,6 +47,8 @@ It cannot prove these:
 
 Wine 9.0 of Ubuntu 24.04 crashes at its start when `TMPDIR` is set, as it is in a cloud session. The tools here remove it; for a command of your own, write `env -u TMPDIR wine ...`. A second program with a window appears on the screen of the first. To run two, as for a network game, give each its own `Xvfb` screen, `WINEPREFIX`, `GPM2X_INI` and copy of the game.
 
+With `HALFTONE`, Wine's `StretchBlt` gives other pixels when only a part is let through by the clipping. `view.c` therefore stretches smooth pictures itself in Wine (`stretch_smooth`); on Windows it goes on using `StretchBlt`. So the test `platform_smooth` proves the code for Wine here, and that for Windows only on Windows.
+
 ## Two compilers
 
 `CMakeLists.txt` keeps one set of options for each compiler; change both together. `cmake/linux.cmake` chooses Clang, `tools/gnu_variables.py` translates `src/game/variables.asm` for it, and `src/platform/clang.c` holds linker names that only Clang needs.

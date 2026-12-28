@@ -401,6 +401,41 @@ static void change_hud(HWND window, int step)
     }
 }
 
+/* Without the modern HUD the window gets the stretched picture itself. A part of it has to be the same as in the whole. */
+static void check_parts_without_hud(HWND window)
+{
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), 700, -560, 1, 32, BI_RGB}};
+    DWORD *whole_bits = NULL, *part_bits = NULL;
+    HDC whole = CreateCompatibleDC(NULL), parts = CreateCompatibleDC(NULL);
+    HBITMAP whole_bitmap = CreateDIBSection(whole, &info, DIB_RGB_COLORS, (void **)&whole_bits, NULL, 0);
+    HBITMAP part_bitmap = CreateDIBSection(parts, &info, DIB_RGB_COLORS, (void **)&part_bits, NULL, 0);
+    HGDIOBJ old_whole = SelectObject(whole, whole_bitmap), old_part = SelectObject(parts, part_bitmap);
+    int i, wrong = 0, drawn = 0;
+
+    check(whole_bits != NULL && part_bits != NULL, "pictures for parts without the HUD can be created");
+    if (whole_bits != NULL && part_bits != NULL) {
+        memset(part_bits, 0xFF, 700 * 560 * sizeof(DWORD)); /* no colour has this highest byte */
+        view_test_show_part(window, whole, 0, 0, 640, 460);
+        for (i = 0; i < 200; i++) {
+            view_test_show_part(window, parts, rand() % 630, rand() % 450, 12, 12);
+        }
+        GdiFlush();
+        for (i = 0; i < 700 * 560; i++) {
+            if (part_bits[i] != 0xFFFFFFFFu) {
+                drawn++;
+                wrong += (part_bits[i] ^ whole_bits[i]) << 8 != 0;
+            }
+        }
+        check(drawn > 0 && wrong == 0, "without the HUD, small parts are the same as in the whole picture");
+    }
+    SelectObject(whole, old_whole);
+    SelectObject(parts, old_part);
+    DeleteObject(whole_bitmap);
+    DeleteObject(part_bitmap);
+    DeleteDC(whole);
+    DeleteDC(parts);
+}
+
 /* In qualifying every car asks for two small pictures at each step. */
 static void check_small_pictures(int smooth)
 {
@@ -482,6 +517,7 @@ static void check_small_pictures(int smooth)
         printf("step %d (kind %d) differs\n", wrong, wrong % 14);
     }
     check(wrong < 0, "a small picture also shows every change of the HUD elsewhere");
+    check_parts_without_hud(window);
     SelectObject(source, old);
     DeleteObject(bitmap);
     DeleteDC(source);

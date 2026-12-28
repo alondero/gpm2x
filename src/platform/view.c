@@ -27,6 +27,7 @@ struct view {
     RECT shown;        /* where the picture is inside the window */
     HDC copy;
     HBITMAP copy_bitmap;
+    DWORD *copy_bits; /* its pixels, only in Wine: see stretch_smooth */
     HGDIOBJ old_bitmap;
     HDC present_dc;
     HBITMAP present_bitmap;
@@ -461,11 +462,31 @@ void view_options_changed(void)
 
 /* Drawing --------------------------------------------------------------------------------------------------------- */
 
+static int is_wine(void)
+{
+    static int known = -1;
+
+    if (known < 0) {
+        known = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != NULL;
+    }
+    return known;
+}
+
+/* A picture of 32 bits a pixel, its first row at the top. */
+static HBITMAP make_picture(HDC like, int width, int height, DWORD **bits)
+{
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
+
+    return CreateDIBSection(like, &info, DIB_RGB_COLORS, (void **)bits, NULL, 0);
+}
+
 static int make_copy(struct view *view, HDC like)
 {
     if (view->copy == NULL) {
         view->copy = CreateCompatibleDC(like);
-        view->copy_bitmap = CreateCompatibleBitmap(like, view->width, view->height);
+        view->copy_bits = NULL;
+        view->copy_bitmap = is_wine() ? make_picture(like, view->width, view->height, &view->copy_bits)
+                                      : CreateCompatibleBitmap(like, view->width, view->height);
         if (view->copy == NULL || view->copy_bitmap == NULL) {
             DeleteDC(view->copy);
             DeleteObject(view->copy_bitmap);
@@ -505,10 +526,78 @@ static void shown_part(const struct view *view, int x, int y, int width, int hei
             view->shown.top + (bottom * shown_height + view->height - 1) / view->height);
 }
 
-static void show_part(const struct view *view, HDC target, int x, int y, int width, int height)
+static DWORD mix(DWORD first, DWORD second, unsigned int share) /* share of the second, of 256 */
+{
+    DWORD red_blue = ((first & 0xFF00FF) * (256 - share) + (second & 0xFF00FF) * share + 0x800080) >> 8;
+    DWORD green = ((first & 0x00FF00) * (256 - share) + (second & 0x00FF00) * share + 0x008000) >> 8;
+
+    return (red_blue & 0xFF00FF) | (green & 0x00FF00);
+}
+
+/* StretchBlt with HALFTONE for Wine, of what lies inside part. Wine (9.0, and still at the end of 2026) rounds the
+ * piece of the source that belongs to the clipping to whole pixels and stretches that instead, so a small part lands up
+ * to two pixels of the game beside its place in the whole picture. Here a pixel depends only on its place, and it is the
+ * one that Wine gives a whole picture. */
+static int stretch_smooth(const struct view *view, HDC target, const RECT *part)
+{
+    int shown_width = view->shown.right - view->shown.left, shown_height = view->shown.bottom - view->shown.top;
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), 0, 0, 1, 32, BI_RGB}};
+    int x, y, width, height, done;
+    DWORD *pixels, *pixel;
+    RECT area;
+
+    if (!IntersectRect(&area, part, &view->shown)) {
+        return 1;
+    }
+    width = area.right - area.left;
+    height = area.bottom - area.top;
+    pixel = pixels = malloc(width * height * sizeof(DWORD));
+    if (pixels == NULL) {
+        return 0;
+    }
+    GdiFlush();
+    for (y = area.top - view->shown.top; y < area.bottom - view->shown.top; y++) {
+        int place_y = (int)((long long)y * view->height * 256 / shown_height);
+        const DWORD *row = view->copy_bits + (place_y >> 8) * view->width;
+        const DWORD *below = (place_y >> 8) + 1 < view->height ? row + view->width : row;
+
+        for (x = area.left - view->shown.left; x < area.right - view->shown.left; x++) {
+            int place_x = (int)((long long)x * view->width * 256 / shown_width);
+            int left = place_x >> 8, right = min(left + 1, view->width - 1);
+
+            *pixel++ = mix(mix(row[left], row[right], place_x & 255), mix(below[left], below[right], place_x & 255),
+                           place_y & 255);
+        }
+    }
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    done = SetDIBitsToDevice(target, area.left, area.top, width, height, 0, 0, 0, height, pixels, &info, DIB_RGB_COLORS);
+    free(pixels);
+    return done != 0;
+}
+
+/* The game's picture in the size of the window. The caller has set the clipping of target to part. */
+static void stretch_picture(const struct view *view, HDC target, const RECT *part)
 {
     int shown_width = view->shown.right - view->shown.left, shown_height = view->shown.bottom - view->shown.top;
     int whole = shown_width % view->width == 0 && shown_height % view->height == 0;
+
+    if (option(OPTION_SMOOTH) && !whole) {
+        if (view->copy_bits != NULL && stretch_smooth(view, target, part)) {
+            return;
+        }
+        SetStretchBltMode(target, HALFTONE);
+        SetBrushOrgEx(target, 0, 0, NULL);
+    } else {
+        SetStretchBltMode(target, COLORONCOLOR);
+    }
+    StretchBlt(target, view->shown.left, view->shown.top, shown_width, shown_height, view->copy, 0, 0, view->width,
+               view->height, SRCCOPY);
+}
+
+static void show_part(const struct view *view, HDC target, int x, int y, int width, int height)
+{
+    int shown_width = view->shown.right - view->shown.left, shown_height = view->shown.bottom - view->shown.top;
     int saved;
     RECT part;
 
@@ -519,21 +608,13 @@ static void show_part(const struct view *view, HDC target, int x, int y, int wid
     shown_part(view, x, y, width, height, &part);
     saved = SaveDC(target);
     IntersectClipRect(target, part.left, part.top, part.right, part.bottom);
-    if (option(OPTION_SMOOTH) && !whole) {
-        SetStretchBltMode(target, HALFTONE);
-        SetBrushOrgEx(target, 0, 0, NULL);
-    } else {
-        SetStretchBltMode(target, COLORONCOLOR);
-    }
-    StretchBlt(target, view->shown.left, view->shown.top, shown_width, shown_height, view->copy, 0, 0, view->width,
-               view->height, SRCCOPY);
+    stretch_picture(view, target, &part);
     RestoreDC(target, saved);
 }
 
 static int ensure_present(struct view *view, HDC like, int width, int height)
 {
-    BITMAPINFO info;
-    void *bits = NULL;
+    DWORD *bits = NULL;
 
     if (width <= 0 || height <= 0) {
         return 0;
@@ -542,21 +623,14 @@ static int ensure_present(struct view *view, HDC like, int width, int height)
         return 1;
     }
     free_present(view);
-    memset(&info, 0, sizeof(info));
-    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = width;
-    info.bmiHeader.biHeight = -height; /* top-down 32-bit BGRA */
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
     view->present_dc = CreateCompatibleDC(like);
-    view->present_bitmap = CreateDIBSection(like, &info, DIB_RGB_COLORS, &bits, NULL, 0);
+    view->present_bitmap = make_picture(like, width, height, &bits);
     if (view->present_dc == NULL || view->present_bitmap == NULL || bits == NULL) {
         free_present(view);
         return 0;
     }
     view->present_old = SelectObject(view->present_dc, view->present_bitmap);
-    view->present_bits = (DWORD *)bits;
+    view->present_bits = bits;
     view->present_w = width;
     view->present_h = height;
     return 1;
@@ -565,8 +639,6 @@ static int ensure_present(struct view *view, HDC like, int width, int height)
 /* The picture of the game with the HUD on it, inside one rectangle of the window. */
 static void compose(struct view *view, HDC target, const RECT *client, const RECT *wanted)
 {
-    int shown_width = view->shown.right - view->shown.left, shown_height = view->shown.bottom - view->shown.top;
-    int whole = shown_width % view->width == 0 && shown_height % view->height == 0;
     int saved;
     HBRUSH background;
     RECT part;
@@ -579,14 +651,7 @@ static void compose(struct view *view, HDC target, const RECT *client, const REC
     background = CreateSolidBrush(option(OPTION_MODERN_HUD) ? RGB(12, 14, 18) : RGB(0, 0, 0));
     FillRect(view->present_dc, &part, background);
     DeleteObject(background);
-    if (option(OPTION_SMOOTH) && !whole) {
-        SetStretchBltMode(view->present_dc, HALFTONE);
-        SetBrushOrgEx(view->present_dc, 0, 0, NULL);
-    } else {
-        SetStretchBltMode(view->present_dc, COLORONCOLOR);
-    }
-    StretchBlt(view->present_dc, view->shown.left, view->shown.top, shown_width, shown_height, view->copy, 0, 0,
-               view->width, view->height, SRCCOPY);
+    stretch_picture(view, view->present_dc, &part);
     hud_render_part(view->window, view->present_dc, view->present_bits, client->right, client->bottom, &view->shown,
                     view->width, view->height, view->kind == MAIN, &part);
     RestoreDC(view->present_dc, saved);
@@ -724,6 +789,11 @@ const DWORD *view_test_present_bits(HWND window, int *width, int *height)
     *width = view->present_w;
     *height = view->present_h;
     return view->present_bits;
+}
+
+void view_test_show_part(HWND window, HDC target, int x, int y, int width, int height)
+{
+    show_part(find_view(window), target, x, y, width, height);
 }
 
 long long view_test_composed_pixels(void)
