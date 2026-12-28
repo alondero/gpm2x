@@ -18,6 +18,8 @@ void view_toggle_full_screen(void);
 void view_set_scale(int percent);
 int view_scale(void); /* of the main window, in percent */
 void view_repaint(HWND window);
+HWND view_main_window(void);        /* NULL before it opens and after it closes */
+void view_main_area(RECT *area);     /* the picture of the game in it, on the screen */
 
 /* What the game's own calls become (compat.h, wing.c). */
 #ifndef GetClientRect /* with compat.h, windows.h has declared it under this name */

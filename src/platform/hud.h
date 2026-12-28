@@ -144,6 +144,7 @@ void hud_add_menu_row(HWND window, int x, int y, int width, int height, int sele
 
 /* Layout, hover, hit-testing, and rendering (called by view.c and tests). */
 int hud_any_modern_option(void);
+const char *hud_font_face(void); /* of buttons and texts */
 void hud_topbar_compute_layout(const RECT *client, const RECT *shown, int mode, const char *titles[3],
                                const char *center_text, const char *cash_text, struct hud_topbar_layout *out);
 int hud_set_hover_pos(HWND window, int client_x, int client_y, const RECT *client, const RECT *shown,

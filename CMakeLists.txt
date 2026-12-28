@@ -96,7 +96,7 @@ set_target_properties(gpm2x PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_D
 
 enable_testing()
 add_executable(platform_test tests/platform_test.c src/platform/runtime.c src/platform/screen.c src/platform/wing.c
-    src/platform/view.c src/platform/hud.c src/platform/icons.c
+    src/platform/view.c src/platform/hud.c src/platform/messages.c src/platform/icons.c
     src/platform/icon_pictures.c src/platform/options.c src/platform/paint.c src/platform/audio.c src/platform/mods.c
     src/platform/network.c src/platform/folder.c src/port/race_pace.c)
 target_include_directories(platform_test PRIVATE src/platform)

@@ -25,8 +25,10 @@
 
 #include "../src/modern/save.h"
 #include "../src/platform/hud.h"
+#include "../src/platform/messages.h"
 #include "../src/platform/options.h"
 #include "../src/platform/paint.h"
+#include "../src/platform/view.h"
 #include "../src/port/career.h"
 #include "../src/port/livery.h"
 #include "../src/port/livery_presets.h"
@@ -784,6 +786,52 @@ static void check_strip_over_panel(void)
     DeleteFileA(ini);
 }
 
+int show_message(int handle, int text, int title, int flags);
+int show_message_box(unsigned int handle, LPCSTR text, LPCSTR title, unsigned int flags);
+
+static void CALLBACK answer_with_escape(HWND window, UINT message, UINT_PTR id, DWORD now)
+{
+    HWND question = FindWindowA("gpm2x question", NULL);
+
+    (void)window;
+    (void)message;
+    (void)id;
+    (void)now;
+    if (question != NULL) {
+        SendMessageA(question, WM_KEYDOWN, VK_ESCAPE, 1);
+    }
+}
+
+/* The messages of the game arrive in src/platform/messages.c; its own tests are in platform_test. */
+static void check_messages(void)
+{
+    static const char ini[] = ".\\game_test_messages.ini";
+    int kept_window = main_window, waiting;
+    UINT_PTR timer;
+    HWND window = CreateWindowExA(0, "STATIC", "", WS_POPUP | WS_VISIBLE, 0, 0, 640, 460, NULL, NULL, NULL, NULL);
+
+    SetEnvironmentVariableA("GPM2X_INI", ini);
+    DeleteFileA(ini);
+    load_options();
+    main_window = (int)(INT_PTR)window;
+    view_open(window, 0, 640, 460);
+    same(show_message(main_window, (int)"Their security is too tight!", (int)"Security Officer", 0), 1, "a message is shown");
+    same(show_message_box(main_window, "This assistant has left.", "Personnel Manager", 0), 1, "one that stopped the game does not");
+    same(message_test_notices(&waiting), 2, "both are notices");
+    timer = SetTimer(NULL, 0, 10, answer_with_escape);
+    same(show_message(main_window, (int)"Do you still want to test?", (int)"Chief Mechanic", MB_YESNO), IDNO, "a question gives the answer");
+    KillTimer(NULL, timer);
+    message_test_pass_time(20000);
+    same(message_test_notices(&waiting), 0, "the notices go");
+    /* The view takes a window until it closes, and this one has no procedure of the view. */
+    SetWindowLongA(window, GWL_WNDPROC, (LONG)(INT_PTR)view_main_proc);
+    SendMessageA(window, WM_NCDESTROY, 0, 0);
+    SetWindowLongA(window, GWL_WNDPROC, (LONG)(INT_PTR)DefWindowProcA);
+    DestroyWindow(window);
+    main_window = kept_window;
+    DeleteFileA(ini);
+}
+
 static void check_functions(void)
 {
     new_game(1);
@@ -803,6 +851,7 @@ static void check_functions(void)
     check_rating_texts();
     check_stars(); /* late: from here on the options are those of a new player */
     check_strip_over_panel();
+    check_messages();
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */

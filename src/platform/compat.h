@@ -28,6 +28,9 @@
 /* The size that the game believes a window has (src/platform/view.c). */
 #define GetClientRect view_GetClientRect
 
+/* Questions of the game, drawn by the port (src/platform/messages.c). */
+#define MessageBoxA message_MessageBoxA
+
 /* Mods may have the file (src/platform/mods.c). */
 #define _lopen mod_lopen
 

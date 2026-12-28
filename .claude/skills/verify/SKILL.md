@@ -54,6 +54,7 @@ If the change was not meant to alter results, it is a mistake: fix the change, n
 ## Traps
 
 - A test that runs into its time limit usually waits for a message box. The game shows one when a team belongs to a player (`teams[i].control == 1`).
+- On Linux, clicks count from the newest window. While a notice is on the screen (`display.modern_messages`), that is the notice, so wait until it has gone. A question covers the inside of the main window exactly.
 - Places for clicks count from the first window called Grand Prix Manager 2. In a network game the chat window has that name as well.
 - The buttons beside the telephone on the track change with `=`; keys 1 to 5 press those on show.
 - `cars` is a pointer that `allocate_race` fills; texts are empty without `GPM2.EXE`.

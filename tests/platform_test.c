@@ -13,6 +13,7 @@
 #include "icons.h"
 #include "mods.h"
 #include "network.h"
+#include "messages.h"
 #include "options.h"
 #include "paint.h"
 #include "view.h"
@@ -1380,6 +1381,93 @@ static void check_pace(void)
           "race_step gets the wanted steps from its one byte");
 }
 
+static int wanted_keys[4], keys_pressed, question_was_modal;
+
+/* Plays the player while a question waits: presses the next key in its window. */
+static void CALLBACK press_in_question(HWND window, UINT message, UINT_PTR id, DWORD now)
+{
+    HWND question = FindWindowA("gpm2x question", NULL);
+
+    (void)window;
+    (void)message;
+    (void)id;
+    (void)now;
+    if (question != NULL && keys_pressed < 4 && wanted_keys[keys_pressed] != 0) {
+        question_was_modal = !IsWindowEnabled(view_main_window());
+        SendMessageA(question, WM_KEYDOWN, wanted_keys[keys_pressed++], 1);
+    }
+}
+
+static int ask(UINT flags, int key, int second_key)
+{
+    UINT_PTR timer = SetTimer(NULL, 0, 10, press_in_question);
+    int answer;
+
+    wanted_keys[0] = key;
+    wanted_keys[1] = second_key;
+    keys_pressed = question_was_modal = 0;
+    answer = message_MessageBoxA(NULL, "Do you still want to test?", "Chief Mechanic", flags);
+    KillTimer(NULL, timer);
+    return answer;
+}
+
+/* Notices go by themselves and never stop the game; questions wait for an answer, as MessageBox did. */
+static void check_messages(void)
+{
+    WNDCLASSA description = {0};
+    HWND window;
+    char text[20];
+    int i, count;
+
+    DeleteFileA(settings_file());
+    load_options();
+    check(message_notice("Too early", "FIA") == 0, "without a window of the game, a message is shown as in the original");
+    description.lpfnWndProc = DefWindowProcA;
+    description.lpszClassName = "messages test";
+    description.hInstance = GetModuleHandleA(NULL);
+    RegisterClassA(&description);
+    window = CreateWindowExA(0, "messages test", "", WS_POPUP | WS_VISIBLE, 0, 0, 640, 460, NULL, NULL, description.hInstance, NULL);
+    view_open(window, 0, 640, 460);
+    SetForegroundWindow(window);
+
+    set_option(OPTION_MODERN_MESSAGES, 0);
+    check(message_notice("Off", "FIA") == 0 && !message_is_drawn(NULL, MB_YESNO), "the option turns the new messages off");
+    set_option(OPTION_MODERN_MESSAGES, 1);
+    check(!message_is_drawn(NULL, MB_ABORTRETRYIGNORE), "a question with other buttons is left to Windows");
+
+    check(message_notice("Save Successful!", "Save") && message_notice("Save Successful!", "Save")
+              && message_test_notices(&count) == 1 && count == 0, "the same message twice is one notice");
+    check(IsWindowEnabled(window) && GetActiveWindow() == window, "a notice leaves the game its keys and its mouse");
+    for (i = 0; i < 5; i++) {
+        snprintf(text, sizeof(text), "Message %d", i);
+        message_notice(text, "FIA");
+    }
+    check(message_test_notices(&count) == 4 && count == 2, "four notices are shown, and the others wait");
+    message_test_pass_time(message_reading_time("Save Successful!"));
+    message_test_pass_time(1);
+    check(message_test_notices(&count) == 2 && count == 0, "when they go, the others come");
+    message_test_pass_time(message_reading_time("Message 4"));
+    check(message_test_notices(&count) == 0, "in the end none is left");
+    check(message_reading_time("No.") >= 4000
+              && message_reading_time("A much longer message, which takes more time to read than the others.")
+                     > message_reading_time("No."), "a longer text stays longer");
+
+    check(ask(MB_YESNO, VK_RETURN, 0) == IDYES && question_was_modal, "Enter takes the first answer; the game waits");
+    check(IsWindowEnabled(window) && FindWindowA("gpm2x question", NULL) == NULL, "after the answer the game goes on");
+    check(ask(MB_YESNO, VK_ESCAPE, 0) == IDNO, "Escape means No");
+    check(ask(MB_OKCANCEL | MB_ICONEXCLAMATION, VK_ESCAPE, 0) == IDCANCEL, "Escape means Cancel");
+    check(ask(MB_YESNO, 'N', 0) == IDNO, "the first letter of an answer chooses it");
+    check(ask(MB_OKCANCEL, VK_TAB, VK_RETURN) == IDCANCEL, "Tab goes to the other answer");
+    check(ask(MB_YESNO | MB_DEFBUTTON2, VK_RETURN, 0) == IDNO, "the game can choose the second answer first");
+    check(ask(MB_RETRYCANCEL, VK_RETURN, 0) == IDRETRY && ask(MB_OK, VK_ESCAPE, 0) == IDOK, "the other kinds of question");
+    message_notice("Behind a closing window", "FIA");
+    SetWindowLongA(window, GWL_WNDPROC, (LONG)(LONG_PTR)view_main_proc);
+    DestroyWindow(window);
+    message_test_pass_time(1);
+    check(message_test_notices(&count) == 0, "notices go with the window of the game");
+    DeleteFileA(settings_file());
+}
+
 int main(int count, char **arguments)
 {
     struct { BITMAPINFOHEADER header; RGBQUAD colours[256]; } info = {0};
@@ -1401,6 +1489,7 @@ int main(int count, char **arguments)
     check_hud();
     check_hud_parts();
     check_icons();
+    check_messages();
     check_mixer();
     check_paint();
     check_pace();
