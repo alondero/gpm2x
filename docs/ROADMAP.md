@@ -19,9 +19,11 @@ Seen in Wine on Linux on 2026-12-26:
 
 Seen in Wine on Linux on 2026-12-27, with `modern_career=1`: a career saved at the desk, loaded again in a new start, and taken to free practice at Melbourne. `tests/game_test.c modern` plays ten seasons with it.
 
+Seen on Windows 11 on 2026-12-28, with `game.livery_editor=1`, the default: the livery editor with its 40 presets, the export and import of liveries, and the designed liveries on the track, on the grid, in the pictures and films of the race messages and in the pictures of the news. The film of a pit stop was compared with a decode of the film file, picture by picture. `docs/LIVERY-EDITOR.md` tells more.
+
 Seen in Wine on Linux on 2026-12-28, with the drawn icons (`modern_icons`): the main desk and its menus, car internals and externals, the championship pages, e-mail, the pages for the toolbar and the main screen, the sound options, the way to free practice at Melbourne, the strip below the track, the page of two cars with a car on the track, and the stars of the ratings on the pages of the drivers, the chief designer, the fuel and engine contracts, in the list of the recruitment agency and in the driver editor. With `modern_icons=0` the title menu, team page, desk, race announcement and strip below the track are the same to the pixel as before. Still pictures of 1996: the car parts, driver aids and portraits.
 
-**Not tried yet**: gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
+**Not tried yet**: gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game other than the one of a pit stop, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
 
 ## Next
 

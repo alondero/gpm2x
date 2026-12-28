@@ -14,6 +14,7 @@
 #include "mods.h"
 #include "network.h"
 #include "options.h"
+#include "paint.h"
 #include "view.h"
 
 int __fastcall block_checksum(int count, int start, const unsigned char *data);
@@ -1087,6 +1088,212 @@ static void check_network(void)
     RELEASE(second);
 }
 
+static void check_paint(void)
+{
+    /* 4 by 3, as a picture of a car has transparent places */
+    static const unsigned char picture[12] = {1, 0, 2, 3, 0, 0, 4, 5, 0, 6, 0, 7};
+    static const unsigned char corner[4] = {1, 2, 3, 4};
+    static const unsigned char changed[12] = {9, 0, 2, 3, 0, 0, 4, 5, 0, 6, 0, 7};
+    unsigned char *bits = calloc(PAINT_WIDTH * PAINT_HEIGHT, 1);
+    unsigned char *other = calloc(PAINT_WIDTH * PAINT_HEIGHT, 1);
+    unsigned int table[256], second[256], *target = malloc(PAINT_WIDTH * PAINT_HEIGHT * sizeof(*target));
+    int context, again, i, row, col;
+
+    if (bits == NULL || other == NULL || target == NULL) {
+        check(0, "the paint test has memory");
+        return;
+    }
+    for (i = 0; i < 256; i++) {
+        table[i] = 0x01000000u * i;
+        second[i] = 0x00010000u * i;
+    }
+    /* the framebuffer holds what the picture drew, the way draw_picture leaves it */
+    for (row = 0; row < 3; row++) {
+        for (col = 0; col < 4; col++) {
+            if (picture[row * 4 + col] != 0) {
+                bits[(20 + row) * PAINT_WIDTH + 10 + col] = picture[row * 4 + col];
+            }
+        }
+    }
+#define SHOW() paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 10, 20, 4, 3, 10, 20, 4, 3)
+#define AT(x, y) target[(y) * PAINT_WIDTH + (x)]
+#define REFILL()                                                                                                       \
+    for (i = 0; i < PAINT_WIDTH * PAINT_HEIGHT; i++) {                                                                 \
+        target[i] = 0xdeadbeefu;                                                                                       \
+    }
+    REFILL();
+    check(paint_any() == 0 && !paint_has(bits), "nothing is painted to begin with");
+    check(paint_open(bits) && paint_any() == 1 && !paint_has(bits), "a framebuffer is watched, and that paints nothing");
+    paint_mark(bits, 10, 20, 4, 3, 200, picture, 4);
+    check(!paint_has(bits) && SHOW() == 0, "a table that was not opened paints nothing");
+    context = paint_context_open(table);
+    check(context > 0, "a table of colours is a context");
+    check(SHOW() == 0 && AT(10, 20) == 0xdeadbeefu, "nothing is shown while nothing is marked");
+    paint_mark(bits, 10, 20, 4, 3, context, picture, 4);
+    check(paint_has(bits) && SHOW() == 7, "the seven pixels of the picture are painted");
+    check(AT(10, 20) == 0x01000000u && AT(12, 20) == 0x02000000u && AT(13, 20) == 0x03000000u && AT(10, 21) == 0xdeadbeefu
+              && AT(11, 21) == 0xdeadbeefu && AT(12, 21) == 0x04000000u && AT(13, 21) == 0x05000000u
+              && AT(10, 22) == 0xdeadbeefu && AT(11, 22) == 0x06000000u && AT(12, 22) == 0xdeadbeefu
+              && AT(13, 22) == 0x07000000u && AT(9, 20) == 0xdeadbeefu,
+          "each gets the colour of its own byte, and the transparent places keep what was there");
+
+    bits[20 * PAINT_WIDTH + 10] = 9; /* something else draws there */
+    REFILL();
+    check(SHOW() == 6 && AT(10, 20) == 0xdeadbeefu && AT(12, 20) == 0x02000000u, "a pixel that was drawn over is not painted");
+    bits[20 * PAINT_WIDTH + 10] = 1;
+    paint_context_set(context, second);
+    check(SHOW() == 7 && AT(10, 20) == 0x00010000u && AT(13, 22) == 0x00070000u, "new colours reach the pixels that are marked");
+    paint_context_set(context, table);
+    again = paint_context_open(second);
+    check(again > 0 && again != context, "a second table is a second context");
+    paint_mark(bits, 12, 21, 2, 1, again, picture + 6, 4);
+    check(SHOW() == 7 && AT(12, 21) == 0x00040000u && AT(13, 21) == 0x00050000u && AT(10, 20) == 0x01000000u,
+          "a second table takes over the pixels that it draws");
+    paint_mark(bits, 12, 21, 2, 1, context, picture + 6, 4);
+
+    paint_save(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    paint_clear(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    check(!paint_has(bits) && SHOW() == 0, "clearing takes the paint away");
+    paint_restore(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    check(paint_has(bits) && SHOW() == 7 && AT(12, 20) == 0x02000000u, "what was saved with the screen comes back with it");
+    paint_save(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    paint_clear(bits, 10, 20, 4, 3);
+    paint_restore(bits, 10, 20, 4, 3);
+    check(paint_has(bits) && SHOW() == 7 && AT(13, 22) == 0x07000000u, "a part of the screen brings its own paint back");
+
+    paint_save_area(bits, 10, 20, 4, 3);
+    paint_clear(bits, 10, 20, 4, 3);
+    check(!paint_has(bits), "an area is cleared");
+    paint_restore_area(bits, 10, 20, 4, 3);
+    check(paint_has(bits) && SHOW() == 7 && AT(11, 22) == 0x06000000u, "and the area brings its paint back");
+    paint_discard_area(bits);
+    paint_restore_area(bits, 10, 20, 4, 3);
+    check(!paint_has(bits), "a discarded area brings none");
+    paint_mark(bits, 10, 20, 4, 3, context, picture, 4);
+
+    /* The same table paints a pixel again before the screen comes back: what comes back is what was saved. */
+    paint_save(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    bits[20 * PAINT_WIDTH + 10] = 9;
+    paint_mark(bits, 10, 20, 4, 3, context, changed, 4);
+    bits[20 * PAINT_WIDTH + 10] = 1;
+    paint_restore(bits, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    REFILL();
+    check(SHOW() == 7 && AT(10, 20) == 0x01000000u,
+          "a pixel that its own table painted again in between is painted as it was saved");
+
+    /* A rectangle in one colour of a table, as the editor fills its palette. */
+    paint_fill(bits, 20, 30, 3, 2, context, 5);
+    REFILL();
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 20, 30, 3, 2, 20, 30, 3, 2) == 6
+              && AT(20, 30) == 0x05000000u && AT(22, 31) == 0x05000000u,
+          "a rectangle in one colour of a table is painted with it");
+    paint_fill(bits, 20, 30, 3, 2, 250, 5);
+    paint_fill(bits, 20, 30, 3, 2, 0, 5);
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 20, 30, 3, 2, 20, 30, 3, 2) == 6,
+          "and a table that is not open paints nothing over it");
+    paint_clear(bits, 20, 30, 3, 2);
+
+    REFILL();
+    check(paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 10, 20, 8, 6, 10, 20, 4, 3) == 28 && AT(10, 20) == 0x01000000u
+              && AT(11, 21) == 0x01000000u && AT(14, 20) == 0x02000000u && AT(16, 21) == 0x03000000u
+              && AT(15, 23) == 0x04000000u && AT(17, 22) == 0x05000000u && AT(12, 25) == 0x06000000u
+              && AT(17, 25) == 0x07000000u && AT(12, 20) == 0xdeadbeefu && AT(10, 22) == 0xdeadbeefu,
+          "a picture that is shown twice as large is painted twice as large");
+    REFILL();
+    check(paint_present(bits, target, 12, 24, 10, 22, 4, 3, 10, 20, 4, 3) == 1 && target[22 * 12 + 10] == 0x01000000u
+              && target[22 * 12 + 11] == 0xdeadbeefu && target[23 * 12 + 10] == 0xdeadbeefu,
+          "on a smaller surface only the part that fits is painted");
+
+    paint_mark(bits, 10, 20, 4, 3, 0, picture, 4);
+    check(!paint_has(bits), "another picture over it takes the paint away where it draws");
+    paint_mark(bits, PAINT_WIDTH - 2, PAINT_HEIGHT - 2, 4, 3, context, corner, 2);
+    paint_mark(bits, -1, -1, 2, 2, context, corner, 2);
+    check(paint_has(bits)
+              && paint_present(bits, target, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, PAINT_WIDTH,
+                               PAINT_HEIGHT) == 5
+              && AT(PAINT_WIDTH - 2, PAINT_HEIGHT - 2) == 0x01000000u && AT(PAINT_WIDTH - 1, PAINT_HEIGHT - 1) == 0x04000000u
+              && AT(0, 0) == 0x04000000u,
+          "a picture that hangs over the edge is painted as far as the framebuffer goes");
+
+    check(paint_open(other) && paint_any() == 2 && paint_open(bits) == 1 && paint_any() == 2, "two framebuffers, one of them twice");
+    paint_mark(other, 0, 0, 4, 3, context, picture, 4);
+    paint_restore(other, 0, 0, PAINT_WIDTH, PAINT_HEIGHT);
+    check(!paint_has(other) && paint_has(bits), "a screen that was saved before anything was painted comes back unpainted");
+    paint_mark(other, 0, 0, 4, 3, context, picture, 4);
+    paint_close(other);
+    check(paint_any() == 1 && paint_has(bits), "closing a framebuffer leaves the other");
+    /* A surface of another size whose rows are longer than it is wide, as the picture of a movie is: every pixel
+     * that a picture drew into it gets the table that is given for it. */
+    {
+        unsigned char movie[12 * 20], owners[12 * 20], part_owners[16];
+        int painted, wrong = 0;
+
+        for (i = 0; i < 12 * 20; i++) {
+            movie[i] = (unsigned char)(i % 7 + 1);
+        }
+        memset(owners, 0, sizeof(owners));
+        owners[2 * 12 + 3] = (unsigned char)context;
+        owners[2 * 12 + 4] = (unsigned char)again;
+        owners[19 * 12 + 9] = (unsigned char)context;
+        owners[19 * 12 + 10] = (unsigned char)context; /* beside the surface */
+        owners[0] = 200;                               /* a table that is not open */
+        check(!paint_open_size(NULL, 10, 20) && !paint_open_size(movie, 0, 20) && !paint_open_size(movie, 10, 0)
+                  && paint_open_size(movie, 10, 20) && paint_any() == 2 && !paint_has(movie),
+              "a surface of another size is watched, and nothing of it is painted");
+        paint_drawn_by(movie, 0, 0, 10, 20, owners, movie, 12);
+        REFILL();
+        painted = paint_present(movie, target, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, 10, 20, 0, 0, 10, 20);
+        for (row = 0; row < 20; row++) {
+            for (col = 0; col < 10; col++) {
+                int at = row * 12 + col;
+                unsigned int expected = 0xdeadbeefu;
+
+                if (at == 2 * 12 + 3 || at == 19 * 12 + 9) {
+                    expected = table[movie[at]];
+                }
+                else if (at == 2 * 12 + 4) {
+                    expected = second[movie[at]];
+                }
+                if (target[row * PAINT_WIDTH + col] != expected) {
+                    wrong++;
+                }
+            }
+        }
+        check(paint_has(movie) && painted == 3 && wrong == 0,
+              "each pixel of it is painted with the table that was given for it, and no other pixel is");
+        movie[2 * 10 + 3] = 5; /* something else draws there, in the place of the surface */
+        REFILL();
+        check(paint_present(movie, target, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, 10, 20, 0, 0, 10, 20) == 2,
+              "a pixel of it that was drawn over is not painted");
+        movie[2 * 10 + 3] = 7;
+        for (i = 0; i < 16; i++) {
+            part_owners[i] = (unsigned char)(i % 2 ? again : context);
+        }
+        paint_drawn_by(movie, 8, 18, 4, 4, part_owners, movie + 18 * 12 + 8, 12);
+        REFILL();
+        painted = paint_present(movie, target, PAINT_WIDTH, PAINT_HEIGHT, 8, 18, 2, 2, 8, 18, 2, 2);
+        check(painted == 4 && AT(8, 18) == 0x01000000u && AT(9, 18) == 0x00020000u && AT(8, 19) == 0x06000000u
+                  && AT(9, 19) == 0x00070000u,
+              "a picture that hangs over the edge of it is painted as far as the surface goes");
+        memset(owners, 0, sizeof(owners));
+        paint_drawn_by(movie, 0, 0, 10, 20, owners, movie, 12);
+        check(!paint_has(movie), "and a picture without a table takes the paint away");
+        paint_close(movie);
+        check(paint_any() == 1 && paint_has(bits), "closing it leaves the framebuffer");
+    }
+    paint_context_close(context);
+    paint_context_close(again);
+    check(SHOW() == 0, "a closed context paints nothing");
+    paint_close(bits);
+    check(paint_any() == 0, "and nothing is watched any more");
+#undef SHOW
+#undef AT
+#undef REFILL
+    free(bits);
+    free(other);
+    free(target);
+}
+
 static void check_pace(void)
 {
     static const int times[] = {25, 16, 31, 100, 47, 0, 15, 16};
@@ -1129,6 +1336,7 @@ int main(int count, char **arguments)
     check_hud_parts();
     check_icons();
     check_mixer();
+    check_paint();
     check_pace();
     check_mods();
     check_network();

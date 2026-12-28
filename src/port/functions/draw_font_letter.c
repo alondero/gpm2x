@@ -1,9 +1,12 @@
 /* Replaces src/game/functions/draw_font_letter.c.
  *
  * Changed: tells the HD compositor which pixels were drawn, so that a box or panel recorded before
- * does not dim them. Modern fonts leave the stars and other symbols to this function.
+ * does not dim them. Modern fonts leave the stars and other symbols to this function. It also takes the marks of the
+ * paint layer off the pixels it writes, so that a letter drawn over a picture of a car is not shown in the colours of a
+ * livery (src/port/livery.c).
  */
 #include "../hud_bridge.h"
+#include "../../platform/paint.h"
 
 extern int unused_0;
 extern int unused_1;
@@ -101,10 +104,12 @@ void draw_font_letter(char colour, char font, int width, int height)
                         for (j = 0; width > j; j++) {
                             if (*the_picture == 0xf) {
                                 *this_screen = colour;
+                                paint_forget((unsigned char *)framebuffer, (unsigned char *)this_screen);
                             }
                             else {
                                 if (*the_picture != 0) {
                                     *this_screen = *the_picture;
+                                    paint_forget((unsigned char *)framebuffer, (unsigned char *)this_screen);
                                 }
                             }
                             the_picture++;

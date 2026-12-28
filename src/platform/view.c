@@ -10,6 +10,7 @@
 
 #include "hud.h"
 #include "options.h"
+#include "paint.h"
 #include "shortcuts.h"
 #include "view.h"
 
@@ -28,6 +29,7 @@ struct view {
     HDC copy;
     HBITMAP copy_bitmap;
     HGDIOBJ old_bitmap;
+    DWORD *copy_bits; /* the copy has 32 bits a pixel, so that paint can give marked pixels their colours */
     HDC present_dc;
     HBITMAP present_bitmap;
     HGDIOBJ present_old;
@@ -463,18 +465,43 @@ void view_options_changed(void)
 
 static int make_copy(struct view *view, HDC like)
 {
+    BITMAPINFO info;
+    void *bits = NULL;
+
     if (view->copy == NULL) {
+        memset(&info, 0, sizeof(info));
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = view->width;
+        info.bmiHeader.biHeight = -view->height; /* from the top down, as the framebuffer of the game is */
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
         view->copy = CreateCompatibleDC(like);
-        view->copy_bitmap = CreateCompatibleBitmap(like, view->width, view->height);
-        if (view->copy == NULL || view->copy_bitmap == NULL) {
+        view->copy_bitmap = CreateDIBSection(like, &info, DIB_RGB_COLORS, &bits, NULL, 0);
+        if (view->copy == NULL || view->copy_bitmap == NULL || bits == NULL) {
             DeleteDC(view->copy);
             DeleteObject(view->copy_bitmap);
             view->copy = NULL;
+            view->copy_bitmap = NULL;
             return 0;
         }
+        view->copy_bits = (DWORD *)bits;
         view->old_bitmap = SelectObject(view->copy, view->copy_bitmap);
     }
     return 1;
+}
+
+/* The framebuffer behind a device, when a pixel of it is painted. */
+static const unsigned char *painted_source(HDC source)
+{
+    HBITMAP bitmap = (HBITMAP)GetCurrentObject(source, OBJ_BITMAP);
+    DIBSECTION section;
+
+    if (bitmap == NULL || GetObjectA(bitmap, sizeof(section), &section) != (int)sizeof(section)
+        || section.dsBm.bmBits == NULL) {
+        return NULL;
+    }
+    return paint_has(section.dsBm.bmBits) ? section.dsBm.bmBits : NULL;
 }
 
 static BOOL draw(HDC target, int x, int y, int width, int height, HDC source, int source_x, int source_y,
@@ -690,11 +717,17 @@ BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int 
 {
     struct view *view = find_view(WindowFromDC(target));
     int modern = hud_any_modern_option();
+    /* A livery of the player's own has colours that the palette does not: they go into the copy. */
+    const unsigned char *painted = paint_any() > 0 ? painted_source(source) : NULL;
 
-    if (view == NULL || (!view->scaled && !modern) || !make_copy(view, target)) {
+    if (view == NULL || (!view->scaled && !modern && painted == NULL) || !make_copy(view, target)) {
         return draw(target, x, y, width, height, source, source_x, source_y, source_width, source_height);
     }
     draw(view->copy, x, y, width, height, source, source_x, source_y, source_width, source_height);
+    if (painted != NULL) {
+        paint_present(painted, view->copy_bits, view->width, view->height, x, y, width, height, source_x, source_y,
+                      source_width, source_height);
+    }
     if (modern && present_hd(view, target, x, y, width, height)) {
         return TRUE;
     }
