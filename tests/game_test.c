@@ -59,7 +59,7 @@ extern short leader_lap, cars_finished, race_view_on;
 extern int control_count[], framebuffer, saved_screen, track_picture, panel_x, panel_y;
 extern int control_sheet_mono, main_window;
 void draw_panel_box(int x, int y, int tiles_across, int tiles_down, char *text);
-void draw_split(int x, int width, int unused);
+void draw_split(int x, int width);
 extern unsigned short race_flags;
 extern unsigned char race_speed, said_qualifying_opening;
 extern short ticks_between_cars, cars_on_track;
@@ -648,7 +648,7 @@ static void check_strip_over_panel(void)
     draw_panel_box(15, 34, 19, 11, "CUSTOMISE: TEAMS"); /* as on the page Customise Teams */
     for (step = 0; step < 2; step++) {
         if (step == 1) {
-            draw_split(15 + 7, 19 * 32 - 14, 0);
+            draw_split(15 + 7, 19 * 32 - 14);
         }
         for (i = 0; i < WIDTH * HEIGHT; i++) {
             pixels[i] = GREY;

@@ -88,12 +88,13 @@ void draw_font_letter(char colour, char font, int width, int height)
             if (height + glyph_y > 0x1cb) {
             }
             else {
+                hud_drawn_on_page(hud_current_window_handle(), glyph_x, glyph_y, width, height,
+                    the_picture + (int)((unsigned int)height * width) * glyph_index, width, 1);
                 if (width + glyph_x > 0x27f) {
                     draw_letter_pixels(the_picture, (unsigned char)colour, width, height);
                 }
                 else {
                     the_picture += (int)((unsigned int)height * width) * glyph_index;
-                    hud_drawn_on_page(hud_current_window_handle(), glyph_x, glyph_y, width, height, the_picture, width, 1);
                     this_screen += glyph_y * 0x280 + glyph_x;
                     screen = (int)this_screen;
                     for (k = 0; height > k; k++) {
