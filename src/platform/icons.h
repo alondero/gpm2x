@@ -21,7 +21,8 @@ enum icon_plate {
     ICON_PLATE_MENU,   /* nothing: the small pictures in the menus of that bar */
     ICON_PLATE_SKY,    /* the weather */
     ICON_PLATE_PAGE,   /* the page as it is beside the symbol: for symbols that are part of a page */
-    ICON_PLATE_NONE
+    ICON_PLATE_NONE,
+    ICON_PLATE_TEXT    /* nothing, and shown without OPTION_MODERN_ICONS as well: a star in a text */
 };
 
 struct icon_picture {

@@ -1044,18 +1044,12 @@ void hud_add_picture_frame(HWND window, int x, int y, int width, int height, int
     it->a = (pressed ? 1 : 0) | (focused ? 2 : 0) | (dimmed ? 4 : 0);
 }
 
-/* A picture of the game is about to be drawn. If gpm2x has an icon for it, the icon takes its place and the answer is 1. */
-int hud_add_icon(HWND window, const unsigned char *pixels, int x, int y, int width, int height, int lit)
+/* Like the picture of the original, an icon covers icons that were there. */
+static void drop_icons(HWND window, int x, int y, int width, int height)
 {
-    const struct icon_picture *picture;
-    struct hud_surface *s;
+    struct hud_surface *s = find_surface(window, 0);
     int i, out = 0;
 
-    if (!option(OPTION_VECTOR_UI) || !option(OPTION_MODERN_ICONS)) {
-        return 0;
-    }
-    /* Like the picture, the icon covers icons that were there. */
-    s = find_surface(window, 0);
     if (s != NULL) {
         for (i = 0; i < s->count; i++) {
             const struct hud_item *old = &s->items[i];
@@ -1069,6 +1063,23 @@ int hud_add_icon(HWND window, const unsigned char *pixels, int x, int y, int wid
         }
         s->count = out;
     }
+}
+
+void hud_add_star(HWND window, int letter, int x, int y)
+{
+    drop_icons(window, x, y, 16, 16);
+    hud_add_known_icon(window, ICON_STAR + letter - 0x80, ICON_PLATE_TEXT, "", x, y, 16, 16, 0);
+}
+
+/* A picture of the game is about to be drawn. If gpm2x has an icon for it, the icon takes its place and the answer is 1. */
+int hud_add_icon(HWND window, const unsigned char *pixels, int x, int y, int width, int height, int lit)
+{
+    const struct icon_picture *picture;
+
+    if (!option(OPTION_VECTOR_UI) || !option(OPTION_MODERN_ICONS)) {
+        return 0;
+    }
+    drop_icons(window, x, y, width, height);
     picture = icon_find(pixels, width, height);
     return picture != NULL && hud_add_known_icon(window, picture->icon, picture->plate, picture->label, x, y, width, height,
                                                  (picture->pressed ? 1 : 0) | (lit ? 2 : 0));
@@ -2502,7 +2513,7 @@ void hud_render(HWND window, HDC present_dc, DWORD *pixels, int client_w, int cl
             break;
 
         case HUD_ITEM_ICON:
-            if (use_vec && option(OPTION_MODERN_ICONS)) {
+            if (use_vec && (it->c == ICON_PLATE_TEXT || option(OPTION_MODERN_ICONS))) {
                 if (it->c == ICON_PLATE_PAGE) {
                     if (page == NULL) {
                         break;

@@ -7,4 +7,9 @@
  */
 int draw_button_icon(int pixels, int x, int y, int width, int height, int behind, int lit);
 
+/* With OPTION_VECTOR_UI: if the text is a rating, a row of stars (letters 0x80 to 0x83), puts them on the page and answers 1.
+ * The pixels of the font would lie under the drawn panels, and no font of Windows has these letters.
+ */
+int draw_rating(const unsigned char *text, int x, int y);
+
 #endif

@@ -23,7 +23,7 @@ No option changes the rules of the game or its random numbers.
 | `display` | `message_scale` | 0 | size of the messages in percent: 0 follows the window |
 | `display` | `modern_hud` | 1 | reactive full-width HD top bar and dropdown menus |
 | `display` | `modern_fonts` | 1 | modern scalable TrueType fonts matching the game's motorsport style |
-| `display` | `vector_ui` | 1 | vectorised HD translucent glass buttons, panels, boxes, text fields and stat bars |
+| `display` | `vector_ui` | 1 | vectorised HD translucent glass buttons, panels, boxes, text fields and stat bars, and sharp stars for the ratings |
 | `display` | `modern_icons` | 1 | the gold icons, the bar below the menu, the strip below the track and the weather redrawn as sharp shapes at any size; needs `vector_ui`. A picture that a mod changed stays as the mod has it |
 | `game` | `skip_quit_question` | 0 | quit without being asked |
 | `game` | `shortcuts` | 1 | the keys below |

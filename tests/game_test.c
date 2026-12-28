@@ -23,6 +23,7 @@
 #include <windows.h>
 
 #include "../src/modern/save.h"
+#include "../src/platform/hud.h"
 #include "../src/platform/options.h"
 #include "../src/port/career.h"
 #include "car.h"
@@ -57,6 +58,14 @@ extern short track_points, track_path[], track_path_y[], first_finisher, laps_to
 extern short leader_lap, cars_finished, race_view_on;
 extern int control_count[], framebuffer, saved_screen, track_picture, panel_x, panel_y;
 extern int control_sheet_mono;
+extern char regular_font[];
+extern int main_window;
+extern unsigned char *short_rating_bars[5], *rating_bars[10], *long_rating_bars[10];
+extern unsigned char *ability_names[10], *morale_names[5], *supplier_bars[10];
+void separate_rating_texts(void);
+void draw_drop_down_button(int control, int line);
+int draw_text();
+void *hud_current_window_handle(void);
 extern unsigned short race_flags;
 extern unsigned char race_speed, said_qualifying_opening;
 extern short ticks_between_cars, cars_on_track;
@@ -549,6 +558,85 @@ static void check_texts(void)
     same(redraw_text(text, 100, 100, 5, 0), 100 + width, "a text that replaces another");
 }
 
+/* prepare_game_data writes stars over the texts of these tables, so no two may share one. */
+static void check_rating_texts(void)
+{
+    unsigned char **tables[6] = {short_rating_bars, rating_bars, long_rating_bars, ability_names, morale_names, supplier_bars};
+    int counts[6] = {5, 10, 10, 10, 5, 10};
+    unsigned char *all[50];
+    int i, k, used = 0, shared = 0;
+
+    separate_rating_texts();
+    for (i = 0; i < 6; i++) {
+        for (k = 0; k < counts[i]; k++) {
+            all[used++] = tables[i][k];
+        }
+    }
+    for (i = 0; i < 50; i++) {
+        for (k = 0; k < i; k++) {
+            shared += all[i] == all[k];
+        }
+    }
+    same(shared, 0, "every rating has a text of its own");
+    check(strcmp((char *)ability_names[8], "Outstanding") == 0, "with what it said before");
+}
+
+/* Draws a rating with the modern interface and counts the pixels that are cream, as the stars are and white letters are not. */
+static int cream_pixels(int in_button)
+{
+    static DWORD pixels[640 * 460];
+    RECT all = {0, 0, 640, 460};
+    HDC dc = CreateCompatibleDC(NULL);
+    int i, found = 0;
+
+    hud_clear(hud_current_window_handle());
+    if (in_button) {
+        draw_drop_down_button(0, 1);
+    } else {
+        draw_text((int)"\x80\x80", 100, 50, 0);
+    }
+    memset(pixels, 0, sizeof(pixels));
+    hud_render(hud_current_window_handle(), dc, pixels, 640, 460, &all, 640, 460, 1);
+    DeleteDC(dc);
+    for (i = 0; i < 640 * 460; i++) {
+        int red = pixels[i] >> 16 & 255, blue = pixels[i] & 255;
+        found += red > 200 && red - blue > 25;
+    }
+    return found;
+}
+
+/* Ratings are texts of stars, the letters 0x80 to 0x83 of the game's font, which no font of Windows has. */
+static void check_stars(void)
+{
+    char *star = regular_font + 0x60 * 0x100, *page = calloc(480, 640);
+
+    framebuffer = (int)page;
+    saved_screen = (int)calloc(480, 640);
+    memset(star, 0xb, 0x100);
+    check(draw_text((int)"\x80\x80\x81", 100, 50, 0) == 100 + 14 + 14 + 7, "the original's stars");
+    check(page[52 * 640 + 105] == 0xb && page[52 * 640 + 119] == 0xb, "are drawn as pixels");
+    memset(star, 0, 0x100);
+
+    main_window = 0x23456; /* the display list is kept by window; nothing asks Windows about this one */
+    remove("stars.ini");
+    SetEnvironmentVariableA("GPM2X_INI", "stars.ini");
+    load_options();
+    memset(page, 0, 640 * 480);
+    check(draw_text((int)"\x80\x80\x81", 100, 50, 0) == 100 + 14 + 14 + 7, "drawn stars are as wide");
+    strcpy((char *)short_rating_bars[1], "\x80\x80");
+    memset(&page_controls[0], 0, sizeof(page_controls[0]));
+    page_controls[0].left = 100;
+    page_controls[0].top = 50;
+    page_controls[0].right = 100 + 6 * 0x20;
+    page_controls[0].value = 2;
+    ui_mode = 0xb;
+    check(cream_pixels(0) > 60, "a rating shows stars");
+    check(cream_pixels(1) > 60, "a rating in a drop-down button shows stars, not the letters of another font");
+    set_option(OPTION_MODERN_ICONS, 0);
+    check(cream_pixels(0) > 60, "also without the drawn icons, since the panels would hide the pixels");
+    remove("stars.ini");
+}
+
 static void check_pit_lane(void)
 {
     unsigned char *picture = (unsigned char *)track_picture;
@@ -638,6 +726,8 @@ static void check_functions(void)
     check_texts();
     check_pit_lane();
     check_step_of_qualifying();
+    check_rating_texts();
+    check_stars(); /* the last: from here on the options are those of a new player */
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */

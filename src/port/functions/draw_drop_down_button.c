@@ -1,12 +1,14 @@
 /* Replaces src/game/functions/draw_drop_down_button.c.
  *
  * Changed: when OPTION_VECTOR_UI is enabled, renders drop-down combo buttons with a
- * vector downward chevron button and recessed frosted glass field via hud.c.
+ * vector downward chevron button and recessed frosted glass field via hud.c. A rating is drawn as stars, which no font of
+ * Windows has.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "text.h"
 #include "control.h"
+#include "../button_icons.h"
 #include "../hud_bridge.h"
 
 extern char text_buffer[];
@@ -56,7 +58,10 @@ void draw_drop_down_button(int control, int line)
         else {
             lbl = (const char *)load_text(this_string_id);
         }
-        hud_add_dropdown_button(hud_current_window_handle(), i, j, (inner_tiles + 3) * 0x20, 0x1a, lbl);
+        hud_add_dropdown_button(hud_current_window_handle(), i, j, (inner_tiles + 3) * 0x20, 0x1a, "");
+        if (!draw_rating((const unsigned char *)lbl, i + 0x2a, j + 6)) {
+            hud_add_dropdown_button(hud_current_window_handle(), i, j, (inner_tiles + 3) * 0x20, 0x1a, lbl);
+        }
         return;
     }
 

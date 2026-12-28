@@ -118,6 +118,9 @@ void hud_add_small_button(HWND window, int x, int y, int width, int height, int 
 void hud_add_dropdown_button(HWND window, int x, int y, int width, int height, const char *label);
 void hud_add_car_strip(HWND window, int x, int y, int width, int height);
 void hud_add_picture_frame(HWND window, int x, int y, int width, int height, int pressed, int focused, int dimmed);
+/* A star of a rating. The game's font has it as a letter: 0x80 a star, 0x81 half of one, 0x82 and 0x83 the same in gold. */
+void hud_add_star(HWND window, int letter, int x, int y);
+
 int hud_add_icon(HWND window, const unsigned char *pixels, int x, int y, int width, int height, int lit);
 /* icon and plate: icons.h; state: 1 pressed, 2 lit */
 /* A picture was drawn there into the page of 640 x 460 pixels: finds the symbols in it that gpm2x has icons for. */

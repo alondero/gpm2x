@@ -3,6 +3,7 @@
 
 extern int framebuffer;
 extern int saved_screen;
+int letter_width(char letter, int font);
 
 int draw_button_icon(int pixels, int x, int y, int width, int height, int behind, int lit)
 {
@@ -22,6 +23,26 @@ int draw_button_icon(int pixels, int x, int y, int width, int height, int behind
                 ((char *)framebuffer)[at] = ((char *)saved_screen)[at];
             }
         }
+    }
+    return 1;
+}
+
+int draw_rating(const unsigned char *text, int x, int y)
+{
+    const unsigned char *end = text;
+
+    while (*end >= 0x80 && *end <= 0x83) {
+        end++;
+    }
+    if (end == text || *end != 0 || !option(OPTION_VECTOR_UI)) {
+        return 0;
+    }
+    for (; text < end; text++) {
+        /* draw_font_letter draws nothing that reaches over the edge of the page. */
+        if (x >= 0 && y >= 0 && x + 0x10 <= 0x27f && y + 0x10 <= 0x1cb) {
+            hud_add_star(hud_current_window_handle(), *text, x, y);
+        }
+        x += letter_width((char)*text, 0);
     }
     return 1;
 }
