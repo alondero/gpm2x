@@ -1923,18 +1923,58 @@ static void blend_triangle_down(DWORD *px, int w, int h, double cx, double y_top
 
 /* Text Rendering Helper ------------------------------------------------------------------------------------------- */
 
+#define MAX_LABEL 256 /* as hud_item.text */
+
+/* Selects the font of this height in which a text fits into `room` pixels (0: any width) and returns the font selected
+ * before. The height never changes, because texts of different height beside each other look wrong: the letters of 1996 had
+ * other proportions, so "Minardi" is too wide for its old place and "Benetton" is not. First the letters move together by
+ * up to a twentieth of their height, then they get narrower. `advance` receives the width of each letter, `size` the
+ * size of the text. */
+static HFONT select_fitting_font(HDC dc, const char *text, int len, int room, int style, int height, int weight,
+                                 int italic, int *advance, SIZE *size)
+{
+    int ends[MAX_LABEL];
+    int closer = len * height / 20;
+    int width = 0, natural, i, end, last = 0;
+    HFONT old_font = (HFONT)SelectObject(dc, get_cached_font(style, height, weight, italic, 0));
+
+    GetTextExtentExPointA(dc, text, len, 0, NULL, ends, size);
+    natural = size->cx;
+    while (room > 0 && size->cx - closer > room && width != 1) {
+        if (width == 0) {
+            TEXTMETRICA tm;
+            GetTextMetricsA(dc, &tm);
+            width = max(1, min(tm.tmAveCharWidth - 1, MulDiv(tm.tmAveCharWidth, room + closer, natural)));
+        } else {
+            width--;
+        }
+        SelectObject(dc, old_font); /* the cache may delete the font that was selected */
+        SelectObject(dc, get_cached_font(style, height, weight, italic, width));
+        GetTextExtentExPointA(dc, text, len, 0, NULL, ends, size);
+    }
+    closer = room > 0 ? min(closer, max(0, (int)size->cx - room)) : 0;
+    for (i = 0; i < len; i++) {
+        end = ends[i] - MulDiv(closer, i + 1, len);
+        advance[i] = end - last;
+        last = end;
+    }
+    size->cx = last;
+    return old_font;
+}
+
 static void draw_hd_text(HDC dc, const char *text, int x, int y, int max_w, int font_style, COLORREF color,
                          double sx, double sy, int underline_idx, int centered_in_rect, const RECT *box)
 {
     int base_h, weight, italic, px_h, draw_x, draw_y;
-    HFONT font, old_font;
+    int advance[MAX_LABEL];
+    HFONT old_font;
     SIZE sz;
     int len;
 
     if (text == NULL || text[0] == '\0') {
         return;
     }
-    len = (int)strlen(text);
+    len = min((int)strlen(text), MAX_LABEL);
     weight = FW_NORMAL;
     italic = 0;
     switch (font_style) {
@@ -1985,21 +2025,8 @@ static void draw_hd_text(HDC dc, const char *text, int x, int y, int max_w, int 
         break;
     }
     px_h = max(10, base_h);
-    font = get_cached_font(font_style, px_h, weight, italic, 0);
-    old_font = (HFONT)SelectObject(dc, font);
-    GetTextExtentPoint32A(dc, text, len, &sz);
-
-    /* Gently scale down if the TrueType string would exceed its allotted original column/box width. */
-    if (max_w > 0 && sz.cx > round_i(max_w * sx * 1.02) && px_h > 9) {
-        int fit_h = max(9, MulDiv(px_h, round_i(max_w * sx * 0.99), sz.cx));
-        if (fit_h < px_h) {
-            SelectObject(dc, old_font);
-            px_h = fit_h;
-            font = get_cached_font(font_style, px_h, weight, italic, 0);
-            old_font = (HFONT)SelectObject(dc, font);
-            GetTextExtentPoint32A(dc, text, len, &sz);
-        }
-    }
+    old_font = select_fitting_font(dc, text, len, max_w > 0 ? round_i(max_w * sx) : 0, font_style, px_h, weight, italic,
+                                   advance, &sz);
 
     if (centered_in_rect && box != NULL) {
         draw_x = box->left + (box->right - box->left - sz.cx) / 2;
@@ -2017,37 +2044,37 @@ static void draw_hd_text(HDC dc, const char *text, int x, int y, int max_w, int 
         int k;
         SetTextColor(dc, RGB(8, 10, 14));
         for (k = 0; k < 8; k++) {
-            TextOutA(dc, draw_x + ox[k] * rad, draw_y + oy[k] * rad, text, len);
+            ExtTextOutA(dc, draw_x + ox[k] * rad, draw_y + oy[k] * rad, 0, NULL, text, len, advance);
         }
     } else if (font_style == HUD_FONT_SHADOW || font_style == HUD_FONT_HEADING_SHADOW) {
         int d = max(1, round_i(1.1 * sy));
         SetTextColor(dc, RGB(8, 10, 14));
-        TextOutA(dc, draw_x + d, draw_y + d, text, len);
+        ExtTextOutA(dc, draw_x + d, draw_y + d, 0, NULL, text, len, advance);
     }
 
     SetTextColor(dc, color);
-    TextOutA(dc, draw_x, draw_y, text, len);
+    ExtTextOutA(dc, draw_x, draw_y, 0, NULL, text, len, advance);
 
     if (underline_idx >= 0 && underline_idx < len) {
-        SIZE pre = {0, 0}, ch = {0, 0};
+        int left = draw_x, right, i;
         HPEN pen, old_pen;
         int uy = draw_y + sz.cy - max(1, px_h / 10);
-        if (underline_idx > 0) {
-            GetTextExtentPoint32A(dc, text, underline_idx, &pre);
+        for (i = 0; i < underline_idx; i++) {
+            left += advance[i];
         }
-        GetTextExtentPoint32A(dc, text + underline_idx, 1, &ch);
+        right = left + advance[underline_idx];
         if (font_style == HUD_FONT_OUTLINE) {
             pen = CreatePen(PS_SOLID, max(1, round_i(sy * 0.9)), RGB(8, 10, 14));
             old_pen = (HPEN)SelectObject(dc, pen);
-            MoveToEx(dc, draw_x + pre.cx, uy + 1, NULL);
-            LineTo(dc, draw_x + pre.cx + ch.cx, uy + 1);
+            MoveToEx(dc, left, uy + 1, NULL);
+            LineTo(dc, right, uy + 1);
             SelectObject(dc, old_pen);
             DeleteObject(pen);
         }
         pen = CreatePen(PS_SOLID, max(1, round_i(sy * 0.9)), color);
         old_pen = (HPEN)SelectObject(dc, pen);
-        MoveToEx(dc, draw_x + pre.cx, uy, NULL);
-        LineTo(dc, draw_x + pre.cx + ch.cx, uy);
+        MoveToEx(dc, left, uy, NULL);
+        LineTo(dc, right, uy);
         SelectObject(dc, old_pen);
         DeleteObject(pen);
     }
@@ -2460,7 +2487,7 @@ static void item_extent(const struct hud_item *it, const RECT *shown, double sx,
         }
         /* fall through */
     default:
-        /* Labels shrink to the width they have, but not below 9 pixels; two kinds never shrink. */
+        /* Labels get as narrow as the width they have (select_fitting_font); two kinds do not. */
         room = text_room(it->text, it->kind == HUD_ITEM_TOGGLE_BUTTON || it->kind == HUD_ITEM_STAT_BAR
                                        ? max(12, round_i(17.0 * sy)) : 12);
         break;
