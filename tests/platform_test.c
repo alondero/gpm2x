@@ -182,13 +182,14 @@ static int count_colour(const DWORD *pixels, DWORD colour)
 
 static void check_icons(void)
 {
-    static unsigned char unknown[60 * 44], blank[640 * 460];
+    static unsigned char unknown[60 * 44], picture[60 * 44], blank[640 * 460];
     static DWORD pixels[320 * 230], page[320 * 230], symbol[320 * 230];
     HWND window = (HWND)(INT_PTR)0x23456;
     RECT shown = {0, 0, 320, 230};
     HDC dc = CreateCompatibleDC(NULL);
     int i, changed = 0;
 
+    memset(picture, 5, sizeof(picture));
     check(icon_find(unknown, 60, 44) == NULL && icon_find(unknown, 7, 9) == NULL, "an unknown picture has no icon");
     set_option(OPTION_VECTOR_UI, 1);
     set_option(OPTION_MODERN_ICONS, 1);
@@ -226,17 +227,57 @@ static void check_icons(void)
     hud_add_glass_button(window, 140, 110, 16, 20, 0, 0, 0, "", 0, 0, 0, 0, 0, 0);
     for (i = 0; i < 5000; i++) {
         hud_add_icon(window, unknown, 130, 90, 60, 44, 0);
+        hud_drawn_on_page(window, 130, 90, 60, 44, picture, 60, 1); /* as draw_picture does */
     }
     hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
     check(pixels[60 * 320 + 55] != 0x00808080 && pixels[52 * 320 + 67] == 0x00808080 && pixels[52 * 320 + 90] == 0x00808080,
           "an icon does not show through a picture that the game draws over a part of it");
     check(pixels[60 * 320 + 74] != 0x00808080, "and what was drawn on the icon later stays");
 
+    /* Its see-through pixels leave the icon, and an icon that comes later lies on the picture. */
+    hud_clear(window);
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    picture[20 * 60 + 5] = picture[20 * 60 + 4] = picture[21 * 60 + 5] = picture[21 * 60 + 4] = 0;
+    hud_drawn_on_page(window, 130, 90, 60, 44, picture, 60, 1);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[55 * 320 + 67] != 0x00808080 && pixels[55 * 320 + 69] == 0x00808080, "an icon shows through a hole in a picture");
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[55 * 320 + 69] != 0x00808080, "an icon that comes after the picture lies on it");
+
+    /* A star on a chosen line of a box: the line keeps its colour around the star. */
+    hud_clear(window);
+    set_option(OPTION_MODERN_FONTS, 1);
+    hud_add_shaded_box(window, 90, 90, 100, 60, 0x700, 0, 10, 11);
+    hud_drawn_on_page(window, 90, 100, 100, 16, NULL, 0, 1);
+    hud_add_star(window, 0x82, 100, 100);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[50 * 320 + 50] == 0x00808080 && pixels[54 * 320 + 54] != 0x00808080 && pixels[62 * 320 + 60] != 0x00808080,
+          "a star on a line of a box leaves the line as it is");
+
+    /* A box that opens over a part of an icon hides that part. */
+    hud_clear(window);
+    memcpy(pixels, page, sizeof(page));
+    hud_add_shaded_box(window, 130, 60, 200, 120, 0x700, 0, 10, 11);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    memcpy(symbol, pixels, sizeof(page));
+    hud_clear(window);
+    memcpy(pixels, page, sizeof(page));
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_add_shaded_box(window, 130, 60, 200, 120, 0x700, 0, 10, 11);
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[60 * 320 + 70] == symbol[60 * 320 + 70] && pixels[60 * 320 + 75] == symbol[60 * 320 + 75]
+              && pixels[60 * 320 + 55] != 0x00808080, "a box hides the part of an icon that lies under it");
+
     /* The same over a star, which is there without the drawn icons too. */
     set_option(OPTION_MODERN_ICONS, 0);
     hud_clear(window);
     hud_add_star(window, 0x80, 100, 100);
     hud_add_icon(window, unknown, 108, 90, 60, 44, 0);
+    hud_drawn_on_page(window, 108, 90, 60, 44, picture, 60, 1);
     memcpy(pixels, page, sizeof(page));
     hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
     check(pixels[53 * 320 + 52] != 0x00808080 && pixels[53 * 320 + 55] == 0x00808080, "nor does a star");
@@ -390,6 +431,40 @@ static void check_hud(void)
         check(bits[96 * 1280 + 160] != 0x00808080 && bits[260 * 1280 + 160] != 0x00808080,
               "overlay containers render when modern_fonts=1");
 
+        /* What the game draws into its page after a box (icons, lines) lies on the box, not under it. */
+        {
+            static const unsigned char icon[4] = {5, 0, 0, 7}; /* 2 by 2, two of the pixels see-through */
+            static const unsigned char half[8] = {0, 5, 0, 0, 0, 0, 7, 0}; /* 2 by 2, each made of two bytes */
+
+            hud_clear(fake_hwnd);
+            hud_drawn_on_page(fake_hwnd, 250, 110, 10, 10, NULL, 0, 1); /* before the box: under it */
+            hud_add_shaded_box(fake_hwnd, 240, 100, 120, 60, 0x700, 1, 10, 11);
+            hud_drawn_on_page(fake_hwnd, 270, 110, 2, 2, icon, 2, 1);
+            hud_drawn_on_page(fake_hwnd, 280, 110, 2, 2, half, 4, 2);
+            hud_add_panel_box(fake_hwnd, 40, 100, 160, 96, "");
+            hud_drawn_on_page(fake_hwnd, 60, 150, 10, 10, NULL, 0, 1);
+            hud_save_screen(fake_hwnd);
+            hud_clear_rect(fake_hwnd, 270, 110, 2, 2);
+            for (i = 0; i < 1280 * 920; i++) {
+                bits[i] = 0x00808080;
+            }
+            hud_render(fake_hwnd, dc, bits, 1280, 920, &shown, 640, 460, 0);
+            check(bits[220 * 1280 + 540] != 0x00808080, "a shaded part of the page takes its icon away");
+            hud_restore_area(fake_hwnd, 268, 108, 6, 6);
+            for (i = 0; i < 1280 * 920; i++) {
+                bits[i] = 0x00808080;
+            }
+            hud_render(fake_hwnd, dc, bits, 1280, 920, &shown, 640, 460, 0);
+            check(bits[220 * 1280 + 540] == 0x00808080 && bits[223 * 1280 + 543] == 0x00808080
+                      && bits[220 * 1280 + 560] == 0x00808080 && bits[222 * 1280 + 562] == 0x00808080
+                      && bits[310 * 1280 + 130] == 0x00808080,
+                  "an icon drawn on a box or panel keeps its colours");
+            check(bits[220 * 1280 + 542] != 0x00808080 && bits[222 * 1280 + 540] != 0x00808080
+                      && bits[220 * 1280 + 562] != 0x00808080,
+                  "the box shows through the see-through pixels of an icon");
+            check(bits[230 * 1280 + 510] != 0x00808080, "a box covers what was drawn before it");
+        }
+
         SelectObject(dc, old);
         DeleteObject(bmp);
         DeleteDC(dc);
@@ -461,7 +536,6 @@ static int same_as_whole_repaint(HWND window, DWORD *before)
 static void change_hud(HWND window, int step)
 {
     static const char *const names[] = {"Wing", "1:23.456", "Mechanics", "W", "Pit lane closed"};
-    static const unsigned char no_icon[40 * 30];
     const char *name = names[rand() % 5];
     int x = rand() % 560, y = 24 + rand() % 400;
 
@@ -484,7 +558,7 @@ static void change_hud(HWND window, int step)
     case 15: hud_add_star(window, 0x80 + rand() % 4, x, y); break;
     case 16: hud_add_known_icon(window, ICON_CROSS, ICON_PLATE_PAGE, "", x, y, 30, 24, 0); break;
     case 17: hud_clear_rect(window, x, y, 40, 30); break; /* covers a part of an icon */
-    case 18: hud_add_icon(window, no_icon, x, y, 40, 30, 0); break;     /* and so does a picture */
+    case 18: hud_drawn_on_page(window, x, y, 40, 30, NULL, 0, 1); break; /* on boxes and icons */
     }
 }
 
@@ -598,6 +672,100 @@ static void check_small_pictures(int smooth)
     ReleaseDC(window, target);
     DestroyWindow(window);
     free(before);
+}
+
+enum { PART_WIDTH = 960, PART_HEIGHT = 690, PART_GREY = 0x00808080 }; /* the page at 150 % */
+
+static void fill_part(DWORD *bits, const RECT *part, DWORD colour)
+{
+    int x, y;
+
+    for (y = part->top; y < part->bottom; y++) {
+        for (x = part->left; x < part->right; x++) {
+            bits[y * PART_WIDTH + x] = colour;
+        }
+    }
+}
+
+/* Brings a picture up to date as view.c does: only where hud_changed_parts says so. Tells whether it is then the same as
+ * one drawn whole. */
+static int parts_are_enough(HWND window, HDC dc, DWORD *bits, DWORD *kept)
+{
+    RECT shown = {0, 0, PART_WIDTH, PART_HEIGHT}, parts[8], part;
+    int i, count = hud_changed_parts(window, &shown, 640, 460, parts, 8);
+
+    for (i = 0; i < count; i++) {
+        IntersectRect(&part, &parts[i], &shown);
+        fill_part(bits, &part, PART_GREY);
+        hud_render_part(window, dc, bits, PART_WIDTH, PART_HEIGHT, &shown, 640, 460, 0, &part);
+    }
+    GdiFlush();
+    memcpy(kept, bits, PART_WIDTH * PART_HEIGHT * sizeof(DWORD));
+    fill_part(bits, &shown, PART_GREY);
+    hud_render(window, dc, bits, PART_WIDTH, PART_HEIGHT, &shown, 640, 460, 0);
+    GdiFlush();
+    hud_mark_shown(window);
+    return count > 0 && memcmp(kept, bits, PART_WIDTH * PART_HEIGHT * sizeof(DWORD)) == 0;
+}
+
+/* Icons on boxes when only parts are drawn: a change of what lies on a box is a change of the picture. */
+static void check_hud_parts(void)
+{
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), PART_WIDTH, -PART_HEIGHT, 1, 32, BI_RGB}};
+    HWND window = (HWND)(INT_PTR)0x23456;
+    RECT shown = {0, 0, PART_WIDTH, PART_HEIGHT}, part = {110, 200, 400, 230}, parts[8];
+    HDC dc = CreateCompatibleDC(NULL);
+    DWORD *bits = NULL, *kept = (DWORD *)malloc(PART_WIDTH * PART_HEIGHT * sizeof(DWORD));
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    int x, y, outside = 0;
+
+    hud_clear(window);
+    hud_add_panel_box(window, 40, 100, 160, 96, "");
+    hud_add_shaded_box(window, 240, 100, 121, 61, 0x700, 1, 10, 11);
+    hud_save_screen(window);
+    fill_part(bits, &shown, PART_GREY);
+    hud_render(window, dc, bits, PART_WIDTH, PART_HEIGHT, &shown, 640, 460, 0);
+    hud_mark_shown(window);
+    check(hud_changed_parts(window, &shown, 640, 460, parts, 8) == 0, "a HUD that is shown has no changed parts");
+
+    hud_drawn_on_page(window, 251, 111, 33, 17, NULL, 0, 1);
+    check(parts_are_enough(window, dc, bits, kept), "an icon drawn on a box is a changed part");
+    hud_drawn_on_page(window, 61, 141, 21, 21, NULL, 0, 1);
+    check(parts_are_enough(window, dc, bits, kept), "so is one on a panel");
+    hud_drawn_on_page(window, 61, 141, 21, 21, NULL, 0, 1);
+    check(hud_changed_parts(window, &shown, 640, 460, parts, 8) == 0, "but not when it is drawn there again");
+    hud_clear_rect(window, 251, 111, 9, 5);
+    check(parts_are_enough(window, dc, bits, kept), "a piece taken away from an icon is a changed part");
+    hud_save_area(window, 0, 0, 1, 1);
+    hud_restore_area(window, 251, 111, 32, 16);
+    check(parts_are_enough(window, dc, bits, kept), "so is an icon that goes when the page is restored there");
+    hud_restore_saved_area(window);
+    check(parts_are_enough(window, dc, bits, kept), "and one that comes back with a saved area");
+
+    /* A part that cuts through both icons. */
+    fill_part(bits, &shown, 0x00123456);
+    fill_part(bits, &part, PART_GREY);
+    hud_render_part(window, dc, bits, PART_WIDTH, PART_HEIGHT, &shown, 640, 460, 0, &part);
+    GdiFlush();
+    for (y = 0; y < PART_HEIGHT; y++) {
+        for (x = 0; x < PART_WIDTH; x++) {
+            outside += (x < part.left || x >= part.right || y < part.top || y >= part.bottom)
+                    && bits[y * PART_WIDTH + x] != 0x00123456;
+        }
+    }
+    check(outside == 0 && bits[220 * PART_WIDTH + 115] == PART_GREY, "a part with icons changes nothing outside it");
+
+    fill_part(bits, &shown, PART_GREY);
+    hud_render(window, dc, bits, PART_WIDTH, PART_HEIGHT, &shown, 640, 460, 0);
+    hud_restore_screen(window);
+    check(parts_are_enough(window, dc, bits, kept), "icons that go with the restored screen are a changed part");
+
+    hud_close_window(window);
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    free(kept);
 }
 
 /* A WAV file of the game's kind: 8 bits, mono, 11025 Hz. */
@@ -958,6 +1126,7 @@ int main(int count, char **arguments)
     check_folder();
     check_view();
     check_hud();
+    check_hud_parts();
     check_icons();
     check_mixer();
     check_pace();

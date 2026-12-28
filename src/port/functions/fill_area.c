@@ -1,6 +1,7 @@
 /* Replaces src/game/functions/fill_area.c.
  *
- * Changed: prunes retained HD HUD primitives inside the overwritten rectangle.
+ * Changed: prunes retained HD HUD primitives inside the overwritten rectangle, and tells the HD compositor
+ * that the fill lies on top of a box or panel recorded before.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -16,6 +17,7 @@ void fill_area(int x, int y, int width, int height, int colour)
     RECT this_rect;
 
     hud_clear_rect(hud_current_window_handle(), x, y, width, height);
+    hud_drawn_on_page(hud_current_window_handle(), x, y, width, height, 0, 0, 1);
     GetPaletteEntries(palette, 0, 0x100, colours);
     brush = CreateSolidBrush(RGB(colours[colour].peRed, colours[colour].peGreen, colours[colour].peBlue));
     this_rect.left = x;

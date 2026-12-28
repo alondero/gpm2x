@@ -130,6 +130,10 @@ int hud_add_known_icon(HWND window, int icon, int plate, const char *label, int 
 void hud_add_panel_box(HWND window, int x, int y, int width, int height, const char *title);
 void hud_add_shaded_box(HWND window, int x, int y, int width, int height, int shade, int has_border,
                         int border_light_colour, int border_dark_colour);
+/* The game drew into its page after the boxes, panels and icons recorded so far, so these pixels belong on top of them. `pixels`
+ * holds `width` * `height` pixels of the page, each `step` bytes of a row `pitch` bytes long; a pixel whose bytes are all 0
+ * was left alone. NULL stands for a solid rectangle. */
+void hud_drawn_on_page(HWND window, int x, int y, int width, int height, const unsigned char *pixels, int pitch, int step);
 void hud_add_bevel(HWND window, int left, int top, int right, int bottom, int dark_colour, int light_colour, int inset);
 void hud_add_text_field(HWND window, int left, int top, int right, int bottom, int inset, int has_border, int has_bg,
                         const char *text, int text_x, int text_y, int has_cursor, int cursor_x, int cursor_w);

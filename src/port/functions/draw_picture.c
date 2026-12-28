@@ -1,9 +1,11 @@
 /* Replaces src/game/functions/draw_picture.c.
  *
  * Changed: with OPTION_MODERN_ICONS, a picture that gpm2x has an icon for becomes that icon (the bar below the menu, the
- * weather, ticks and crosses). Every other picture is drawn as before.
+ * weather, ticks and crosses). Every other picture is drawn as before; the HD compositor is told which pixels, so that a
+ * box, a panel or an icon recorded before does not lie over them.
  */
 #include "../button_icons.h"
+#include "../hud_bridge.h"
 
 extern int picture_target;
 extern int picture_target_start;
@@ -38,6 +40,7 @@ void draw_picture(int picture, int x, int y, int width, int height, unsigned cha
                     }
                     else {
                         pictures += height * width * picture;
+                        hud_drawn_on_page(hud_current_window_handle(), x, y, width, height, pictures, width, 1);
                         picture_target += y * 0x280 + x;
                         unread_8 = picture_target;
                         for (j = 0; height > j; j++) {
