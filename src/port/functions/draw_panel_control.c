@@ -2,9 +2,11 @@
  *
  * Changed: when OPTION_VECTOR_UI is enabled, renders panel glass buttons, toggle
  * buttons, 20x20 +/-/reset controls, and picture button frames in native HD via hud.c.
+ * With OPTION_MODERN_FONTS, the line under the hotkey of a label is where that font has the letter.
  */
 #include "control.h"
 #include "../hud_bridge.h"
+#include "../labels.h"
 
 extern char panel_buttons_20;
 extern char text_colour;
@@ -17,24 +19,6 @@ int draw_line(int left, int top, int right, int bottom, unsigned int colour);
 int draw_shadowed_picture(int picture, int x, int y, int width, int height, int pictures);
 int refresh_area(unsigned int x, unsigned int y, unsigned int width, unsigned int height);
 int draw_panel_text_field(int control, unsigned int length, unsigned int text, unsigned int flags);
-int label_letter_width(unsigned char letter);
-
-static int panel_underline_char_index(const char *label, int underline_x, int underline_w)
-{
-    int acc = 0, idx = 0;
-
-    if (label == 0 || underline_w <= 0) {
-        return -1;
-    }
-    while (label[idx] != 0) {
-        if (acc >= underline_x) {
-            return idx;
-        }
-        acc += label_letter_width((unsigned char)label[idx]);
-        idx++;
-    }
-    return -1;
-}
 
 void draw_panel_control(int control, int flags)
 {
@@ -46,6 +30,7 @@ void draw_panel_control(int control, int flags)
     int this_tiles;
     int the_picture;
     int k;
+    int underlined = 0;
     int vec = option(OPTION_VECTOR_UI);
     void *hwnd = hud_current_window_handle();
 
@@ -117,14 +102,14 @@ void draw_panel_control(int control, int flags)
                 if (panel_controls[control].type == 2) {
                     hud_add_toggle_button(hwnd, i, j, 0x20, 0x1a, (flags & 0x40) != 0, dimmed,
                         lbl, i + 0x28, j + 8,
-                        panel_underline_char_index(lbl, panel_controls[control].underline_x, panel_controls[control].underline_width),
+                        underlined_letter(lbl, panel_controls[control].underline_x, panel_controls[control].underline_width),
                         panel_controls[control].underline_width);
                 }
                 else {
                     int bw = (this_tiles + 2) * 0x20;
                     hud_add_glass_button(hwnd, i, j, bw, 0x1a, (flags & 0x40) != 0, 0, dimmed, lbl,
                         panel_controls[control].text_x, panel_controls[control].top + 8, 0xb,
-                        panel_underline_char_index(lbl, panel_controls[control].underline_x, panel_controls[control].underline_width),
+                        underlined_letter(lbl, panel_controls[control].underline_x, panel_controls[control].underline_width),
                         panel_controls[control].underline_width, 1);
                 }
                 if ((flags & 4) == 0) {
@@ -158,14 +143,16 @@ void draw_panel_control(int control, int flags)
         text_colour = 0xb;
         if (panel_controls[control].type == 2) {
             x_2 = x_2 + 0x28;
-            draw_text(&panel_text + control * 0x32, x_2, j + 8, 0xb);
+            underlined = draw_label(&panel_text + control * 0x32, x_2, j + 8, 0xb,
+                panel_controls[control].underline_x, panel_controls[control].underline_width);
         }
         else {
             x_2 = panel_controls[control].text_x + flag_2;
-            draw_text(&panel_text + control * 0x32, x_2,
-                panel_controls[control].top + flag_3 + 8, 0xb);
+            underlined = draw_label(&panel_text + control * 0x32, x_2,
+                panel_controls[control].top + flag_3 + 8, 0xb,
+                panel_controls[control].underline_x, panel_controls[control].underline_width);
         }
-        if (panel_controls[control].underline_width != 0) {
+        if (!underlined && panel_controls[control].underline_width != 0) {
             draw_line(panel_controls[control].underline_x + x_2 - 1,
                 panel_controls[control].top + flag_3 + 0x13,
                 panel_controls[control].underline_width +

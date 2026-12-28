@@ -55,7 +55,10 @@ int hud_any_modern_option(void);
 void hud_add_overlay(void *window, int x, int y, int width, int height, const unsigned char *pixels, int pitch);
 void hud_add_bevel(void *window, int left, int top, int right, int bottom, int dark_colour, int light_colour, int inset);
 void hud_add_text_field(void *window, int left, int top, int right, int bottom, int inset, int has_border, int has_bg,
-                        const char *text, int text_x, int text_y, int has_cursor, int cursor_x, int cursor_w);
+                        const char *text, int text_x, int text_y, int cursor);
+void hud_add_field_text(void *window, int left, int top, int right, int bottom, const char *text, int text_x, int text_y,
+                        int cursor);
+int hud_field_letter_at(void *window, int left, int right, const char *text, int text_x, int x);
 void hud_add_stat_bar(void *window, int x, int y, int width, int height, int fill_milli, int right_to_left, int style,
                       int colour1, int colour2, int has_frame, const char *label, int label_x, int label_y);
 void hud_add_tooltip(void *window, int x, int y, int width, int height, const char *text);
