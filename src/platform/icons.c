@@ -331,10 +331,19 @@ struct crossing {
     int direction;
 };
 
-static int by_x(const void *a, const void *b)
+/* From left to right. Not with qsort: src/platform/runtime.c has the one of 1994, and with <stdlib.h>, which declares that
+ * of today, the program does not link on Windows. A row has few crossings, mostly in order. */
+static void sort_crossings(struct crossing *crossings, int count)
 {
-    float left = ((const struct crossing *)a)->x, right = ((const struct crossing *)b)->x;
-    return (left > right) - (left < right);
+    int i, k;
+
+    for (i = 1; i < count; i++) {
+        struct crossing next = crossings[i];
+        for (k = i; k > 0 && crossings[k - 1].x > next.x; k--) {
+            crossings[k] = crossings[k - 1];
+        }
+        crossings[k] = next;
+    }
 }
 
 static void add_span(float *row, int width, float from, float to)
@@ -387,7 +396,7 @@ static int cover(const struct path *path, int stroke, int width, int height, flo
                 }
             }
         }
-        qsort(crossings, count, sizeof(*crossings), by_x);
+        sort_crossings(crossings, count);
         for (i = 0; i + 1 < count; i++) {
             inside += crossings[i].direction;
             if (stroke ? inside != 0 : (i & 1) == 0) {
@@ -507,7 +516,7 @@ static int bounds(const char *shape, float box[4])
     while (*shape == ' ') {
         shape++;
     }
-    return found && *shape == 0;
+    return found && *shape == 0 && box[2] > box[0] && box[3] > box[1]; /* icon_draw divides by the size */
 }
 
 int icon_draw(enum icon icon, int width, int height, unsigned *pixels)

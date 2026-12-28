@@ -220,6 +220,30 @@ static void check_icons(void)
     hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
     check(memcmp(pixels, page, sizeof(page)) == 0, "an icon leaves when the game draws a picture over it");
 
+    /* A picture without an icon over the right half of one, drawn as often as the game likes; the text on it stays. */
+    memcpy(pixels, page, sizeof(page));
+    hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
+    hud_add_glass_button(window, 140, 110, 16, 20, 0, 0, 0, "", 0, 0, 0, 0, 0, 0);
+    for (i = 0; i < 5000; i++) {
+        hud_add_icon(window, unknown, 130, 90, 60, 44, 0);
+    }
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[60 * 320 + 55] != 0x00808080 && pixels[52 * 320 + 67] == 0x00808080 && pixels[52 * 320 + 90] == 0x00808080,
+          "an icon does not show through a picture that the game draws over a part of it");
+    check(pixels[60 * 320 + 74] != 0x00808080, "and what was drawn on the icon later stays");
+
+    /* The same over a star, which is there without the drawn icons too. */
+    set_option(OPTION_MODERN_ICONS, 0);
+    hud_clear(window);
+    hud_add_star(window, 0x80, 100, 100);
+    hud_add_icon(window, unknown, 108, 90, 60, 44, 0);
+    memcpy(pixels, page, sizeof(page));
+    hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
+    check(pixels[53 * 320 + 52] != 0x00808080 && pixels[53 * 320 + 55] == 0x00808080, "nor does a star");
+    hud_clear(window);
+    set_option(OPTION_MODERN_ICONS, 1);
+    memcpy(pixels, page, sizeof(page));
+
     hud_add_known_icon(window, ICON_TICK, ICON_PLATE_BUTTON, "", 100, 100, 60, 44, 0);
     set_option(OPTION_MODERN_ICONS, 0);
     hud_render(window, dc, pixels, 320, 230, &shown, 640, 460, 0);
@@ -437,10 +461,11 @@ static int same_as_whole_repaint(HWND window, DWORD *before)
 static void change_hud(HWND window, int step)
 {
     static const char *const names[] = {"Wing", "1:23.456", "Mechanics", "W", "Pit lane closed"};
+    static const unsigned char no_icon[40 * 30];
     const char *name = names[rand() % 5];
     int x = rand() % 560, y = 24 + rand() % 400;
 
-    switch (step % 18) {
+    switch (step % 19) {
     case 0: hud_add_text(window, name, x, y, 60, rand() % 12, 11, step % 3 - 1); break;
     case 1: hud_add_glass_button(window, x, y, 90, 26, rand() % 2, rand() % 2, 0, name, x + 20, y + 6, 11, 0, 6, rand() % 2); break;
     case 2: hud_add_toggle_button(window, x, y, 90, 26, rand() % 2, 0, name, x + 36, y + 6, 0, 6); break;
@@ -459,6 +484,7 @@ static void change_hud(HWND window, int step)
     case 15: hud_add_star(window, 0x80 + rand() % 4, x, y); break;
     case 16: hud_add_known_icon(window, ICON_CROSS, ICON_PLATE_PAGE, "", x, y, 30, 24, 0); break;
     case 17: hud_clear_rect(window, x, y, 40, 30); break; /* covers a part of an icon */
+    case 18: hud_add_icon(window, no_icon, x, y, 40, 30, 0); break;     /* and so does a picture */
     }
 }
 
@@ -554,7 +580,7 @@ static void check_small_pictures(int smooth)
     set_option(OPTION_MODERN_ICONS, 1);
     view_blit(target, 10, 10, 12, 12, source, 10, 10, 12, 12);
 
-    for (i = 0; i < 180 && wrong < 0; i++) {
+    for (i = 0; i < 190 && wrong < 0; i++) {
         int x = rand() % 620, y = rand() % 440;
         change_hud(window, i);
         view_blit(target, x, y, 20, 20, source, (x + i) % 620, (y + i) % 440, 20, 20);
@@ -563,7 +589,7 @@ static void check_small_pictures(int smooth)
         }
     }
     if (wrong >= 0) {
-        printf("step %d (kind %d) differs\n", wrong, wrong % 18);
+        printf("step %d (kind %d) differs\n", wrong, wrong % 19);
     }
     check(wrong < 0, "a small picture also shows every change of the HUD elsewhere");
     SelectObject(source, old);

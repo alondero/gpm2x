@@ -58,10 +58,9 @@ void draw_drop_down_button(int control, int line)
         else {
             lbl = (const char *)load_text(this_string_id);
         }
-        hud_add_dropdown_button(hud_current_window_handle(), i, j, (inner_tiles + 3) * 0x20, 0x1a, "");
-        if (!draw_rating((const unsigned char *)lbl, i + 0x2a, j + 6)) {
-            hud_add_dropdown_button(hud_current_window_handle(), i, j, (inner_tiles + 3) * 0x20, 0x1a, lbl);
-        }
+        hud_add_dropdown_button(hud_current_window_handle(), i, j, (inner_tiles + 3) * 0x20, 0x1a,
+                                is_rating((const unsigned char *)lbl) ? "" : lbl);
+        draw_rating((const unsigned char *)lbl, i + 0x2a, j + 6);
         return;
     }
 

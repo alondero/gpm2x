@@ -27,17 +27,22 @@ int draw_button_icon(int pixels, int x, int y, int width, int height, int behind
     return 1;
 }
 
-int draw_rating(const unsigned char *text, int x, int y)
+int is_rating(const unsigned char *text)
 {
     const unsigned char *end = text;
 
     while (*end >= 0x80 && *end <= 0x83) {
         end++;
     }
-    if (end == text || *end != 0 || !option(OPTION_VECTOR_UI)) {
+    return end != text && *end == 0;
+}
+
+int draw_rating(const unsigned char *text, int x, int y)
+{
+    if (!is_rating(text) || !option(OPTION_VECTOR_UI)) {
         return 0;
     }
-    for (; text < end; text++) {
+    for (; *text != 0; text++) {
         /* draw_font_letter draws nothing that reaches over the edge of the page. */
         if (x >= 0 && y >= 0 && x + 0x10 <= 0x27f && y + 0x10 <= 0x1cb) {
             hud_add_star(hud_current_window_handle(), *text, x, y);
