@@ -1,6 +1,7 @@
 /* The platform layer without the game: the packet check, drawing through WinG, options, window sizes, the mixer, and how
  * many steps the race makes.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -550,7 +551,7 @@ static void change_hud(HWND window, int step)
     case 3: hud_add_stat_bar(window, x, y, 60, 14, 600, 0, HUD_BAR_GRADIENT, 0x17, 0x21, 1, name, x + 64, y); break;
     case 4: hud_add_panel_box(window, x, y, 140, 90, name); break;
     case 5: hud_add_bevel(window, x, y, x + 7, y + 7, 0xe0, 0xe0, 0); break;
-    case 6: hud_add_text_field(window, x, y, x + 80, y + 18, 1, 1, 1, name, x + 4, y + 2, 1, x + 40, 8); break;
+    case 6: hud_add_text_field(window, x, y, x + 80, y + 18, 1, 1, 1, name, x + 4, y + 2, rand() % 6 - 1); break;
     case 7: hud_add_tooltip(window, x, y, 80, 16, name); break;
     case 8: hud_add_pitboard_text(window, name, x, y, 60, 24); break;
     case 9: hud_add_dropdown_button(window, x, y, 120, 26, name); break;
@@ -808,6 +809,67 @@ static void check_hud_parts(void)
     free(kept);
 }
 
+/* The rectangle that holds all pixels that are not the grey page. */
+static RECT drawn_box(const DWORD *bits)
+{
+    RECT box = {PART_WIDTH, PART_HEIGHT, 0, 0};
+    int x, y;
+
+    for (y = 0; y < PART_HEIGHT; y++) {
+        for (x = 0; x < PART_WIDTH; x++) {
+            if ((bits[y * PART_WIDTH + x] ^ PART_GREY) << 8 != 0) {
+                box.left = min(box.left, x);
+                box.top = min(box.top, y);
+                box.right = max(box.right, x + 1);
+                box.bottom = max(box.bottom, y + 1);
+            }
+        }
+    }
+    return box;
+}
+
+/* The letters of 1996 have other proportions than those of today: "Minardi" had 34 pixels, "Benetton" 45. */
+static void check_text_size(void)
+{
+    static const int fonts[] = {HUD_FONT_REGULAR, HUD_FONT_BOLD, HUD_FONT_HEADING, HUD_FONT_MENU, HUD_FONT_OUTLINE,
+                                HUD_FONT_LETTER};
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), PART_WIDTH, -PART_HEIGHT, 1, 32, BI_RGB}};
+    HWND window = (HWND)(INT_PTR)0x23456;
+    RECT all = {0, 0, PART_WIDTH, PART_HEIGHT};
+    HDC dc = CreateCompatibleDC(NULL);
+    DWORD *bits = NULL;
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    int i, scale, other_height = 0, too_wide = 0, narrower = 0;
+
+    set_option(OPTION_MODERN_FONTS, 1);
+    for (i = 0; i < 6; i++) {
+        for (scale = 1; scale <= 4; scale++) {
+            RECT shown = {0, 0, 640 * scale, 460 * scale}, box[2];
+            int k;
+            for (k = 0; k < 2; k++) {
+                fill_part(bits, &all, PART_GREY);
+                hud_clear(window);
+                hud_add_text(window, "Minardi", 10, 40, k == 0 ? 34 : 200, fonts[i], 11, -1);
+                hud_render(window, dc, bits, PART_WIDTH, PART_HEIGHT, &shown, 640, 460, 0);
+                GdiFlush();
+                box[k] = drawn_box(bits);
+            }
+            /* Windows draws the edge of a narrowed letter up to one pixel off. A smaller font is off by more at scale 4. */
+            other_height += abs(box[0].top - box[1].top) > 1 || abs(box[0].bottom - box[1].bottom) > 1;
+            /* The frame of an outline and the smoothed edge of a letter may reach out a little. */
+            too_wide += box[0].right > (10 + 34 + 2) * scale + 1;
+            narrower += box[0].right < box[1].right;
+        }
+    }
+    check(other_height == 0, "a text has the same height of letters in a narrow place as in a wide one");
+    check(too_wide == 0 && narrower > 0, "and still keeps to the width it has");
+    hud_close_window(window);
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+}
+
 /* A WAV file of the game's kind: 8 bits, mono, 11025 Hz. */
 static int make_wave(unsigned char *file, int samples, unsigned char value, unsigned int claimed)
 {
@@ -818,6 +880,95 @@ static int make_wave(unsigned char *file, int samples, unsigned char value, unsi
     memcpy(file + 40, &claimed, 4);
     memset(file + 44, value, samples);
     return 44 + samples;
+}
+
+/* The caret of a text field stands where the font of the text has the next letter, in windows of any size. */
+#define FIELD_WIDTH 1200
+#define FIELD_HEIGHT 300
+
+static void draw_field(HWND window, HDC dc, DWORD *bits, double scale, const char *text, int cursor, int only_text)
+{
+    RECT shown;
+
+    SetRect(&shown, 0, 0, (int)(640 * scale), (int)(460 * scale));
+    memset(bits, 0, FIELD_WIDTH * FIELD_HEIGHT * sizeof(DWORD));
+    hud_clear(window);
+    if (only_text) {
+        hud_add_field_text(window, 20, 30, 240, 48, text, 25, 32, cursor);
+    } else {
+        hud_add_text_field(window, 20, 30, 240, 48, 1, 1, 1, text, 25, 32, cursor);
+    }
+    hud_render(window, dc, bits, FIELD_WIDTH, FIELD_HEIGHT, &shown, 640, 460, 0);
+    GdiFlush();
+}
+
+/* The rectangle in which two pictures differ. */
+static RECT difference(const DWORD *one, const DWORD *other)
+{
+    RECT found = {FIELD_WIDTH, FIELD_HEIGHT, 0, 0};
+    int x, y;
+
+    for (y = 0; y < FIELD_HEIGHT; y++) {
+        for (x = 0; x < FIELD_WIDTH; x++) {
+            if ((one[y * FIELD_WIDTH + x] ^ other[y * FIELD_WIDTH + x]) << 8 != 0) {
+                found.left = min(found.left, x);
+                found.top = min(found.top, y);
+                found.right = max(found.right, x + 1);
+                found.bottom = max(found.bottom, y + 1);
+            }
+        }
+    }
+    return found;
+}
+
+static void check_caret(void)
+{
+    static const char *const texts[] = {"HHHHHHHHHHHHHHHH", "llllllllllllllll", "HlHlHlHlHlHlHlHl",
+                                        "HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH"};
+    static const double scales[] = {1.0, 1.5, 2.0, 3.8};
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), FIELD_WIDTH, -FIELD_HEIGHT, 1, 32, BI_RGB}};
+    HWND window = (HWND)(INT_PTR)0x54321;
+    HDC dc = CreateCompatibleDC(NULL);
+    DWORD *bits = NULL, *plain = malloc(FIELD_WIDTH * FIELD_HEIGHT * sizeof(DWORD));
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    int i, k, cursor, only_text, misplaced = 0, touching = 0, missed = 0;
+
+    for (i = 0; i < 4; i++) {
+        for (k = 0; k < 4; k++) {
+            int length = (int)strlen(texts[i]);
+            double scale = scales[k];
+
+            for (only_text = 0; only_text < 2; only_text++) {
+                RECT ink, caret;
+                draw_field(window, dc, bits, scale, "", -1, only_text);
+                memcpy(plain, bits, FIELD_WIDTH * FIELD_HEIGHT * sizeof(DWORD));
+                draw_field(window, dc, bits, scale, texts[i], -1, only_text);
+                ink = difference(bits, plain);
+                memcpy(plain, bits, FIELD_WIDTH * FIELD_HEIGHT * sizeof(DWORD));
+                for (cursor = 0; cursor <= length; cursor += length / 4) {
+                    /* All these texts repeat every two letters, so the letters before the caret take their share. */
+                    double wanted = ink.left + (double)(ink.right - ink.left) * cursor / length;
+                    draw_field(window, dc, bits, scale, texts[i], cursor, only_text);
+                    caret = difference(bits, plain);
+                    misplaced += caret.right <= caret.left || fabs(caret.left - wanted) > 2.0 + 2.0 * scale;
+                    touching += caret.top < ink.bottom;
+                    missed += hud_field_letter_at(window, 20, 240, texts[i], 25,
+                                                  (int)((caret.left + caret.right) / 2 / scale)) != cursor && scale > 1.0;
+                }
+            }
+        }
+    }
+    check(misplaced == 0, "the caret of a text field stands at its letter");
+    check(touching == 0, "and below the letters");
+    check(missed == 0, "and a click there finds the same letter");
+    check(hud_field_letter_at(window, 20, 240, texts[1], 25, 22) == 0
+              && hud_field_letter_at(window, 20, 240, texts[1], 25, 240) == 16, "clicks beside the text go to its ends");
+    hud_close_window(window);
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    free(plain);
 }
 
 static void check_mixer(void)
@@ -1624,6 +1775,8 @@ int main(int count, char **arguments)
     check_view();
     check_hud();
     check_hud_parts();
+    check_text_size();
+    check_caret();
     check_icons();
     check_messages();
     check_dialogs();

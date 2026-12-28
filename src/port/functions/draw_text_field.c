@@ -1,7 +1,9 @@
 /* Replaces src/game/functions/draw_text_field.c.
  *
  * Changed: when OPTION_VECTOR_UI is enabled, renders text input fields as crisp HD
- * sunken frosted glass boxes with scalable typography and cursor via hud.c.
+ * sunken frosted glass boxes with scalable typography and cursor via hud.c. With only
+ * OPTION_MODERN_FONTS, the box is the original one and hud.c draws the text and the cursor.
+ * Either way hud.c places the cursor, because only the font knows how wide its letters are.
  */
 #include "text_field.h"
 #include "../hud_bridge.h"
@@ -24,27 +26,15 @@ void draw_text_field(char *text, unsigned int flags)
     int offset_2;
 
     if (option(OPTION_VECTOR_UI)) {
-        int cursor_x = text_field.text_x;
-        int cursor_w = 5;
         if ((flags & 0x100) != 0) {
             restore_area(text_field.left + 1, text_field.top, text_field.right - text_field.left,
                 text_field.bottom - text_field.top);
-        }
-        if ((flags & 4) != 0) {
-            unsigned int c = text_field.cursor;
-            int idx = 0;
-            while (0 < (int)c--) {
-                cursor_x += label_letter_width(text[idx++]);
-            }
-            if ((int)strlen(text) > (int)text_field.cursor) {
-                cursor_w = label_letter_width(text[text_field.cursor]);
-            }
         }
         hud_add_text_field(hud_current_window_handle(),
             text_field.left, text_field.top, text_field.right, text_field.bottom,
             (flags & 1) != 0, (flags & 0x80) == 0, (flags & 0x120) == 0,
             text, text_field.text_x, text_field.text_y,
-            (flags & 4) != 0, cursor_x, cursor_w);
+            (flags & 4) != 0 ? (int)text_field.cursor : -1);
         text_colour = 0xb;
         if ((flags & 2) != 0) {
             refresh_area(text_field.left, text_field.top, text_field.right, text_field.bottom);
@@ -90,6 +80,16 @@ void draw_text_field(char *text, unsigned int flags)
         if ((flags & 0x20) == 0) {
             shade_area(text_field.text_x, text_field.text_y, text_field.right - text_field.text_x, 1, 0x700);
         }
+    }
+    if (option(OPTION_MODERN_FONTS)) {
+        hud_add_field_text(hud_current_window_handle(),
+            text_field.left, text_field.top, text_field.right, text_field.bottom,
+            text, text_field.text_x, text_field.text_y, (flags & 4) != 0 ? (int)text_field.cursor : -1);
+        text_colour = 0xb;
+        if ((flags & 2) != 0) {
+            refresh_area(text_field.left, text_field.top, text_field.right, text_field.bottom);
+        }
+        return;
     }
     if ((flags & 4) != 0) {
         left_8 = text_field.text_x;

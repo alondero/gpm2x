@@ -2,6 +2,7 @@
  *
  * Changed: when OPTION_MODERN_HUD is enabled, records each menu line rectangle for the
  * reactive HD dropdown menu and skips drawing the low-res menubox tiles to the framebuffer.
+ * With OPTION_MODERN_FONTS alone, the underline of a hotkey is where that font has the letter.
  */
 #include "popup.h"
 #include "../hud_bridge.h"
@@ -24,7 +25,7 @@ void draw_menu(int x, int y, int tiles, unsigned int lines, char *text)
     int the_ybase;
     int the_box;
     int length_7;
-    char the_text[52];
+    char the_text[100];
     int xbase_3;
     char the_letter;
     int this_xcursor;
@@ -77,7 +78,11 @@ void draw_menu(int x, int y, int tiles, unsigned int lines, char *text)
                 while (the_letter != 0) {
                     if (the_letter == '&') {
                         width_9 = label_letter_width((unsigned int)(unsigned char)*this_cursor);
-                        if (!modern) {
+                        if (option(OPTION_MODERN_FONTS)) {
+                            the_text[length_7++] = '\\'; /* draw_text underlines the letter where its font has it */
+                            the_text[length_7++] = '&';
+                        }
+                        else if (!modern) {
                             draw_line(this_xcursor, y + 0xc, width_9 + this_xcursor, y + 0xc, 10);
                         }
                     }
