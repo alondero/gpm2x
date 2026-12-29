@@ -6,6 +6,7 @@ project(gpm2x VERSION 0.1.0 LANGUAGES C)
 # These are plain variables, because a value in the cache of an older build folder would win over a new one there.
 set(CMAKE_C_FLAGS_RELWITHDEBINFO "")
 set(CMAKE_C_FLAGS_RELEASE "")
+set(CMAKE_C_FLAGS_MINSIZEREL "")
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR NOT (MSVC OR (MINGW AND CMAKE_C_COMPILER_ID STREQUAL "Clang")))
     message(FATAL_ERROR "gpm2x builds as a 32-bit Windows program, with Microsoft Visual C++ or with Clang and MinGW: "

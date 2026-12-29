@@ -39,7 +39,7 @@ class Options(unittest.TestCase):
         windows = os.name == "nt"
         variables = build.environment() if windows else dict(os.environ)
         cmake = build.native_program("cmake", variables) if windows else "cmake"
-        for kind in ("RelWithDebInfo", "Release"):
+        for kind in ("RelWithDebInfo", "Release", "MinSizeRel"):
             with self.subTest(kind), tempfile.TemporaryDirectory() as folder:
                 subprocess.run([cmake, "-S", str(build.ROOT), "-B", folder, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=" + kind,
                                 "-DCMAKE_C_FLAGS_%s=-DLEFT_FROM_AN_OLD_BUILD" % kind.upper(),
