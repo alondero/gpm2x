@@ -2453,7 +2453,7 @@ static void check_livery(void)
 
     /* The designs: the layouts that are not of 1996, which are drawn over the pictures of a livery. */
     {
-        int design, slot, heading, paint, groups, expected, row, col;
+        int design, slot, heading, paint, groups, expected, row, col, drawn;
         unsigned char *scene;
 
         wrong = 0;
@@ -2493,8 +2493,10 @@ static void check_livery(void)
                     }
                 }
             }
+            /* The car from above is taller than the framebuffer: draw the part of it that fits. */
+            drawn = height < PAINT_HEIGHT ? height : PAINT_HEIGHT;
             livery_blank();
-            for (row = 0; row < height; row++) {
+            for (row = 0; row < drawn; row++) {
                 for (col = 0; col < width; col++) {
                     unsigned char byte = picture[row * width + col];
                     bits[row * PAINT_WIDTH + col] = byte;
@@ -2503,13 +2505,13 @@ static void check_livery(void)
                     }
                 }
             }
-            livery_picture_drawn(slot, 0, picture, mask, 0, 0, width, height, 1);
-            for (row = 0; row < height; row++) {
+            livery_picture_drawn(slot, 0, picture, mask, 0, 0, width, drawn, 1);
+            for (row = 0; row < drawn; row++) {
                 for (col = 0; col < width; col++) {
                     shown[row * PAINT_WIDTH + col] = livery_plain(bits[row * PAINT_WIDTH + col]);
                 }
             }
-            count = paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, width, height, 0, 0, width, height);
+            count = paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, width, drawn, 0, 0, width, drawn);
             if (paint < 30000 || groups != 0 || count != expected) {
                 wrong++;
             }
