@@ -501,7 +501,8 @@ static int set_answers(struct question *question, UINT flags)
         if (kinds[i].kind == (flags & MB_TYPEMASK)) {
             question->count = kinds[i].count;
             memcpy(question->answers, kinds[i].answers, sizeof(question->answers));
-            memcpy(question->labels, kinds[i].labels, sizeof(question->labels));
+            /* Without the cast, Visual C++ takes the const of the texts for one of the array (C4090). */
+            memcpy((void *)question->labels, kinds[i].labels, sizeof(question->labels));
             question->escape = question->answers[question->count - 1];
             question->focus = (flags & MB_DEFMASK) == MB_DEFBUTTON2 && question->count > 1;
             return 1;

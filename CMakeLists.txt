@@ -1,8 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)
 set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded) # one debug database for 2,300 files would be a queue
-set(CMAKE_C_FLAGS_RELWITHDEBINFO "" CACHE STRING "each target names its own options") # game_options says /Od
 project(gpm2x VERSION 0.1.0 LANGUAGES C)
+# Each target names its own options: game_options says /Od, and an /O2 before it gives warning D9025 for every file.
+# These are plain variables, because a value in the cache of an older build folder would win over a new one there.
+set(CMAKE_C_FLAGS_RELWITHDEBINFO "")
+set(CMAKE_C_FLAGS_RELEASE "")
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR NOT (MSVC OR (MINGW AND CMAKE_C_COMPILER_ID STREQUAL "Clang")))
     message(FATAL_ERROR "gpm2x builds as a 32-bit Windows program, with Microsoft Visual C++ or with Clang and MinGW: "
