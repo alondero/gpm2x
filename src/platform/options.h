@@ -19,6 +19,7 @@ enum option {
     OPTION_MODERN_FONTS,     /* scalable modern TrueType fonts in the game's style */
     OPTION_VECTOR_UI,        /* vectorised HD buttons, panels, boxes, and bars */
     OPTION_MODERN_ICONS,     /* icons.h: drawn icons on the buttons; needs OPTION_VECTOR_UI */
+    OPTION_MODERN_MESSAGES,  /* messages.h: notices and questions of the game's own */
     OPTION_SKIP_QUIT_QUESTION,
     OPTION_SHORTCUTS,
     OPTION_SMOOTH_RACE,
@@ -45,6 +46,7 @@ struct option_choice {
     const char *label;
     int value;
 };
+const char *option_section(enum option which); /* of gpm2x.ini */
 const char *option_label(enum option which);
 const struct option_choice *option_choices(enum option which);
 int option_needs_restart(enum option which);

@@ -25,13 +25,17 @@
 
 #include "../src/modern/save.h"
 #include "../src/platform/hud.h"
+#include "../src/platform/messages.h"
 #include "../src/platform/options.h"
 #include "../src/platform/paint.h"
+#include "../src/platform/view.h"
 #include "../src/port/career.h"
 #include "../src/port/labels.h"
 #include "../src/port/livery.h"
 #include "../src/port/livery_presets.h"
+#include "own_window.h"
 #include "car.h"
+#include "window.h"
 #include "chassis.h"
 #include "control.h"
 #include "course.h"
@@ -73,6 +77,8 @@ void separate_rating_texts(void);
 void draw_drop_down_button(int control, int line);
 int draw_text();
 void *hud_current_window_handle(void);
+extern int current_window;
+extern int main_framebuffer, main_saved_screen, main_memory_dc, memory_dc, window_handle;
 extern char text_field_text[];
 extern int mouse_x, mouse_y;
 extern unsigned short race_flags;
@@ -849,6 +855,70 @@ static void check_strip_over_panel(void)
     DeleteFileA(ini);
 }
 
+int show_message(int handle, int text, int title, int flags);
+int show_message_box(unsigned int handle, LPCSTR text, LPCSTR title, unsigned int flags);
+
+static void CALLBACK answer_with_escape(HWND window, UINT message, UINT_PTR id, DWORD now)
+{
+    HWND question = own_window("gpm2x question");
+
+    (void)window;
+    (void)message;
+    (void)id;
+    (void)now;
+    if (question != NULL) {
+        SendMessageA(question, WM_KEYDOWN, VK_ESCAPE, 1);
+    }
+}
+
+/* The messages of the game arrive in src/platform/messages.c; its own tests are in platform_test. */
+static void check_messages(void)
+{
+    static const char ini[] = ".\\game_test_messages.ini";
+    static struct window kept_entry;
+    int kept_window = main_window, kept_current = current_window, kept_handle = window_handle, waiting;
+    int kept_framebuffer = framebuffer, kept_saved = saved_screen, kept_dc = memory_dc;
+    int kept_screen[] = {main_framebuffer, main_saved_screen, main_memory_dc};
+    UINT_PTR timer;
+    HWND window = CreateWindowExA(0, "STATIC", "", WS_POPUP | WS_VISIBLE, 0, 0, 640, 460, NULL, NULL, NULL, NULL);
+
+    /* A question stores the page in the record of the main window and takes it back from there, with the picture that
+     * belongs to that window. Other tests go on drawing into that picture. */
+    kept_entry = windows[0];
+    current_window = 0;
+    main_framebuffer = framebuffer;
+    main_saved_screen = saved_screen;
+    main_memory_dc = memory_dc;
+    SetEnvironmentVariableA("GPM2X_INI", ini);
+    DeleteFileA(ini);
+    load_options();
+    main_window = (int)(INT_PTR)window;
+    view_open(window, 0, 640, 460);
+    same(show_message(main_window, (int)"Their security is too tight!", (int)"Security Officer", 0), 1, "a message is shown");
+    same(show_message_box(main_window, "This assistant has left.", "Personnel Manager", 0), 1, "one that stopped the game does not");
+    same(message_test_notices(&waiting), 2, "both are notices");
+    timer = SetTimer(NULL, 0, 10, answer_with_escape);
+    same(show_message(main_window, (int)"Do you still want to test?", (int)"Chief Mechanic", MB_YESNO), IDNO, "a question gives the answer");
+    KillTimer(NULL, timer);
+    message_test_pass_time(20000);
+    same(message_test_notices(&waiting), 0, "the notices go");
+    /* The view takes a window until it closes, and this one has no procedure of the view. */
+    SetWindowLongA(window, GWL_WNDPROC, (LONG)(INT_PTR)view_main_proc);
+    SendMessageA(window, WM_NCDESTROY, 0, 0);
+    SetWindowLongA(window, GWL_WNDPROC, (LONG)(INT_PTR)DefWindowProcA);
+    DestroyWindow(window);
+    same(framebuffer, kept_framebuffer, "after a question the game draws into its page again");
+    same(saved_screen == kept_saved && memory_dc == kept_dc, 1, "and has the rest of its screen");
+    windows[0] = kept_entry;
+    current_window = kept_current;
+    window_handle = kept_handle;
+    main_framebuffer = kept_screen[0];
+    main_saved_screen = kept_screen[1];
+    main_memory_dc = kept_screen[2];
+    main_window = kept_window;
+    DeleteFileA(ini);
+}
+
 /* A text field takes the place of its caret and of a click from the font that shows its text, and so do underlines. */
 static void check_text_field(void)
 {
@@ -955,6 +1025,7 @@ static void check_functions(void)
     check_rating_texts();
     check_stars(); /* late: from here on the options are those of a new player */
     check_strip_over_panel();
+    check_messages();
     check_shelves();
     check_text_field();
 }

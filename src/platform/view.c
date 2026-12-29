@@ -178,6 +178,20 @@ int view_scale(void)
                ? MulDiv(views[MAIN].shown.right - views[MAIN].shown.left, 100, views[MAIN].width) : 100;
 }
 
+HWND view_main_window(void)
+{
+    return views[MAIN].window;
+}
+
+void view_main_area(RECT *area)
+{
+    POINT corner = {0, 0};
+
+    *area = views[MAIN].shown;
+    ClientToScreen(views[MAIN].window, &corner);
+    OffsetRect(area, corner.x, corner.y);
+}
+
 /* Half steps, as many as the screen has room for. */
 static int scale_for_screen(HWND window)
 {

@@ -7,8 +7,8 @@
 #pragma comment(linker, "/alternatename:_DdeCreateStringHandleA@0=_DdeCreateStringHandleA@12")
 #pragma comment(linker, "/alternatename:_DdeFreeStringHandle@0=_DdeFreeStringHandle@8")
 #pragma comment(linker, "/alternatename:_DirectPlayCreate@0=_DirectPlayCreate@12")
-#pragma comment(linker, "/alternatename:_GetOpenFileNameA@0=_GetOpenFileNameA@4")
-#pragma comment(linker, "/alternatename:_GetSaveFileNameA@0=_GetSaveFileNameA@4")
+#pragma comment(linker, "/alternatename:_dialog_GetOpenFileNameA@0=_dialog_GetOpenFileNameA@4")
+#pragma comment(linker, "/alternatename:_dialog_GetSaveFileNameA@0=_dialog_GetSaveFileNameA@4")
 #else
 typedef int only_for_clang;
 #endif

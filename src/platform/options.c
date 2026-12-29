@@ -36,6 +36,7 @@ static const struct {
     [OPTION_MODERN_FONTS] = {"display", "modern_fonts", "Modern scalable fonts", 1, 0, 0, 1, switched, 0},
     [OPTION_VECTOR_UI] = {"display", "vector_ui", "Vectorised HD buttons & panels", 1, 0, 0, 1, switched, 0},
     [OPTION_MODERN_ICONS] = {"display", "modern_icons", "Redrawn HD icons", 1, 0, 0, 1, switched, 0},
+    [OPTION_MODERN_MESSAGES] = {"display", "modern_messages", "Messages inside the game", 1, 0, 0, 1, switched, 0},
     [OPTION_SKIP_QUIT_QUESTION] = {"game", "skip_quit_question", "Quit without asking", 0, 0, 0, 1, switched, 0},
     [OPTION_SHORTCUTS] = {"game", "shortcuts", "Keyboard shortcuts", 1, 0, 0, 1, switched, 0},
     [OPTION_SMOOTH_RACE] = {"game", "smooth_race", "Smoother cars", 1, 0, 0, 1, switched, 0},
@@ -108,6 +109,11 @@ void set_option(enum option which, int value)
     }
     snprintf(text, sizeof(text), "%d", value);
     WritePrivateProfileStringA(table[which].section, table[which].key, text, settings_file());
+}
+
+const char *option_section(enum option which)
+{
+    return table[which].section;
 }
 
 const char *option_label(enum option which)

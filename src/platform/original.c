@@ -1,3 +1,4 @@
+#include "dialogs.h"
 #include "original.h"
 
 #define IMAGE_BASE 0x00400000
@@ -68,11 +69,11 @@ HICON WINAPI original_LoadIconA(HINSTANCE instance, LPCSTR name)
 INT_PTR WINAPI original_DialogBoxParamA(HINSTANCE instance, LPCSTR name, HWND owner, DLGPROC handler, LPARAM parameter)
 {
     (void)instance;
-    return DialogBoxParamA(resources, name, owner, handler, parameter);
+    return dialog_box(resources, name, owner, handler, parameter);
 }
 
 HWND WINAPI original_CreateDialogParamA(HINSTANCE instance, LPCSTR name, HWND owner, DLGPROC handler, LPARAM parameter)
 {
     (void)instance;
-    return CreateDialogParamA(resources, name, owner, handler, parameter);
+    return dialog_create(resources, name, owner, handler, parameter);
 }

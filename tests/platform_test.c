@@ -14,6 +14,10 @@
 #include "icons.h"
 #include "mods.h"
 #include "network.h"
+#include "messages.h"
+#include "own_window.h"
+#include "dialogs.h"
+#include "options_page.h"
 #include "options.h"
 #include "paint.h"
 #include "view.h"
@@ -1633,6 +1637,237 @@ static void check_pace(void)
           "race_step gets the wanted steps from its one byte");
 }
 
+static int wanted_keys[4], keys_pressed, question_was_modal;
+
+/* Plays the player while a question waits: presses the next key in its window. */
+static void CALLBACK press_in_question(HWND window, UINT message, UINT_PTR id, DWORD now)
+{
+    HWND question = own_window("gpm2x question");
+
+    (void)window;
+    (void)message;
+    (void)id;
+    (void)now;
+    if (question != NULL && keys_pressed < 4 && wanted_keys[keys_pressed] != 0) {
+        question_was_modal = !IsWindowEnabled(view_main_window());
+        SendMessageA(question, WM_KEYDOWN, wanted_keys[keys_pressed++], 1);
+    }
+}
+
+static int ask(UINT flags, int key, int second_key)
+{
+    UINT_PTR timer = SetTimer(NULL, 0, 10, press_in_question);
+    int answer;
+
+    wanted_keys[0] = key;
+    wanted_keys[1] = second_key;
+    keys_pressed = question_was_modal = 0;
+    answer = message_MessageBoxA(NULL, "Do you still want to test?", "Chief Mechanic", flags);
+    KillTimer(NULL, timer);
+    return answer;
+}
+
+/* Notices go by themselves and never stop the game; questions wait for an answer, as MessageBox did. */
+/* Dialogs --------------------------------------------------------------------------------------------------------- */
+
+static int file_step;
+static char typed_name[60];
+static int dialog_was_drawn, files_listed, asked_to_replace, page_was_modal;
+
+/* Answers the list of files: types a name or takes the first file, then presses the button. */
+static VOID CALLBACK answer_files(HWND unused, UINT message, UINT_PTR timer, DWORD time)
+{
+    HWND question = own_window("gpm2x question"), dialog = own_window("#32770");
+
+    if (question != NULL) {
+        asked_to_replace++;
+        PostMessageA(question, WM_KEYDOWN, file_step == 2 ? VK_ESCAPE : VK_RETURN, 0);
+        file_step = 3;
+        return;
+    }
+    if (dialog == NULL || !IsWindowVisible(dialog)) {
+        return;
+    }
+    if (file_step == 3) {
+        PostMessageA(dialog, WM_COMMAND, IDCANCEL, 0);
+        return;
+    }
+    dialog_was_drawn = dialog_is_drawn(dialog);
+    files_listed = (int)SendDlgItemMessageA(dialog, FILE_LIST, LB_GETCOUNT, 0, 0);
+    if (typed_name[0] != 0) {
+        SetDlgItemTextA(dialog, FILE_NAME, typed_name);
+    }
+    PostMessageA(dialog, WM_COMMAND, IDOK, 0);
+}
+
+static int choose(HWND owner, int is_save, const char *typed, int step, char *path, char *title)
+{
+    OPENFILENAMEA wanted = {0};
+    UINT_PTR timer;
+    int result;
+
+    wanted.lStructSize = sizeof(wanted);
+    wanted.hwndOwner = owner;
+    wanted.lpstrFile = path;
+    wanted.nMaxFile = MAX_PATH;
+    wanted.lpstrFileTitle = title;
+    wanted.nMaxFileTitle = 60;
+    wanted.lpstrDefExt = "*.gps                 "; /* as set_file_filters gives it */
+    snprintf(typed_name, sizeof(typed_name), "%s", typed);
+    file_step = step;
+    asked_to_replace = 0;
+    timer = SetTimer(NULL, 0, 30, answer_files);
+    result = is_save ? dialog_GetSaveFileNameA(&wanted) : dialog_GetOpenFileNameA(&wanted);
+    KillTimer(NULL, timer);
+    return result;
+}
+
+static int page_keys[8], page_key;
+
+static VOID CALLBACK press_on_page(HWND unused, UINT message, UINT_PTR timer, DWORD time)
+{
+    HWND page = own_window("gpm2x settings");
+
+    if (page != NULL && page_keys[page_key] != 0) {
+        page_was_modal = !IsWindowEnabled(view_main_window());
+        PostMessageA(page, WM_KEYDOWN, page_keys[page_key++], 0);
+    }
+}
+
+static void check_dialogs(void)
+{
+    WNDCLASSA description = {0};
+    char kept[MAX_PATH], folder[MAX_PATH], path[MAX_PATH], other[MAX_PATH], title[60];
+    HWND window;
+    HANDLE file;
+    UINT_PTR timer;
+    int scale;
+
+    DeleteFileA(settings_file());
+    load_options();
+    description.lpfnWndProc = DefWindowProcA;
+    description.lpszClassName = "dialogs test";
+    description.hInstance = GetModuleHandleA(NULL);
+    RegisterClassA(&description);
+    window = CreateWindowExA(0, "dialogs test", "", WS_POPUP | WS_VISIBLE, 0, 0, 640, 460, NULL, NULL, description.hInstance, NULL);
+    view_open(window, 0, 640, 460);
+    SetForegroundWindow(window);
+    GetCurrentDirectoryA(MAX_PATH, kept);
+    CreateDirectoryA("dialogs_test", NULL);
+    SetCurrentDirectoryA("dialogs_test");
+    GetCurrentDirectoryA(MAX_PATH, folder);
+    DeleteFileA("Monza.gps");
+    file = CreateFileA("notes.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    CloseHandle(file);
+
+    strcpy(path, "*.gps");
+    check(choose(window, 1, "Monza.GPS", 0, path, title) && dialog_was_drawn, "the list of files gives a name to save");
+    snprintf(other, sizeof(other), "%s\\Monza.gps", folder);
+    check(lstrcmpiA(path, other) == 0 && strcmp(title, "Monza.gps") == 0, "with its folder and one extension");
+    check(IsWindowEnabled(window) && files_listed == 0, "other files are not in the list, and the game goes on");
+    file = CreateFileA("Monza.gps", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    CloseHandle(file);
+    strcpy(path, "*.gps");
+    check(!choose(window, 1, "monza", 2, path, title) && asked_to_replace == 1 && strcmp(path, "*.gps") == 0,
+          "a file is not replaced when the player says no");
+    check(choose(window, 1, "monza", 1, path, title) && asked_to_replace == 1, "and replaced after a yes");
+    strcpy(path, "*.gps");
+    check(!choose(window, 1, "..\\monza", 2, path, title) && asked_to_replace == 1, "a name with a folder in it is refused");
+    /* Older files on both sides of it in the alphabet */
+    for (scale = 0; scale < 2; scale++) {
+        FILETIME old = {0, 0x01B00000 + scale};
+
+        file = CreateFileA(scale == 0 ? "Adelaide.gps" : "Suzuka.gps", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+        SetFileTime(file, NULL, NULL, &old);
+        CloseHandle(file);
+    }
+    strcpy(path, "*.gps");
+    check(choose(window, 0, "", 0, path, title) && files_listed == 3 && lstrcmpiA(path, other) == 0, "the list opens the newest file");
+    DeleteFileA("Monza.gps");
+    DeleteFileA("Adelaide.gps");
+    DeleteFileA("Suzuka.gps");
+    DeleteFileA("notes.txt");
+    SetCurrentDirectoryA(kept);
+    RemoveDirectoryA(folder);
+
+    /* The options as a page of the game */
+    check(settings_next_value(OPTION_MODERN_MESSAGES, 1) == 0 && settings_next_value(OPTION_MODERN_MESSAGES, -1) == 0,
+          "a switch goes to its other side");
+    scale = option_choices(OPTION_SCALE)[0].value;
+    set_option(OPTION_SCALE, scale);
+    check(settings_next_value(OPTION_SCALE, -1) == scale && settings_next_value(OPTION_SCALE, 1) == option_choices(OPTION_SCALE)[1].value,
+          "a row of choices ends at its first");
+    page_keys[0] = VK_RIGHT;
+    page_keys[1] = VK_LEFT;
+    page_keys[2] = VK_RIGHT;
+    page_keys[3] = VK_ESCAPE;
+    timer = SetTimer(NULL, 0, 30, press_on_page);
+    check(show_settings_page(window) && page_was_modal, "the page of options opens, and the game waits");
+    KillTimer(NULL, timer);
+    check(IsWindowEnabled(window) && chosen_option(OPTION_SCALE) == option_choices(OPTION_SCALE)[1].value, "its keys change an option");
+    set_option(OPTION_MODERN_MESSAGES, 0);
+    check(!show_settings_page(window), "with the option off, the page of Windows stays");
+    SetWindowLongA(window, GWL_WNDPROC, (LONG)(LONG_PTR)view_main_proc);
+    DestroyWindow(window);
+    DeleteFileA(settings_file());
+}
+
+static void check_messages(void)
+{
+    WNDCLASSA description = {0};
+    HWND window;
+    char text[20];
+    int i, count;
+
+    DeleteFileA(settings_file());
+    load_options();
+    check(message_notice("Too early", "FIA") == 0, "without a window of the game, a message is shown as in the original");
+    description.lpfnWndProc = DefWindowProcA;
+    description.lpszClassName = "messages test";
+    description.hInstance = GetModuleHandleA(NULL);
+    RegisterClassA(&description);
+    window = CreateWindowExA(0, "messages test", "", WS_POPUP | WS_VISIBLE, 0, 0, 640, 460, NULL, NULL, description.hInstance, NULL);
+    view_open(window, 0, 640, 460);
+    SetForegroundWindow(window);
+
+    set_option(OPTION_MODERN_MESSAGES, 0);
+    check(message_notice("Off", "FIA") == 0 && !message_is_drawn(NULL, MB_YESNO), "the option turns the new messages off");
+    set_option(OPTION_MODERN_MESSAGES, 1);
+    check(!message_is_drawn(NULL, MB_ABORTRETRYIGNORE), "a question with other buttons is left to Windows");
+
+    check(message_notice("Save Successful!", "Save") && message_notice("Save Successful!", "Save")
+              && message_test_notices(&count) == 1 && count == 0, "the same message twice is one notice");
+    check(IsWindowEnabled(window) && GetActiveWindow() == window, "a notice leaves the game its keys and its mouse");
+    for (i = 0; i < 5; i++) {
+        snprintf(text, sizeof(text), "Message %d", i);
+        message_notice(text, "FIA");
+    }
+    check(message_test_notices(&count) == 4 && count == 2, "four notices are shown, and the others wait");
+    message_test_pass_time(message_reading_time("Save Successful!"));
+    message_test_pass_time(1);
+    check(message_test_notices(&count) == 2 && count == 0, "when they go, the others come");
+    message_test_pass_time(message_reading_time("Message 4"));
+    check(message_test_notices(&count) == 0, "in the end none is left");
+    check(message_reading_time("No.") >= 4000
+              && message_reading_time("A much longer message, which takes more time to read than the others.")
+                     > message_reading_time("No."), "a longer text stays longer");
+
+    check(ask(MB_YESNO, VK_RETURN, 0) == IDYES && question_was_modal, "Enter takes the first answer; the game waits");
+    check(IsWindowEnabled(window) && own_window("gpm2x question") == NULL, "after the answer the game goes on");
+    check(ask(MB_YESNO, VK_ESCAPE, 0) == IDNO, "Escape means No");
+    check(ask(MB_OKCANCEL | MB_ICONEXCLAMATION, VK_ESCAPE, 0) == IDCANCEL, "Escape means Cancel");
+    check(ask(MB_YESNO, 'N', 0) == IDNO, "the first letter of an answer chooses it");
+    check(ask(MB_OKCANCEL, VK_TAB, VK_RETURN) == IDCANCEL, "Tab goes to the other answer");
+    check(ask(MB_YESNO | MB_DEFBUTTON2, VK_RETURN, 0) == IDNO, "the game can choose the second answer first");
+    check(ask(MB_RETRYCANCEL, VK_RETURN, 0) == IDRETRY && ask(MB_OK, VK_ESCAPE, 0) == IDOK, "the other kinds of question");
+    message_notice("Behind a closing window", "FIA");
+    SetWindowLongA(window, GWL_WNDPROC, (LONG)(LONG_PTR)view_main_proc);
+    DestroyWindow(window);
+    message_test_pass_time(1);
+    check(message_test_notices(&count) == 0, "notices go with the window of the game");
+    DeleteFileA(settings_file());
+}
+
 int main(int count, char **arguments)
 {
     struct { BITMAPINFOHEADER header; RGBQUAD colours[256]; } info = {0};
@@ -1656,6 +1891,8 @@ int main(int count, char **arguments)
     check_text_size();
     check_caret();
     check_icons();
+    check_messages();
+    check_dialogs();
     check_overlay();
     check_mixer();
     check_paint();

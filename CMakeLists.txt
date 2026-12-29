@@ -96,11 +96,11 @@ set_target_properties(gpm2x PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_D
 
 enable_testing()
 add_executable(platform_test tests/platform_test.c src/platform/runtime.c src/platform/screen.c src/platform/wing.c
-    src/platform/view.c src/platform/hud.c src/platform/icons.c
-    src/platform/icon_pictures.c src/platform/options.c src/platform/paint.c src/platform/audio.c src/platform/mods.c
+    src/platform/view.c src/platform/hud.c src/platform/messages.c src/platform/card.c src/platform/dialogs.c
+    src/platform/settings_page.c src/platform/options_page.c src/platform/icons.c src/platform/icon_pictures.c src/platform/options.c src/platform/paint.c src/platform/audio.c src/platform/mods.c
     src/platform/network.c src/platform/folder.c src/port/race_pace.c)
 target_include_directories(platform_test PRIVATE src/platform)
-target_link_libraries(platform_test PRIVATE ws2_32 user32 gdi32 winmm)
+target_link_libraries(platform_test PRIVATE ws2_32 user32 gdi32 winmm comdlg32)
 add_test(NAME platform COMMAND platform_test)
 foreach(part sharp smooth)
     add_test(NAME platform_${part} COMMAND platform_test ${part})
@@ -134,4 +134,6 @@ foreach(part functions save race career modern livery)
     add_test(NAME game_${part} COMMAND game_test ${part})
     set_tests_properties(game_${part} PROPERTIES TIMEOUT 60) # a message box waits for ever
 endforeach()
+# Both open windows of the game, and only one window of the desktop is in front.
+set_tests_properties(platform game_functions PROPERTIES RESOURCE_LOCK desktop)
 add_test(NAME import COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests)

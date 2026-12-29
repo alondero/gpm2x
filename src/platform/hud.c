@@ -306,6 +306,12 @@ static void probe_fonts(void)
     }
 }
 
+const char *hud_font_face(void)
+{
+    probe_fonts();
+    return ui_font_face;
+}
+
 static HFONT get_cached_font(int style, int height, int weight, int italic, int width)
 {
     int i;

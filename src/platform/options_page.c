@@ -56,6 +56,16 @@ static SIZE fill_page(HWND page, int unit)
     return size;
 }
 
+void apply_option(enum option which)
+{
+    if (which == OPTION_SCALE) {
+        view_set_scale(option(OPTION_SCALE));
+    } else if (which < OPTION_SKIP_QUIT_QUESTION) {
+        view_options_changed();
+    }
+    audio_options_changed();
+}
+
 static LRESULT CALLBACK page_message(HWND page, UINT message, WPARAM wparam, LPARAM lparam)
 {
     int i = LOWORD(wparam) - FIRST_LIST;
@@ -69,12 +79,7 @@ static LRESULT CALLBACK page_message(HWND page, UINT message, WPARAM wparam, LPA
             if (option_needs_restart(i)) {
                 return 0;
             }
-            if (i == OPTION_SCALE) {
-                view_set_scale(option(OPTION_SCALE));
-            } else if (i < OPTION_SKIP_QUIT_QUESTION) {
-                view_options_changed();
-            }
-            audio_options_changed();
+            apply_option(i);
             SetForegroundWindow(page);
         }
         return 0;
@@ -101,7 +106,7 @@ void show_options_page(int owner)
     SIZE size;
     MSG message;
 
-    if (is_open) {
+    if (is_open || show_settings_page((HWND)owner)) {
         return;
     }
     description.lpfnWndProc = page_message;
