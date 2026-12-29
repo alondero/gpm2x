@@ -17,7 +17,7 @@
 #define VIEWS 8
 #define MAIN 0
 #define SNAP_DISTANCE 14
-#define MOST_PARTS 96 /* of the HUD that change between two pictures; with more, the whole window is drawn */
+#define MOST_PARTS 512 /* of the HUD that wait to be shown; with more, the whole window is drawn */
 
 struct view {
     HWND window;
@@ -36,6 +36,8 @@ struct view {
     DWORD *present_bits;
     int present_w, present_h;
     RECT presented; /* shown, when present_bitmap was drawn */
+    RECT waiting[MOST_PARTS]; /* where the HUD has changed, but the game has not shown its page yet */
+    int waiting_count;
     int tracking_leave;
 };
 
@@ -720,12 +722,36 @@ static void add_part(RECT *parts, int *count, RECT part, const RECT *client)
     parts[(*count)++] = part;
 }
 
-/* Shows a part of the game's picture, and what changed of the HUD since the last time. The race asks for two small parts
- * for each car at each step, so the work has to follow the size of the part and not that of the window. */
+/* Notes where the HUD has changed since the last time. The answer is 0 when the whole window has to be drawn. */
+static int note_changes(struct view *view)
+{
+    RECT changed[MOST_PARTS];
+    int i, k, count = hud_changed_parts(view->window, &view->shown, view->width, view->height, changed, MOST_PARTS);
+
+    if (count < 0) {
+        return 0;
+    }
+    for (i = 0; i < count; i++) {
+        for (k = 0; k < view->waiting_count && !EqualRect(&view->waiting[k], &changed[i]); k++) {
+        }
+        if (k == MOST_PARTS) {
+            return 0;
+        }
+        view->waiting[k] = changed[i];
+        view->waiting_count = max(view->waiting_count, k + 1);
+    }
+    return 1;
+}
+
+/* Shows a part of the game's picture, and the changes of the HUD that touch it. The race asks for two small parts for each
+ * car at each step, so the work has to follow the size of the part and not that of the window.
+ *
+ * Changes elsewhere wait until the game shows their place, as its own pixels do: it may still be drawing there. The lists
+ * that roll, such as the grid, clear the page, draw a button, which shows itself, and write the heading after that. */
 static int present_hd(struct view *view, HDC target, int x, int y, int width, int height)
 {
-    RECT client, blitted, changed[MOST_PARTS], parts[MOST_PARTS + 1];
-    int i, count = 0, changes = -1;
+    RECT client, blitted, common, parts[MOST_PARTS + 1];
+    int i, count = 0, left = 0, whole = 1;
     long long work = 0;
 
     GetClientRect(view->window, &client);
@@ -738,19 +764,27 @@ static int present_hd(struct view *view, HDC target, int x, int y, int width, in
             return 0;
         }
     } else if (x > 0 || y > 0 || x + width < view->width || y + height < view->height) {
-        changes = hud_changed_parts(view->window, &view->shown, view->width, view->height, changed, MOST_PARTS);
+        whole = !note_changes(view);
+    }
+    if (!whole) {
         shown_part(view, x, y, width, height, &blitted);
         add_part(parts, &count, blitted, &client);
+        for (i = 0; i < view->waiting_count; i++) {
+            if (IntersectRect(&common, &view->waiting[i], &blitted)) {
+                add_part(parts, &count, view->waiting[i], &client);
+            } else {
+                view->waiting[left++] = view->waiting[i];
+            }
+        }
+        view->waiting_count = left;
+        for (i = 0; i < count; i++) {
+            work += area_of(&parts[i]);
+        }
     }
-    for (i = 0; i < changes; i++) {
-        add_part(parts, &count, changed[i], &client);
-    }
-    for (i = 0; i < count; i++) {
-        work += area_of(&parts[i]);
-    }
-    if (changes < 0 || work >= area_of(&client)) {
+    if (whole || work >= area_of(&client)) {
         parts[0] = client;
         count = 1;
+        view->waiting_count = 0;
     }
     for (i = 0; i < count; i++) {
         compose(view, target, &client, &parts[i]);
