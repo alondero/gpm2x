@@ -269,6 +269,8 @@ int message_notice(const char *text, const char *title)
     if (!option(OPTION_MODERN_MESSAGES) || view_main_window() == NULL || !IsWindowVisible(view_main_window())) {
         return 0;
     }
+    text = text != NULL ? text : "";
+    title = title != NULL ? title : "";
     /* The same message again, as after a second click on the same button, only stays longer. */
     for (i = 0; i < notice_count + waiting_count; i++) {
         notice = i < notice_count ? notices[i] : waiting[i - notice_count];

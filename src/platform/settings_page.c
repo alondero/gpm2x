@@ -232,7 +232,7 @@ static int neighbour(int key)
         int is_beside = focus < OPTION_COUNT && i < OPTION_COUNT && places[i].column != places[focus].column;
 
         if (key == VK_TAB) {
-            if (!is_beside) {
+            if (i == OPTION_COUNT || (focus < OPTION_COUNT && !is_beside)) { /* from the button to the nearest option */
                 continue;
             }
             way = way < 0 ? -way : way;

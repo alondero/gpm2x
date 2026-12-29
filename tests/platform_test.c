@@ -1772,9 +1772,19 @@ static void check_dialogs(void)
     check(choose(window, 1, "monza", 1, path, title) && asked_to_replace == 1, "and replaced after a yes");
     strcpy(path, "*.gps");
     check(!choose(window, 1, "..\\monza", 2, path, title) && asked_to_replace == 1, "a name with a folder in it is refused");
+    /* Older files on both sides of it in the alphabet */
+    for (scale = 0; scale < 2; scale++) {
+        FILETIME old = {0, 0x01B00000 + scale};
+
+        file = CreateFileA(scale == 0 ? "Adelaide.gps" : "Suzuka.gps", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+        SetFileTime(file, NULL, NULL, &old);
+        CloseHandle(file);
+    }
     strcpy(path, "*.gps");
-    check(choose(window, 0, "", 0, path, title) && files_listed == 1 && lstrcmpiA(path, other) == 0, "the list opens the newest file");
+    check(choose(window, 0, "", 0, path, title) && files_listed == 3 && lstrcmpiA(path, other) == 0, "the list opens the newest file");
     DeleteFileA("Monza.gps");
+    DeleteFileA("Adelaide.gps");
+    DeleteFileA("Suzuka.gps");
     DeleteFileA("notes.txt");
     SetCurrentDirectoryA(kept);
     RemoveDirectoryA(folder);

@@ -598,12 +598,8 @@ struct found_file {
     FILETIME written;
 };
 
-static int __cdecl newest_first(const void *a, const void *b)
-{
-    return -CompareFileTime(&((const struct found_file *)a)->written, &((const struct found_file *)b)->written);
-}
-
-/* The names without their extension, the newest file first. */
+/* The names without their extension, the newest file first. They are sorted here and not with qsort, because that of
+ * runtime.c and the one <stdlib.h> declares do not link together with Visual C++. */
 static void list_files(HWND list, const struct file_choice *choice)
 {
     char pattern[MAX_PATH + 20], line[MAX_PATH + 60], day[40], hour[20];
@@ -628,11 +624,13 @@ static void list_files(HWND list, const struct file_choice *choice)
         }
         files = more;
         *end = 0;
-        snprintf(files[count].name, sizeof(files[count].name), "%s", found.cFileName);
-        files[count++].written = found.ftLastWriteTime;
+        for (i = count++; i > 0 && CompareFileTime(&files[i - 1].written, &found.ftLastWriteTime) < 0; i--) {
+            files[i] = files[i - 1];
+        }
+        snprintf(files[i].name, sizeof(files[i].name), "%s", found.cFileName);
+        files[i].written = found.ftLastWriteTime;
     } while (FindNextFileA(search, &found));
     FindClose(search);
-    qsort(files, count, sizeof(*files), newest_first);
     for (i = 0; i < count; i++) {
         FILETIME local;
         SYSTEMTIME time;

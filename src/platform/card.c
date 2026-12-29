@@ -129,7 +129,9 @@ int card_lay_out_text(HDC dc, const char *text, int left, int top, int width, in
         if (key < length) {
             SetRect(&area, left, y, left + width, y);
             SetTextColor(dc, card_gdi_colour(GOLD));
-            DrawTextA(dc, line, key, &area, DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+            if (is_drawn) {
+                DrawTextA(dc, line, key, &area, DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+            }
             line += key + 1;
             length -= key + 1;
             x += width * 2 / 5;
@@ -195,7 +197,7 @@ void card_register_class(const char *name, WNDPROC procedure, LPCSTR cursor)
 int card_take_page(struct picture *page, const RECT *area)
 {
     HRESULT(WINAPI * flush)(void) = NULL;
-    HMODULE library = LoadLibraryA("dwmapi.dll");
+    HMODULE library;
     HWND game = view_main_window();
     HDC source;
     int is_in_front = card_belongs_to_us(GetForegroundWindow()), i;
@@ -203,6 +205,7 @@ int card_take_page(struct picture *page, const RECT *area)
     if (!card_make_picture(page, area->right - area->left, area->bottom - area->top)) {
         return 0;
     }
+    library = LoadLibraryA("dwmapi.dll");
     if (library != NULL) {
         flush = (void *)GetProcAddress(library, "DwmFlush");
     }
