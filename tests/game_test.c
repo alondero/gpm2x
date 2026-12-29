@@ -77,6 +77,7 @@ void draw_drop_down_button(int control, int line);
 int draw_text();
 void *hud_current_window_handle(void);
 extern int current_window;
+extern int main_framebuffer, main_saved_screen, main_memory_dc, memory_dc, window_handle;
 extern char text_field_text[];
 extern int mouse_x, mouse_y;
 extern unsigned short race_flags;
@@ -874,11 +875,19 @@ static void check_messages(void)
 {
     static const char ini[] = ".\\game_test_messages.ini";
     static struct window kept_entry;
-    int kept_window = main_window, waiting;
+    int kept_window = main_window, kept_current = current_window, kept_handle = window_handle, waiting;
+    int kept_framebuffer = framebuffer, kept_saved = saved_screen, kept_dc = memory_dc;
+    int kept_screen[] = {main_framebuffer, main_saved_screen, main_memory_dc};
     UINT_PTR timer;
     HWND window = CreateWindowExA(0, "STATIC", "", WS_POPUP | WS_VISIBLE, 0, 0, 640, 460, NULL, NULL, NULL, NULL);
 
-    kept_entry = windows[current_window]; /* show_message_box writes the window there */
+    /* A question stores the page in the record of the main window and takes it back from there, with the picture that
+     * belongs to that window. Other tests go on drawing into that picture. */
+    kept_entry = windows[0];
+    current_window = 0;
+    main_framebuffer = framebuffer;
+    main_saved_screen = saved_screen;
+    main_memory_dc = memory_dc;
     SetEnvironmentVariableA("GPM2X_INI", ini);
     DeleteFileA(ini);
     load_options();
@@ -897,7 +906,14 @@ static void check_messages(void)
     SendMessageA(window, WM_NCDESTROY, 0, 0);
     SetWindowLongA(window, GWL_WNDPROC, (LONG)(INT_PTR)DefWindowProcA);
     DestroyWindow(window);
-    windows[current_window] = kept_entry;
+    same(framebuffer, kept_framebuffer, "after a question the game draws into its page again");
+    same(saved_screen == kept_saved && memory_dc == kept_dc, 1, "and has the rest of its screen");
+    windows[0] = kept_entry;
+    current_window = kept_current;
+    window_handle = kept_handle;
+    main_framebuffer = kept_screen[0];
+    main_saved_screen = kept_screen[1];
+    main_memory_dc = kept_screen[2];
     main_window = kept_window;
     DeleteFileA(ini);
 }
