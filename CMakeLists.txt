@@ -83,6 +83,7 @@ target_compile_options(game PRIVATE $<$<COMPILE_LANGUAGE:C>:${game_options}>)
 
 file(GLOB platform_sources CONFIGURE_DEPENDS src/platform/*.c)
 add_library(platform OBJECT ${platform_sources})
+target_compile_options(platform PRIVATE $<IF:$<BOOL:${MSVC}>,/O2,-O2>) # it draws every frame
 if(NOT MSVC)
     target_compile_options(platform PRIVATE -fms-extensions) # for the linker names in src/platform/clang.c
 endif()
