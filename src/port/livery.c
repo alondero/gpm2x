@@ -846,6 +846,7 @@ static unsigned char *build_map(int design, int which)
             unsigned char *out = map + heading * SPRITE_BYTES;
             double fx = heading_x[heading], fy = heading_y[heading];
             double low = 0.0, high = 0.0, most = 0.0;
+            int first = 1;
 
             for (y = 0; y < SPRITE_SIZE; y++) {
                 for (x = 0; x < SPRITE_SIZE; x++) {
@@ -855,14 +856,21 @@ static unsigned char *build_map(int design, int which)
                     }
                     along = (x - 3.5) * fx + (y - 3.5) * fy;
                     across = apart((x - 3.5) * fy - (y - 3.5) * fx);
-                    if (along < low) {
-                        low = along;
-                    }
-                    if (along > high) {
-                        high = along;
-                    }
-                    if (across > most) {
+                    if (first) {
+                        low = high = along;
                         most = across;
+                        first = 0;
+                    }
+                    else {
+                        if (along < low) {
+                            low = along;
+                        }
+                        if (along > high) {
+                            high = along;
+                        }
+                        if (across > most) {
+                            most = across;
+                        }
                     }
                 }
             }
@@ -985,19 +993,19 @@ static void design_scene_table(int livery, unsigned int *out)
 /* A picture was drawn whose paint belongs to a design: every group marks its own pixels. The first group takes the
  * marks of the pixels of no group away, as a picture drawn with one mask does. */
 static void design_drawn(int livery, const unsigned char *picture, const unsigned char *map, int x, int y, int width,
-                         int height, int step, int transparent)
+                         int height, int stride, int step, int transparent)
 {
     const struct livery_design *d = &livery_designs[choices[livery].design];
     int group;
 
     if (map == NULL) {
-        paint_drawn((unsigned char *)framebuffer, x, y, width * step, height * step, 0, picture, width, NULL, step,
+        paint_drawn((unsigned char *)framebuffer, x, y, width * step, height * step, 0, picture, stride, NULL, step,
                     transparent);
         return;
     }
     for (group = 0; group < d->groups; group++) {
         paint_drawn_group((unsigned char *)framebuffer, x, y, width * step, height * step,
-                          models[livery].group_context[group], picture, width, map, group, step, transparent,
+                          models[livery].group_context[group], picture, stride, map, group, step, transparent,
                           group == 0);
     }
 }
@@ -1403,6 +1411,7 @@ void livery_reset_all(void)
     int livery;
 
     for (livery = 0; livery < COUNT; livery++) {
+        choices[livery].design = -1; /* back to the layout and the colours of 1996 */
         livery_reset(livery);
     }
 }
@@ -1607,7 +1616,14 @@ static int livery_context(int livery, int scene)
 void livery_table(int livery, int scene, unsigned int *colours)
 {
     if (active && livery >= 0 && livery < COUNT && colours != NULL) {
-        build_table(livery, scene, colours);
+        if (choices[livery].design >= 0) {
+            /* A design has no table for a picture of the car: its map says which group every pixel is. A scene shows
+             * the groups of 1996 in the groups the design gives them. */
+            design_scene_table(livery, colours);
+        }
+        else {
+            build_table(livery, scene, colours);
+        }
     }
 }
 
@@ -1617,8 +1633,8 @@ void livery_picture_drawn(int livery, int scene, const unsigned char *picture, c
     if (!active || livery < 0 || livery >= COUNT || picture == NULL || width <= 0 || height <= 0 || step < 1) {
         return;
     }
-    if (choices[livery].design >= 0) { /* the mask says which group every pixel of the paint belongs to */
-        design_drawn(livery, picture, mask, x, y, width, height, step, 1);
+    if (choices[livery].design >= 0 && scene == 0) { /* the mask says which group every pixel of the paint belongs to */
+        design_drawn(livery, picture, mask, x, y, width, height, width, step, 1);
         return;
     }
     paint_drawn((unsigned char *)framebuffer, x, y, width * step, height * step, livery_context(livery, scene), picture,
@@ -1742,7 +1758,8 @@ void livery_drawn(const unsigned char *source, int x, int y, int width, int heig
     }
     family = find_picture(source, width, height, &livery, &mask, &which, &heading);
     if (family != LIVERY_FAMILY_NONE && choices[livery].design >= 0 && which >= 0) {
-        design_drawn(livery, source, design_map(choices[livery].design, which, heading), x, y, width, height, 1, 1);
+        design_drawn(livery, source, design_map(choices[livery].design, which, heading), x, y, width, height, width, 1,
+                 1);
         return;
     }
     paint_drawn((unsigned char *)framebuffer, x, y, width, height,
@@ -1917,18 +1934,9 @@ void livery_page_drawn(const char *name, const unsigned char *data, int size, in
     if (family != LIVERY_FAMILY_NONE && choices[livery].design >= 0 && which >= 0) {
         /* a design: every group marks its own pixels of the picture */
         const unsigned char *map = design_map(choices[livery].design, which, 0);
-        int group, groups = livery_designs[choices[livery].design].groups;
 
-        if (map == NULL) {
-            paint_drawn((unsigned char *)framebuffer, x + left, y + top, right - left, bottom - top, 0,
-                        decoded + top * width + left, width, NULL, 1, clip || (flags & 0x20) != 0);
-            return;
-        }
-        for (group = 0; group < groups; group++) {
-            paint_drawn_group((unsigned char *)framebuffer, x + left, y + top, right - left, bottom - top,
-                              models[livery].group_context[group], decoded + top * width + left, width,
-                              map + top * width + left, group, 1, clip || (flags & 0x20) != 0, group == 0);
-        }
+        design_drawn(livery, decoded + top * width + left, map != NULL ? map + top * width + left : NULL, x + left,
+                     y + top, right - left, bottom - top, width, 1, clip || (flags & 0x20) != 0);
         return;
     }
     paint_drawn((unsigned char *)framebuffer, x + left, y + top, right - left, bottom - top,
@@ -2588,6 +2596,12 @@ int livery_read(FILE *file, int first, int *layout)
                 for (k = 0; k < GROUPS; k++) {
                     memcpy(choices[current].target[k], livery_designs[number].colour[k], 3);
                 }
+            }
+            else {
+                /* A design that is not one of them: the rest of this livery is not taken, and it stays as of 1996. */
+                choices[current].design = -1;
+                reset_targets(current);
+                current = -1;
             }
         }
         else if (current >= 0

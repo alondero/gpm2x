@@ -58,7 +58,7 @@ A design is a shape of paint that the pictures of 1996 do not have. It is drawn 
 | Lower body | the lower body, out to the edges |
 | Airbox and wings | the airbox and both wings |
 | Wings apart | the front wing and the rear wing, each in a colour of its own |
-| Nose and wings apart | the nose and the front wing in one colour, the rear wing in another |
+| Nose & wings apart | the nose and the front wing in one colour, the rear wing in another |
 | Nose and airbox | the nose and the airbox |
 
 A design shows in every picture of the car: from above and from the side, on the track in its 16 headings, on the helmet, on the suit of the driver, in the pictures of the race messages and the news, and in their films. A scene shows the car small and at an angle, where no part can be told from another; there a design gives each group of 1996 one of its own groups.
@@ -87,7 +87,7 @@ design 3
 colour 51,103,171 0,40,140
 ```
 
-`name` is optional. `livery` says which of the 13 liveries the pictures come from. A `design` line, which a file of an earlier version does not have, names the design (0 to 11) that is drawn over them; without it the livery has its layout of 1996. Every `colour` line gives the colour a group of paint had and the colour it has now; a group that still has its colour is left out. Import takes the first livery of the file and gives the chosen team that livery, with its design.
+`name` is optional. `livery` says which of the 13 liveries the pictures come from. A `design` line, which a file of an earlier version does not have, names the design (0 to 14) that is drawn over them; without it the livery has its layout of 1996. A `design` line that names no design leaves the livery at its layout of 1996, and the colour lines after it are not taken. Every `colour` line gives the colour a group of paint had and the colour it has now; a group that still has its colour is left out. Import takes the first livery of the file and gives the chosen team that livery, with its design.
 
 ## Saved games
 

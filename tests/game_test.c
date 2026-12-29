@@ -2453,7 +2453,8 @@ static void check_livery(void)
 
     /* The designs: the layouts that are not of 1996, which are drawn over the pictures of a livery. */
     {
-        int design, slot, heading, paint, groups, expected;
+        int design, slot, heading, paint, groups, expected, row, col;
+        unsigned char *scene;
 
         wrong = 0;
         for (design = 0; design < LIVERY_DESIGNS; design++) {
@@ -2463,7 +2464,7 @@ static void check_livery(void)
             slot = design % LIVERY_COUNT;
             if (!livery_set_layout(slot, LIVERY_COUNT + design) || livery_layout(slot) != LIVERY_COUNT + design
                 || !livery_is_custom(slot) || livery_group_count(slot) != d->groups
-                || livery_layout_name(LIVERY_COUNT + design) != d->name) {
+                || strcmp(livery_layout_name(LIVERY_COUNT + design), d->name) != 0) {
                 wrong++;
                 continue;
             }
@@ -2493,15 +2494,20 @@ static void check_livery(void)
                 }
             }
             livery_blank();
-            for (at = 0; at < width * height; at++) {
-                bits[at] = picture[at];
-                if (mask[at] != 0 && picture[at] != 0) {
-                    expected++;
+            for (row = 0; row < height; row++) {
+                for (col = 0; col < width; col++) {
+                    unsigned char byte = picture[row * width + col];
+                    bits[row * PAINT_WIDTH + col] = byte;
+                    if (mask[row * width + col] != 0 && byte != 0) {
+                        expected++;
+                    }
                 }
             }
             livery_picture_drawn(slot, 0, picture, mask, 0, 0, width, height, 1);
-            for (at = 0; at < width * height; at++) {
-                shown[at] = livery_plain(bits[at]);
+            for (row = 0; row < height; row++) {
+                for (col = 0; col < width; col++) {
+                    shown[row * PAINT_WIDTH + col] = livery_plain(bits[row * PAINT_WIDTH + col]);
+                }
             }
             count = paint_present(bits, shown, PAINT_WIDTH, PAINT_HEIGHT, 0, 0, width, height, 0, 0, width, height);
             if (paint < 30000 || groups != 0 || count != expected) {
@@ -2544,7 +2550,37 @@ static void check_livery(void)
         livery_group_colour(2, 1, &red, &green, &blue);
         check(layout == 2 && livery_layout(2) == LIVERY_COUNT + 1 && red == 10 && green == 20 && blue == 30,
               "with its design and its colours");
-        livery_set_layout(2, 2);
+        livery_reset_all();
+        check(livery_layout(2) == 2 && !livery_is_custom(2),
+              "and a reset of every livery puts the design back to the layout of 1996");
+
+        /* A scene shows a design in the groups it gives the groups of 1996. */
+        livery_set_layout(0, LIVERY_COUNT + 4);
+        livery_set_colour(0, 0, target[0], target[1], target[2]);
+        livery_set_colour(0, 1, 30, 200, 40);
+        livery_blank();
+        sprintf(path, "%s\\tvs\\pitsA.pcx", folder);
+        same(load_page_picture(path, 0, 0, 0, 200, 0x34), 1, "a picture of a scene is loaded for a design");
+        mask = livery_scene_mask(LIVERY_FAMILY_PITS, &width, &height);
+        count = mask != NULL ? livery_shown(0, 1, mask, width, 0, 0, width, height - 1, &changed, &wrong) : 0;
+        check(count > 0 && changed > 0 && wrong == 0,
+              "and a design shows in it in the groups it gives the groups of 1996");
+        scene = livery_scene_picture(LIVERY_FAMILY_PITS, 0, &width, &height);
+        mask = livery_scene_mask(LIVERY_FAMILY_PITS, &width, &height);
+        livery_blank();
+        if (scene != NULL && mask != NULL) {
+            for (row = 0; row < height - 1; row++) {
+                memcpy(bits + row * PAINT_WIDTH, scene + row * width, width);
+            }
+            livery_picture_drawn(0, 1, scene, mask, 0, 0, width, height - 1, 1);
+            count = livery_shown(0, 1, mask, width, 0, 0, width, height - 1, &changed, &wrong);
+        }
+        else {
+            count = 0;
+        }
+        check(scene != NULL && mask != NULL && count > 0 && wrong == 0,
+              "and a scene mask is drawn with the groups of the design");
+        free(scene);
         livery_reset_all();
     }
 
@@ -2617,6 +2653,24 @@ static void check_livery(void)
         fclose(file);
     }
     same(livery_custom_count(), 2, "which leaves them as they are as well");
+
+    /* A design line that names no design leaves the livery at its layout of 1996, and its colour lines are not taken. */
+    livery_reset_all();
+    file = fopen(text, "w");
+    if (file != NULL) {
+        fputs("gpm2x-livery 1\nlivery 0\ndesign 99\ncolour 83,131,199 200,30,40\n", file);
+        fclose(file);
+    }
+    file = fopen(text, "r");
+    same(file != NULL ? livery_read(file, 1, &layout) : 0, 1,
+         "a livery whose design is not one of them is read as of 1996");
+    if (file != NULL) {
+        fclose(file);
+    }
+    livery_group_colour(0, 0, &red, &green, &blue);
+    check(layout == 0 && livery_layout(0) == 0 && red == 83 && green == 131 && blue == 199 && !livery_is_custom(0),
+          "and the colour lines after it are not taken");
+    livery_reset_all();
 
     livery_reset_all();
     livery_set_colour(0, 0, 200, 30, 40);

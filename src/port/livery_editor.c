@@ -104,6 +104,7 @@ void restart_timers(void);
 #define LAYOUT_PREV_X 258
 #define LAYOUT_NEXT_X 282
 #define LAYOUT_Y 340
+#define LAYOUT_LABEL_W (PAL_X - 6 - TOP_X) /* the room for the name of the layout, left of the palette */
 
 #define CHIP_X 366
 #define CHIP_Y 256
@@ -406,7 +407,8 @@ static void draw_view(int livery, int view, int heading, int x, int y, int step,
         return;
     }
     put_picture(picture, width, height, x, y, step);
-    livery_picture_drawn(livery, scene, picture, mask, x, y, width, height, step);
+    livery_picture_drawn(livery, livery_layout(livery) < LIVERY_COUNT ? scene : 0, picture, mask, x, y, width, height,
+                         step);
 }
 
 /* The car from above at half its size, as the game draws a picture that large. */
@@ -519,10 +521,13 @@ static void draw_previews(void)
     draw_text((unsigned char *)text, TOP_X, TOP_Y + TOP_H + 8, 0);
     text_colour = WHITE;
     if (livery_layout_name(chosen_layout())[0] != 0) {
-        snprintf(text, sizeof(text), "Layout: %s", livery_layout_name(chosen_layout()));
+        snprintf(text, sizeof(text), "%s", livery_layout_name(chosen_layout()));
     }
     else {
-        snprintf(text, sizeof(text), "Layout %d of %d (1996)", chosen_layout() + 1, LIVERY_COUNT);
+        snprintf(text, sizeof(text), "Layout %d/%d (1996)", chosen_layout() + 1, LIVERY_COUNT);
+    }
+    while (strlen(text) > 1 && text_width(text, 0) > LAYOUT_LABEL_W) {
+        text[strlen(text) - 1] = 0;
     }
     draw_text((unsigned char *)text, TOP_X, TOP_Y + TOP_H + 26, 0);
 }
@@ -660,8 +665,12 @@ static void choose_layout(int wanted)
 
 static void apply_preset(int preset)
 {
-    choose_layout(livery_preset_layout(preset));
-    livery_apply_preset(layout(), preset);
+    int wanted = livery_preset_layout(preset);
+
+    if (wanted >= 0 && wanted < LIVERY_COUNT) {
+        give_layout(wanted); /* a layout of 1996 is another team's livery, which it gives in exchange */
+    }
+    livery_apply_preset(layout(), preset); /* a design takes nobody's, and sets the layout itself */
     group = 0;
 }
 

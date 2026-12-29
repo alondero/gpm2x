@@ -126,7 +126,7 @@ static const struct livery_design livery_designs[LIVERY_DESIGNS] = {
       { { 1, 0.84, ANY_HIGH, ANY_LOW, ANY_HIGH, 0.0 }, { 2, ANY_LOW, 0.115, ANY_LOW, ANY_HIGH, 0.0 },
         { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0 } } },
     /* 13: the nose and the front wing in one colour, the rear wing in another. */
-    { "Nose and wings apart", 3, { { 20, 30, 90 }, { 255, 210, 0 }, { 240, 240, 240 }, { 0, 0, 0 }, { 0, 0, 0 },
+    { "Nose & wings apart", 3, { { 20, 30, 90 }, { 255, 210, 0 }, { 240, 240, 240 }, { 0, 0, 0 }, { 0, 0, 0 },
                                    { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } },
       { 0, 1, 2, 2, 2, 2, 2, 2 }, 2,
       { { 1, 0.58, ANY_HIGH, ANY_LOW, ANY_HIGH, 0.0 }, { 2, ANY_LOW, 0.115, ANY_LOW, ANY_HIGH, 0.0 },

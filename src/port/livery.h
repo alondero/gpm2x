@@ -70,6 +70,9 @@ int livery_group_share(int livery, int group); /* parts per thousand of the pain
 int livery_group_colour(int livery, int group, int *red, int *green, int *blue);   /* what the player chose */
 int livery_group_original(int livery, int group, int *red, int *green, int *blue); /* the colour of 1996 */
 int livery_set_colour(int livery, int group, int red, int green, int blue);
+/* livery_reset puts the colours of a livery back to what they were before the player changed them: a layout of 1996
+ * its colours of 1996, a design the colours it comes with. The layout stays as it is. livery_reset_all puts every
+ * livery back to its layout and colours of 1996. */
 void livery_reset(int livery);
 void livery_reset_all(void);
 int livery_is_custom(int livery);
@@ -92,10 +95,15 @@ const unsigned char *livery_view(int view, int livery, int heading, int *width, 
 const unsigned char *livery_scene_mask(enum livery_family family, int *width, int *height);
 /* The picture of a scene as livery.c reads it, which the caller frees. */
 unsigned char *livery_scene_picture(enum livery_family family, int livery, int *width, int *height);
-/* The colours that a livery is drawn with: 256 of 0x00RRGGBB. With scene set, every colour belongs to its nearest group. */
+/* The colours that a livery is drawn with: 256 of 0x00RRGGBB. With scene set, every colour belongs to its nearest group.
+ * With a design, the table is that of a scene: every colour takes the group that the design gives the groups of 1996;
+ * a picture of the car with the groups of a design is drawn by livery_picture_drawn() from the map of livery_view(). */
 void livery_table(int livery, int scene, unsigned int *colours);
 /* The editor has drawn a picture of a livery into the framebuffer at (x, y), every pixel of it step times as large
- * (width by height is the picture itself, 0 is see-through); mask says where its paint is, or NULL for all of it. */
+ * (width by height is the picture itself, 0 is see-through); mask says where its paint is, or NULL for all of it.
+ * With a design the mask is the map of livery_view() (group + 1), which is drawn group by group; with scene set it is
+ * instead the binary mask of a scene (livery_scene_mask()), drawn in the scene colours of the design. For a layout of
+ * 1996, scene chooses the colours of a scene. */
 void livery_picture_drawn(int livery, int scene, const unsigned char *picture, const unsigned char *mask, int x, int y,
                           int width, int height, int step);
 /* The layout and the colours of every livery, LIVERY_STATE bytes, to put back what a cancel must undo. */
