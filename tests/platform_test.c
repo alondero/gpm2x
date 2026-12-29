@@ -705,6 +705,49 @@ static void check_parts_without_hud(HWND window)
     DeleteDC(parts);
 }
 
+static int same_strip(HWND window, const DWORD *before, int top, int bottom)
+{
+    int width, height;
+    const DWORD *bits;
+
+    GdiFlush();
+    bits = view_test_present_bits(window, &width, &height);
+    return bits != NULL && memcmp(before + top * 700, bits + top * 700, (size_t)(bottom - top) * 700 * sizeof(DWORD)) == 0;
+}
+
+/* The lists that roll, such as the grid before a race: each step brings the saved page back, writes the rows, draws the
+ * button, which shows itself, writes the heading and only then shows the heading and the rows. */
+static void check_unfinished_page(HWND window, HDC target, HDC source, DWORD *before)
+{
+    int step, i, width, height, heading = 1, rows = 1, finished = 1;
+
+    hud_clear(window);
+    hud_save_screen(window);
+    for (step = 0; step < 3; step++) {
+        hud_restore_screen(window);
+        for (i = 0; i < 60; i++) { /* more texts than MOST_PARTS in old and new together */
+            hud_add_text(window, "Montermini", 60 + i % 6 * 80, 90 + i / 6 * 24 - step * 4, 60, 9, 11, -1);
+        }
+        GdiFlush();
+        if (step > 0) {
+            memcpy(before, view_test_present_bits(window, &width, &height), 700 * 560 * sizeof(DWORD));
+        }
+        hud_add_glass_button(window, 540, 409, 90, 26, step % 2, 0, 0, "OK", 580, 417, 11, 0, 0, 1);
+        view_blit(target, 540, 409, 100, 51, source, 540, 409, 100, 51);
+        if (step > 0) {
+            heading &= same_strip(window, before, 0, 90);
+            rows &= same_strip(window, before, 90, 440);
+        }
+        hud_add_text(window, "GRID FOR MELBOURNE", 19, 25, 200, 9, 11, -1);
+        view_blit(target, 19, 25, 590, 30, source, 19, 25, 590, 30);
+        view_blit(target, 50, 60, 590, 300, source, 50, 60, 590, 300);
+        finished &= same_as_whole_repaint(window, before);
+    }
+    check(heading, "a button that shows itself leaves the heading, which the game has yet to write again");
+    check(rows, "and the rows, which the game has yet to show");
+    check(finished, "and the page is complete when the game has shown its areas");
+}
+
 /* In qualifying every car asks for two small pictures at each step. */
 static void check_small_pictures(int smooth)
 {
@@ -801,6 +844,10 @@ static void check_small_pictures(int smooth)
         int x = rand() % 620, y = rand() % 440;
         change_hud(window, i);
         view_blit(target, x, y, 20, 20, source, (x + i) % 620, (y + i) % 440, 20, 20);
+        /* A change elsewhere comes with its own area. */
+        BitBlt(source, x, y, 20, 20, source, (x + i) % 620, (y + i) % 440, SRCCOPY);
+        view_blit(target, 0, 0, 640, 200, source, 0, 0, 640, 200);
+        view_blit(target, 0, 200, 640, 260, source, 0, 200, 640, 260);
         if (!same_as_whole_repaint(window, before)) {
             wrong = i;
         }
@@ -808,7 +855,8 @@ static void check_small_pictures(int smooth)
     if (wrong >= 0) {
         printf("step %d (kind %d) differs\n", wrong, wrong % 19);
     }
-    check(wrong < 0, "a small picture also shows every change of the HUD elsewhere");
+    check(wrong < 0, "areas that together are the page show every change of the HUD");
+    check_unfinished_page(window, target, source, before);
     check_parts_without_hud(window);
     SelectObject(source, old);
     DeleteObject(bitmap);
