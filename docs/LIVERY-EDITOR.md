@@ -7,14 +7,14 @@ With `game.livery_editor=1`, the default, **Select Car Colours** on the page of 
 - **Teams.** The 13 teams of the new game are listed at the left, each with its car as the track shows it. Click a team to design its car.
 - **Presets.** Below the teams are liveries of the seasons since 1996, five to a page; the arrows turn the pages. A click gives the chosen team that livery.
 - **Views.** The car from above and from the side, the helmet of the team's drivers, and the car on the track in its 16 headings.
-- **Layout.** The arrows under the car from above change the shape of the paint. There are 13 layouts, the ones of 1996. A team that takes the layout of another team gives it its own in exchange.
+- **Layout.** The arrows under the car from above change the shape of the paint: the 13 layouts of 1996, whose paint is that of the pictures of a livery, and the 15 designs below, which are drawn over the pictures of the team's own livery. A team that takes a layout of 1996 from another team gives it its own in exchange; a design takes nobody's.
 - **Paint.** A layout has up to eight groups of paint colours, the largest first. The chips show them; click one to choose which part of the car you colour. The line below says how much of the car it covers.
 - **Colours.** Click one of the 256 colours of the game's pictures, or any colour: the strip chooses the hue, the square beside it the strength and the brightness.
-- **Reset** gives the layout its colours of 1996 back. **Export** writes the livery of the chosen team to a `.liv` file, **Import** reads one. **OK** keeps the liveries, **Cancel** puts back what was there when the editor opened.
+- **Reset** gives the layout its colours of 1996 back, and a design the colours it comes with. **Export** writes the livery of the chosen team to a `.liv` file, **Import** reads one. **OK** keeps the liveries, **Cancel** puts back what was there when the editor opened.
 
 R, E and I are the keys for Reset, Export and Import, Ctrl+Enter for OK and Ctrl+Esc for Cancel.
 
-A preset is a layout of 1996 in the colours of a real car. The 40 of them were put together from memory of the seasons, so they are near the real ones, and they carry no sponsors:
+A preset is a layout in the colours of a real car: a layout of 1996 with its paint groups recoloured, or one of the designs with the colours of the real car. The 40 of them were put together from memory of the seasons, so they are near the real ones, and they carry no sponsors:
 
 | Year | Liveries |
 |---|---|
@@ -39,6 +39,30 @@ A preset is a layout of 1996 in the colours of a real car. The 40 of them were p
 | 2023 | Williams FW45 |
 | 2024 | Sauber C44, VCARB 01, McLaren MCL39 |
 
+## The designs
+
+A design is a shape of paint that the pictures of 1996 do not have. It is drawn over the pictures of the team's own livery, which keeps the shading, the tyres and the shadows, and it is had in any colours. There are 15 of them, in `src/port/livery_designs.h`:
+
+| Design | What it colours besides the body |
+|---|---|
+| Plain | nothing: one colour over the whole car |
+| Wings | the front wing and the rear wing |
+| Nose and wings | the nose, the front wing and the rear wing |
+| Nose | the nose alone |
+| Spine stripe | a stripe along the spine, from the rear wing to the nose tip |
+| Sidepods | the sidepods |
+| Sweep | a band that runs from the rear of the spine to the front corners |
+| Two-tone | the front half of the car |
+| Engine cover | the engine cover |
+| Stripes | two stripes along the body |
+| Lower body | the lower body, out to the edges |
+| Airbox and wings | the airbox and both wings |
+| Wings apart | the front wing and the rear wing, each in a colour of its own |
+| Nose & wings apart | the nose and the front wing in one colour, the rear wing in another |
+| Nose and airbox | the nose and the airbox |
+
+A design shows in every picture of the car: from above and from the side, on the track in its 16 headings, on the helmet, on the suit of the driver, in the pictures of the race messages and the news, and in their films. A scene shows the car small and at an angle, where no part can be told from another; there a design gives each group of 1996 one of its own groups.
+
 ## In the game
 
 The liveries of all 13 teams show wherever the game draws a car of a team:
@@ -59,10 +83,11 @@ A `.liv` file is text:
 gpm2x-livery 1
 name Williams FW19
 livery 1
+design 3
 colour 51,103,171 0,40,140
 ```
 
-`name` is optional. `livery` says which of the 13 layouts it is. Every `colour` line gives the colour a group of paint had in 1996 and the colour it has now; a group that still has its colour of 1996 is left out. Import takes the first livery of the file and gives the chosen team its layout.
+`name` is optional. `livery` says which of the 13 liveries the pictures come from. A `design` line, which a file of an earlier version does not have, names the design (0 to 14) that is drawn over them; without it the livery has its layout of 1996. A `design` line that names no design leaves the livery at its layout of 1996, and the colour lines after it are not taken. Every `colour` line gives the colour a group of paint had and the colour it has now; a group that still has its colour is left out. Import takes the first livery of the file and gives the chosen team that livery, with its design.
 
 ## Saved games
 
@@ -73,6 +98,8 @@ A saved game keeps its liveries in a file of the same name beside it, with `.liv
 The game draws into framebuffers of one byte a pixel, and every picture of a car takes its colours from the same 256. The paint layer (`src/platform/paint.h`) marks the pixels of such a picture as it is drawn and shows them in the colours of the livery when the window is painted, in true colour.
 
 The paint of a picture is found from the pictures of the player's own game, with no data of gpm2x: where the 13 liveries of 1996 differ, and in a scene, a car in front of a track or a crowd, where they differ a lot. The paint of the car from above falls into the groups of like colours that the editor shows. Each colour of a group is drawn as bright or as dark as it was beside the colour of 1996.
+
+A design is rules, not pictures. Each of them says in a few rules which group a point of the paint belongs to, by where it lies on the car: `u` runs along the car, from 0 at the rear wing to 1 at the nose tip, and `w` across it, from 0 at the spine to 1 at the outer edge, which in the side view is from the top of the car to the floor. livery.c takes the frame of every picture from its own paint, so that a design holds for any pictures of the game, and gives every group a context of its own: each colour of the palette takes the colour of its group, as bright or as dark as it was beside the colour of 1996 it belongs to. The frames of the sprites of the track come from the way their 16 headings look, which the course of a track gives as 90 degrees plus 22.5 degrees a heading.
 
 The films of the race messages have a palette of their own. `src/port/livery.c` decodes the film of the race message beside the same film with another livery on the car, as the game does, and marks the pixels that differ in colour. Each colour of the film's palette belongs to the group whose colour of 1996 is nearest and is shown as bright or as dark as it was beside it. A film that shows no livery of the player is played as it is, and so is one whose frames gpm2x does not decode to the picture the game drew.
 

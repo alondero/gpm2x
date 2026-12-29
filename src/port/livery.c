@@ -17,6 +17,7 @@
 #include "../platform/options.h"
 #include "../platform/paint.h"
 #include "livery.h"
+#include "livery_designs.h"
 #include "livery_presets.h"
 
 extern unsigned int framebuffer;
@@ -67,6 +68,7 @@ struct model {
     unsigned char scene[256];
     unsigned char target[GROUPS][3];
     int context[2]; /* paint contexts: 0 for clean pictures, 1 for scenes */
+    int group_context[GROUPS]; /* one for every group of a design, which is drawn over the clean pictures */
 };
 
 struct described {
@@ -92,6 +94,29 @@ struct scene {
 };
 
 static struct model models[COUNT];
+
+/* What every livery drives: the layout of 1996, which its pictures have, or a design with the colours of its own. */
+struct choice {
+    int design;                      /* -1 for the layout of 1996 */
+    unsigned char target[GROUPS][3]; /* the colours that the groups of the design have */
+};
+
+static struct choice choices[COUNT];
+
+/* The pictures that a design is drawn over, each with a map that says which group every pixel of its paint belongs
+ * to (0 for none, else the group + 1). A map is made when it is first asked for. */
+enum { MAP_TOP, MAP_SCARS, MAP_SUIT, MAP_SIDE, MAP_SPRITE_A, MAP_SPRITE_B, MAP_FRONT, MAP_COUNT };
+
+static unsigned char *maps[LIVERY_DESIGNS][MAP_COUNT];
+static int shares[LIVERY_DESIGNS][GROUPS]; /* parts per thousand of the paint of the car from above */
+static int shares_known[LIVERY_DESIGNS];
+
+/* Which way the car of a sprite of the track drives, for its 16 headings: x to the right and y down. The course of a
+ * track gives the heading of a car as 90 degrees plus 22.5 degrees a heading, and the sprite looks that way. */
+static const double heading_x[HEADINGS] = { 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268,
+                                            0.0, 0.38268, 0.70711, 0.92388, 1.0, 0.92388, 0.70711, 0.38268 };
+static const double heading_y[HEADINGS] = { 1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388,
+                                            -1.0, -0.92388, -0.70711, -0.38268, 0.0, 0.38268, 0.70711, 0.92388 };
 static struct described described[256];
 static struct trial trials[256]; /* a layout can have many groups before the small ones are merged away */
 static unsigned char palette[256][3];
@@ -720,6 +745,271 @@ static void build_table(int livery, int scene, unsigned int *out)
     }
 }
 
+/* ---- the designs, the layouts that are not of 1996 ---- */
+
+/* Which group of a design a point of the paint belongs to: the first rule that holds, or the body. */
+static int design_group(const struct livery_design *d, double u, double w)
+{
+    int i;
+
+    for (i = 0; i < d->rules; i++) {
+        const struct livery_rule *r = &d->rule[i];
+        double along = u + r->slope * w;
+
+        if (along >= r->u0 && along < r->u1 && w >= r->w0 && w < r->w1) {
+            return r->group;
+        }
+    }
+    return 0;
+}
+
+struct paint_box {
+    int x0, y0, x1, y1;
+};
+
+/* Where the paint of a picture begins and ends, which is the frame of the car in it. */
+static void find_box(const unsigned char *mask, int width, int height, struct paint_box *box)
+{
+    int x, y, at = 0;
+
+    box->x0 = width;
+    box->y0 = height;
+    box->x1 = -1;
+    box->y1 = -1;
+    for (y = 0; y < height; y++) {
+        for (x = 0; x < width; x++, at++) {
+            if (mask[at]) {
+                if (x < box->x0) {
+                    box->x0 = x;
+                }
+                if (x > box->x1) {
+                    box->x1 = x;
+                }
+                if (y < box->y0) {
+                    box->y0 = y;
+                }
+                if (y > box->y1) {
+                    box->y1 = y;
+                }
+            }
+        }
+    }
+}
+
+/* The map of a design for a family of pictures: which group every pixel of their paint belongs to. */
+static unsigned char *build_map(int design, int which)
+{
+    const struct livery_design *d = &livery_designs[design];
+    const unsigned char *mask;
+    unsigned char *map;
+    struct paint_box box;
+    int width, height, x, y, at, heading;
+
+    switch (which) {
+    case MAP_TOP:
+        mask = mask_top;
+        width = TOP_WIDTH;
+        height = TOP_HEIGHT;
+        break;
+    case MAP_SCARS:
+        mask = mask_scars;
+        width = SCARS_WIDTH;
+        height = SCARS_HEIGHT;
+        break;
+    case MAP_SUIT:
+        mask = mask_suit;
+        width = SUIT_WIDTH;
+        height = SUIT_HEIGHT;
+        break;
+    case MAP_SIDE:
+        mask = mask_side;
+        width = SIDE_WIDTH;
+        height = SIDE_HEIGHT;
+        break;
+    case MAP_FRONT:
+        mask = mask_front;
+        width = height = FRONT_SIZE;
+        break;
+    default:
+        mask = mask_sprite[which == MAP_SPRITE_B];
+        width = SPRITE_SIZE;
+        height = HEADINGS * SPRITE_SIZE;
+        break;
+    }
+    if (mask == NULL || (map = pixels(width * height)) == NULL) {
+        return NULL;
+    }
+    if (which == MAP_SPRITE_A || which == MAP_SPRITE_B) {
+        /* A sprite looks along its heading: u is how far along that way the pixel lies, w how far beside it. */
+        for (heading = 0; heading < HEADINGS; heading++) {
+            const unsigned char *part = mask + heading * SPRITE_BYTES;
+            unsigned char *out = map + heading * SPRITE_BYTES;
+            double fx = heading_x[heading], fy = heading_y[heading];
+            double low = 0.0, high = 0.0, most = 0.0;
+            int first = 1;
+
+            for (y = 0; y < SPRITE_SIZE; y++) {
+                for (x = 0; x < SPRITE_SIZE; x++) {
+                    double along, across;
+                    if (!part[y * SPRITE_SIZE + x]) {
+                        continue;
+                    }
+                    along = (x - 3.5) * fx + (y - 3.5) * fy;
+                    across = apart((x - 3.5) * fy - (y - 3.5) * fx);
+                    if (first) {
+                        low = high = along;
+                        most = across;
+                        first = 0;
+                    }
+                    else {
+                        if (along < low) {
+                            low = along;
+                        }
+                        if (along > high) {
+                            high = along;
+                        }
+                        if (across > most) {
+                            most = across;
+                        }
+                    }
+                }
+            }
+            for (y = 0; y < SPRITE_SIZE; y++) {
+                for (x = 0; x < SPRITE_SIZE; x++) {
+                    double along, across;
+                    if (!part[y * SPRITE_SIZE + x]) {
+                        continue;
+                    }
+                    along = (x - 3.5) * fx + (y - 3.5) * fy;
+                    across = apart((x - 3.5) * fy - (y - 3.5) * fx);
+                    out[y * SPRITE_SIZE + x] = (unsigned char)(design_group(d, high > low ? (along - low) / (high - low) : 0.5,
+                                                                           most > 0.0 ? across / most : 0.0) + 1);
+                }
+            }
+        }
+    }
+    else {
+        find_box(mask, width, height, &box);
+        for (y = 0, at = 0; y < height; y++) {
+            for (x = 0; x < width; x++, at++) {
+                double u, w;
+
+                if (!mask[at]) {
+                    continue;
+                }
+                if (which == MAP_SIDE) { /* the side of the car: u along it, w from the top of the car to the floor */
+                    u = box.x1 > box.x0 ? (double)(x - box.x0) / (box.x1 - box.x0) : 0.5;
+                    w = box.y1 > box.y0 ? (double)(y - box.y0) / (box.y1 - box.y0) : 0.5;
+                }
+                else { /* from above, the suit and the helmet: u down the picture, w from the spine outwards */
+                    u = box.y1 > box.y0 ? (double)(y - box.y0) / (box.y1 - box.y0) : 0.5;
+                    w = box.x1 > box.x0 ? apart(x - (box.x0 + box.x1) / 2.0) / ((box.x1 - box.x0) / 2.0) : 0.0;
+                }
+                map[at] = (unsigned char)(design_group(d, u, w) + 1);
+            }
+        }
+    }
+    return map;
+}
+
+static const unsigned char *design_map(int design, int which, int heading)
+{
+    if (maps[design][which] == NULL) {
+        maps[design][which] = build_map(design, which);
+    }
+    if (maps[design][which] == NULL) {
+        return NULL;
+    }
+    return which == MAP_SPRITE_A || which == MAP_SPRITE_B ? maps[design][which] + heading * SPRITE_BYTES
+                                                          : maps[design][which];
+}
+
+/* How much of the paint of the car from above every group of a design has. */
+static void design_shares(int design)
+{
+    const unsigned char *map;
+    int counts[GROUPS], at, group, total = 0;
+
+    if (shares_known[design]) {
+        return;
+    }
+    memset(counts, 0, sizeof(counts));
+    if ((map = design_map(design, MAP_TOP, 0)) != NULL) {
+        for (at = 0; at < TOP_WIDTH * TOP_HEIGHT; at++) {
+            if (map[at] != 0 && map[at] <= GROUPS) {
+                counts[map[at] - 1]++;
+                total++;
+            }
+        }
+    }
+    for (group = 0; group < GROUPS; group++) {
+        shares[design][group] = total > 0 ? counts[group] * 1000 / total : 0;
+    }
+    shares_known[design] = 1;
+}
+
+/* The colours that a design shows one of its groups in: every colour of the palette takes the colour of the group, as
+ * bright or as dark as it was beside the colour of 1996 of the group it belongs to. */
+static void design_table(int livery, int group, unsigned int *out)
+{
+    const struct model *m = &models[livery];
+    const unsigned char *target = choices[livery].target[group];
+    int index;
+
+    for (index = 0; index < 256; index++) {
+        const unsigned char *rgb = palette[index];
+        out[index] = paint_colour(rgb[0], rgb[1], rgb[2]);
+        if (index != 0 && m->scene[index] != 0) {
+            const unsigned char *reference = palette[m->groups[m->scene[index] - 1].colour];
+            unsigned char shown[3];
+            recolour(rgb, reference, target, shown);
+            out[index] = paint_colour(shown[0], shown[1], shown[2]);
+        }
+    }
+}
+
+/* The colours that a design shows a scene in: every colour takes the colour of the group that the design gives to
+ * the group of 1996 it belongs to. */
+static void design_scene_table(int livery, unsigned int *out)
+{
+    const struct model *m = &models[livery];
+    const struct livery_design *d = &livery_designs[choices[livery].design];
+    int index;
+
+    for (index = 0; index < 256; index++) {
+        const unsigned char *rgb = palette[index];
+        out[index] = paint_colour(rgb[0], rgb[1], rgb[2]);
+        if (index != 0 && m->scene[index] != 0) {
+            int base = m->scene[index] - 1;
+            int group = d->scene[base] < d->groups ? d->scene[base] : 0;
+            const unsigned char *reference = palette[m->groups[base].colour];
+            unsigned char shown[3];
+            recolour(rgb, reference, choices[livery].target[group], shown);
+            out[index] = paint_colour(shown[0], shown[1], shown[2]);
+        }
+    }
+}
+
+/* A picture was drawn whose paint belongs to a design: every group marks its own pixels. The first group takes the
+ * marks of the pixels of no group away, as a picture drawn with one mask does. */
+static void design_drawn(int livery, const unsigned char *picture, const unsigned char *map, int x, int y, int width,
+                         int height, int stride, int step, int transparent)
+{
+    const struct livery_design *d = &livery_designs[choices[livery].design];
+    int group;
+
+    if (map == NULL) {
+        paint_drawn((unsigned char *)framebuffer, x, y, width * step, height * step, 0, picture, stride, NULL, step,
+                    transparent);
+        return;
+    }
+    for (group = 0; group < d->groups; group++) {
+        paint_drawn_group((unsigned char *)framebuffer, x, y, width * step, height * step,
+                          models[livery].group_context[group], picture, stride, map, group, step, transparent,
+                          group == 0);
+    }
+}
+
 static void reset_targets(int livery)
 {
     struct model *m = &models[livery];
@@ -733,8 +1023,48 @@ static void reset_targets(int livery)
 /* Brings the paint contexts of a layout in line with its colours. */
 static void refresh(int livery)
 {
-    int scene;
+    struct model *m = &models[livery];
+    int scene, group;
 
+    if (choices[livery].design >= 0) {
+        /* A design is drawn over the pictures of the livery: one context for every group of its paint, and one for
+         * the scenes, which show the groups of 1996 in the colours of the design. */
+        unsigned int colours[256];
+
+        for (group = 0; group < GROUPS; group++) {
+            if (group < livery_designs[choices[livery].design].groups) {
+                design_table(livery, group, colours);
+                if (m->group_context[group] == 0) {
+                    m->group_context[group] = paint_context_open(colours);
+                }
+                else {
+                    paint_context_set(m->group_context[group], colours);
+                }
+            }
+            else if (m->group_context[group] != 0) {
+                paint_context_close(m->group_context[group]);
+                m->group_context[group] = 0;
+            }
+        }
+        design_scene_table(livery, colours);
+        if (m->context[1] == 0) {
+            m->context[1] = paint_context_open(colours);
+        }
+        else {
+            paint_context_set(m->context[1], colours);
+        }
+        if (m->context[0] != 0) {
+            paint_context_close(m->context[0]);
+            m->context[0] = 0;
+        }
+        return;
+    }
+    for (group = 0; group < GROUPS; group++) {
+        if (m->group_context[group] != 0) {
+            paint_context_close(m->group_context[group]);
+            m->group_context[group] = 0;
+        }
+    }
     for (scene = 0; scene < 2; scene++) {
         if (livery_is_custom(livery)) {
             unsigned int colours[256];
@@ -755,7 +1085,7 @@ static void refresh(int livery)
 
 void livery_close(void)
 {
-    int livery, k;
+    int livery, k, design;
 
     livery_movie_stop();
     for (livery = 0; livery < COUNT; livery++) {
@@ -768,7 +1098,21 @@ void livery_close(void)
                 paint_context_close(models[livery].context[k]);
             }
         }
+        for (k = 0; k < GROUPS; k++) {
+            if (models[livery].group_context[k] != 0) {
+                paint_context_close(models[livery].group_context[k]);
+            }
+        }
         memset(&models[livery], 0, sizeof(models[livery]));
+        memset(&choices[livery], 0, sizeof(choices[livery]));
+        choices[livery].design = -1;
+    }
+    for (design = 0; design < LIVERY_DESIGNS; design++) {
+        for (k = 0; k < MAP_COUNT; k++) {
+            free(maps[design][k]);
+            maps[design][k] = NULL;
+        }
+        shares_known[design] = 0;
     }
     for (k = 0; k < 2; k++) {
         free(sprites[k]);
@@ -801,6 +1145,10 @@ int livery_open(void)
     }
     if (!option(OPTION_LIVERY_EDITOR) || (decoded = pixels(MOST)) == NULL) {
         return 0;
+    }
+    for (livery = 0; livery < COUNT; livery++) {
+        memset(&choices[livery], 0, sizeof(choices[livery]));
+        choices[livery].design = -1;
     }
 
     family = read_family("cars\\carovr%d.pcx", 0, &width, &height);
@@ -901,21 +1249,63 @@ int livery_active(void)
     return active;
 }
 
+/* How many groups of paint the layout of a livery has. */
+static int layout_groups(int livery)
+{
+    return choices[livery].design < 0 ? models[livery].group_count : livery_designs[choices[livery].design].groups;
+}
+
+int livery_layout(int livery)
+{
+    if (!active || livery < 0 || livery >= COUNT) {
+        return -1;
+    }
+    return choices[livery].design < 0 ? livery : COUNT + choices[livery].design;
+}
+
+int livery_set_layout(int livery, int layout)
+{
+    int group;
+
+    if (!active || livery < 0 || livery >= COUNT || layout < 0 || layout >= LIVERY_LAYOUTS) {
+        return 0;
+    }
+    if (layout < COUNT) {
+        choices[livery].design = -1; /* the layout of 1996, which the pictures of this livery have */
+    }
+    else {
+        choices[livery].design = layout - COUNT;
+        for (group = 0; group < GROUPS; group++) {
+            memcpy(choices[livery].target[group], livery_designs[choices[livery].design].colour[group], 3);
+        }
+    }
+    refresh(livery);
+    return 1;
+}
+
+const char *livery_layout_name(int layout)
+{
+    return layout >= COUNT && layout < LIVERY_LAYOUTS ? livery_designs[layout - COUNT].name : "";
+}
+
 int livery_group_count(int livery)
 {
-    return active && livery >= 0 && livery < COUNT ? models[livery].group_count : 0;
+    return active && livery >= 0 && livery < COUNT ? layout_groups(livery) : 0;
 }
 
 int livery_group_share(int livery, int group)
 {
     const struct model *m;
 
-    if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= models[livery].group_count
-        || models[livery].total <= 0) {
+    if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= layout_groups(livery)) {
         return 0;
     }
+    if (choices[livery].design >= 0) {
+        design_shares(choices[livery].design);
+        return shares[choices[livery].design][group];
+    }
     m = &models[livery];
-    return m->groups[group].count * 1000 / m->total;
+    return m->total > 0 ? m->groups[group].count * 1000 / m->total : 0;
 }
 
 static int group_colour(const unsigned char *rgb, int *red, int *green, int *blue)
@@ -934,16 +1324,20 @@ static int group_colour(const unsigned char *rgb, int *red, int *green, int *blu
 
 int livery_group_colour(int livery, int group, int *red, int *green, int *blue)
 {
-    if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= models[livery].group_count) {
+    if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= layout_groups(livery)) {
         return 0;
     }
-    return group_colour(models[livery].target[group], red, green, blue);
+    return group_colour(choices[livery].design < 0 ? models[livery].target[group] : choices[livery].target[group], red,
+                        green, blue);
 }
 
 int livery_group_original(int livery, int group, int *red, int *green, int *blue)
 {
-    if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= models[livery].group_count) {
+    if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= layout_groups(livery)) {
         return 0;
+    }
+    if (choices[livery].design >= 0) {
+        return group_colour(livery_designs[choices[livery].design].colour[group], red, green, blue);
     }
     return group_colour(palette[models[livery].groups[group].colour], red, green, blue);
 }
@@ -955,6 +1349,9 @@ int livery_is_custom(int livery)
 
     if (!active || livery < 0 || livery >= COUNT) {
         return 0;
+    }
+    if (choices[livery].design >= 0) {
+        return 1; /* a design is never the livery of 1996 */
     }
     m = &models[livery];
     for (group = 0; group < m->group_count; group++) {
@@ -977,23 +1374,36 @@ int livery_custom_count(void)
 
 int livery_set_colour(int livery, int group, int red, int green, int blue)
 {
-    if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= models[livery].group_count
+    unsigned char *target;
+
+    if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= layout_groups(livery)
         || red < 0 || red > 255 || green < 0 || green > 255 || blue < 0 || blue > 255) {
         return 0;
     }
-    models[livery].target[group][0] = (unsigned char)red;
-    models[livery].target[group][1] = (unsigned char)green;
-    models[livery].target[group][2] = (unsigned char)blue;
+    target = choices[livery].design < 0 ? models[livery].target[group] : choices[livery].target[group];
+    target[0] = (unsigned char)red;
+    target[1] = (unsigned char)green;
+    target[2] = (unsigned char)blue;
     refresh(livery);
     return 1;
 }
 
 void livery_reset(int livery)
 {
-    if (active && livery >= 0 && livery < COUNT) {
-        reset_targets(livery);
-        refresh(livery);
+    int group;
+
+    if (!active || livery < 0 || livery >= COUNT) {
+        return;
     }
+    if (choices[livery].design >= 0) {
+        for (group = 0; group < GROUPS; group++) {
+            memcpy(choices[livery].target[group], livery_designs[choices[livery].design].colour[group], 3);
+        }
+    }
+    else {
+        reset_targets(livery);
+    }
+    refresh(livery);
 }
 
 void livery_reset_all(void)
@@ -1001,6 +1411,7 @@ void livery_reset_all(void)
     int livery;
 
     for (livery = 0; livery < COUNT; livery++) {
+        choices[livery].design = -1; /* back to the layout and the colours of 1996 */
         livery_reset(livery);
     }
 }
@@ -1042,14 +1453,16 @@ int livery_preset_layout(int preset)
     return preset >= 0 && preset < LIVERY_PRESETS ? livery_presets[preset].layout : -1;
 }
 
-/* A group takes the colour that goes with the 1996 colour nearest to `from`. */
+/* A group takes the colour that goes with the colour nearest to `from`, which is the one of 1996 that the group
+ * has, or the one that a design gives it. */
 static int set_from_pair(int livery, const unsigned char *from, const unsigned char *to)
 {
     struct model *m = &models[livery];
     int group, best = -1, best_distance = 91;
 
-    for (group = 0; group < m->group_count; group++) {
-        const unsigned char *reference = palette[m->groups[group].colour];
+    for (group = 0; group < layout_groups(livery); group++) {
+        const unsigned char *reference = choices[livery].design < 0
+            ? palette[m->groups[group].colour] : livery_designs[choices[livery].design].colour[group];
         int distance = absolute(reference[0] - from[0]) + absolute(reference[1] - from[1]) + absolute(reference[2] - from[2]);
         if (distance < best_distance) {
             best = group;
@@ -1059,17 +1472,31 @@ static int set_from_pair(int livery, const unsigned char *from, const unsigned c
     if (best < 0) {
         return 0;
     }
-    memcpy(m->target[best], to, 3);
+    memcpy(choices[livery].design < 0 ? m->target[best] : choices[livery].target[best], to, 3);
     return 1;
 }
 
 int livery_apply_preset(int livery, int preset)
 {
-    int pair, found = 0;
+    int pair, found = 0, layout;
 
     if (!active || livery < 0 || livery >= COUNT || preset < 0 || preset >= LIVERY_PRESETS) {
         return 0;
     }
+    layout = livery_presets[preset].layout;
+    if (layout >= COUNT && layout < LIVERY_LAYOUTS) {
+        /* A design: the pairs are its groups, the first pair the body, and the livery drives the design from now on. */
+        int groups = livery_designs[layout - COUNT].groups;
+
+        livery_set_layout(livery, layout);
+        for (pair = 0; pair < livery_presets[preset].pairs && pair < groups; pair++) {
+            memcpy(choices[livery].target[pair], livery_presets[preset].colour[pair] + 3, 3);
+            found++;
+        }
+        refresh(livery);
+        return found;
+    }
+    choices[livery].design = -1;
     reset_targets(livery);
     for (pair = 0; pair < livery_presets[preset].pairs; pair++) {
         found += set_from_pair(livery, livery_presets[preset].colour[pair], livery_presets[preset].colour[pair] + 3);
@@ -1080,25 +1507,28 @@ int livery_apply_preset(int livery, int preset)
 
 const unsigned char *livery_view(int view, int livery, int heading, int *width, int *height, const unsigned char **mask)
 {
+    int design;
+
     *width = *height = 0;
     *mask = NULL;
     if (!active || livery < 0 || livery >= COUNT) {
         return NULL;
     }
+    design = choices[livery].design;
     switch (view) {
     case LIVERY_VIEW_TOP:
         *width = TOP_WIDTH;
         *height = TOP_HEIGHT;
-        *mask = mask_top;
+        *mask = design >= 0 ? design_map(design, MAP_TOP, 0) : mask_top;
         return tops[livery];
     case LIVERY_VIEW_SIDE:
         *width = SIDE_WIDTH;
         *height = SIDE_HEIGHT;
-        *mask = mask_side;
+        *mask = design >= 0 ? design_map(design, MAP_SIDE, 0) : mask_side;
         return sides[livery];
     case LIVERY_VIEW_FRONT:
         *width = *height = FRONT_SIZE;
-        *mask = mask_front;
+        *mask = design >= 0 ? design_map(design, MAP_FRONT, 0) : mask_front;
         return fronts[livery];
     case LIVERY_VIEW_SPRITE_A:
     case LIVERY_VIEW_SPRITE_B:
@@ -1106,7 +1536,8 @@ const unsigned char *livery_view(int view, int livery, int heading, int *width, 
             return NULL;
         }
         *width = *height = SPRITE_SIZE;
-        *mask = mask_sprite[view == LIVERY_VIEW_SPRITE_B] + heading * SPRITE_BYTES;
+        *mask = design >= 0 ? design_map(design, view == LIVERY_VIEW_SPRITE_B ? MAP_SPRITE_B : MAP_SPRITE_A, heading)
+                            : mask_sprite[view == LIVERY_VIEW_SPRITE_B] + heading * SPRITE_BYTES;
         return sprites[view == LIVERY_VIEW_SPRITE_B] + (livery * HEADINGS + heading) * SPRITE_BYTES;
     }
     return NULL;
@@ -1185,14 +1616,25 @@ static int livery_context(int livery, int scene)
 void livery_table(int livery, int scene, unsigned int *colours)
 {
     if (active && livery >= 0 && livery < COUNT && colours != NULL) {
-        build_table(livery, scene, colours);
+        if (choices[livery].design >= 0) {
+            /* A design has no table for a picture of the car: its map says which group every pixel is. A scene shows
+             * the groups of 1996 in the groups the design gives them. */
+            design_scene_table(livery, colours);
+        }
+        else {
+            build_table(livery, scene, colours);
+        }
     }
 }
 
 void livery_picture_drawn(int livery, int scene, const unsigned char *picture, const unsigned char *mask, int x, int y,
                           int width, int height, int step)
 {
-    if (!active || picture == NULL || width <= 0 || height <= 0 || step < 1) {
+    if (!active || livery < 0 || livery >= COUNT || picture == NULL || width <= 0 || height <= 0 || step < 1) {
+        return;
+    }
+    if (choices[livery].design >= 0 && scene == 0) { /* the mask says which group every pixel of the paint belongs to */
+        design_drawn(livery, picture, mask, x, y, width, height, width, step, 1);
         return;
     }
     paint_drawn((unsigned char *)framebuffer, x, y, width * step, height * step, livery_context(livery, scene), picture,
@@ -1201,15 +1643,18 @@ void livery_picture_drawn(int livery, int scene, const unsigned char *picture, c
 
 void livery_get_all(unsigned char *colours)
 {
-    int livery, group, channel;
+    int livery, group, channel, at = 0;
 
     if (colours == NULL) {
         return;
     }
     for (livery = 0; livery < COUNT; livery++) {
+        colours[at++] = (unsigned char)(choices[livery].design + 1);
         for (group = 0; group < GROUPS; group++) {
+            const unsigned char *target = choices[livery].design < 0 ? models[livery].target[group]
+                                                                     : choices[livery].target[group];
             for (channel = 0; channel < 3; channel++) {
-                colours[(livery * GROUPS + group) * 3 + channel] = models[livery].target[group][channel];
+                colours[at++] = target[channel];
             }
         }
     }
@@ -1217,15 +1662,22 @@ void livery_get_all(unsigned char *colours)
 
 void livery_set_all(const unsigned char *colours)
 {
-    int livery, group, channel;
+    int livery, group, channel, at = 0;
 
     if (!active || colours == NULL) {
         return;
     }
     for (livery = 0; livery < COUNT; livery++) {
+        int design = (int)colours[at++] - 1;
+
+        if (design < 0 || design >= LIVERY_DESIGNS) {
+            design = -1;
+        }
+        choices[livery].design = design;
         for (group = 0; group < GROUPS; group++) {
+            unsigned char *target = design < 0 ? models[livery].target[group] : choices[livery].target[group];
             for (channel = 0; channel < 3; channel++) {
-                models[livery].target[group][channel] = colours[(livery * GROUPS + group) * 3 + channel];
+                target[channel] = colours[at++];
             }
         }
         refresh(livery);
@@ -1234,13 +1686,15 @@ void livery_set_all(const unsigned char *colours)
 
 /* What a picture is that draw_picture has drawn: its family, its livery and where its paint is. */
 static enum livery_family find_picture(const unsigned char *source, int width, int height, int *livery,
-                                       const unsigned char **mask)
+                                       const unsigned char **mask, int *which, int *heading_out)
 {
     unsigned long offset = (unsigned long)source - (unsigned long)car_pictures;
     int file = -1, index, heading;
 
     *livery = -1;
     *mask = NULL;
+    *which = -1;
+    *heading_out = 0;
     if (width == SPRITE_SIZE && height == SPRITE_SIZE) {
         if (offset < SPRITE_FILE) {
             file = 0;
@@ -1254,6 +1708,8 @@ static enum livery_family find_picture(const unsigned char *source, int width, i
             *livery = index / HEADINGS;
             heading = index % HEADINGS;
             *mask = mask_sprite[file] + heading * SPRITE_BYTES;
+            *which = file == 0 ? MAP_SPRITE_A : MAP_SPRITE_B;
+            *heading_out = heading;
             return file == 0 ? LIVERY_FAMILY_SPRITE_A : LIVERY_FAMILY_SPRITE_B;
         }
         for (file = 0; file < 2; file++) { /* a copy of the sprites somewhere else */
@@ -1261,6 +1717,8 @@ static enum livery_family find_picture(const unsigned char *source, int width, i
                 if (memcmp(source, sprites[file] + index * SPRITE_BYTES, SPRITE_BYTES) == 0) {
                     *livery = index / HEADINGS;
                     *mask = mask_sprite[file] + (index % HEADINGS) * SPRITE_BYTES;
+                    *which = file == 0 ? MAP_SPRITE_A : MAP_SPRITE_B;
+                    *heading_out = index % HEADINGS;
                     return file == 0 ? LIVERY_FAMILY_SPRITE_A : LIVERY_FAMILY_SPRITE_B;
                 }
             }
@@ -1271,6 +1729,7 @@ static enum livery_family find_picture(const unsigned char *source, int width, i
             if (memcmp(source, sides[index], SIDE_WIDTH * SIDE_HEIGHT) == 0) {
                 *livery = index;
                 *mask = mask_side;
+                *which = MAP_SIDE;
                 return LIVERY_FAMILY_SIDE;
             }
         }
@@ -1280,6 +1739,7 @@ static enum livery_family find_picture(const unsigned char *source, int width, i
             if (memcmp(source, fronts[index], FRONT_SIZE * FRONT_SIZE) == 0) {
                 *livery = index;
                 *mask = mask_front;
+                *which = MAP_FRONT;
                 return LIVERY_FAMILY_FRONT;
             }
         }
@@ -1291,12 +1751,17 @@ void livery_drawn(const unsigned char *source, int x, int y, int width, int heig
 {
     enum livery_family family;
     const unsigned char *mask;
-    int livery;
+    int livery, which, heading;
 
     if (!active) {
         return;
     }
-    family = find_picture(source, width, height, &livery, &mask);
+    family = find_picture(source, width, height, &livery, &mask, &which, &heading);
+    if (family != LIVERY_FAMILY_NONE && choices[livery].design >= 0 && which >= 0) {
+        design_drawn(livery, source, design_map(choices[livery].design, which, heading), x, y, width, height, width, 1,
+                 1);
+        return;
+    }
     paint_drawn((unsigned char *)framebuffer, x, y, width, height,
                 family == LIVERY_FAMILY_NONE ? 0 : livery_context(livery, family >= LIVERY_FAMILY_FRONT), source, width,
                 mask, 1, 1);
@@ -1338,7 +1803,8 @@ static int name_livery(const char *stem)
 }
 
 /* What a file is that load_page_picture has drawn. A scene gets its mask when it is first drawn. */
-static enum livery_family find_page(const char *name, int width, int *livery, const unsigned char **mask)
+static enum livery_family find_page(const char *name, int width, int *livery, const unsigned char **mask,
+                                    int *which)
 {
     const char *base = name, *dot, *c;
     char stem[32];
@@ -1364,23 +1830,27 @@ static enum livery_family find_page(const char *name, int width, int *livery, co
 
     *livery = -1;
     *mask = NULL;
+    *which = -1;
     if (starts_with(stem, "CAROVR") && (number = name_livery(stem + 6)) >= 0) {
         family = LIVERY_FAMILY_TOP;
         family_mask = mask_top;
         mask_width = TOP_WIDTH;
         *livery = number;
+        *which = MAP_TOP;
     }
     else if (starts_with(stem, "SCARS") && (number = name_livery(stem + 5)) >= 0) {
         family = LIVERY_FAMILY_SCARS;
         family_mask = mask_scars;
         mask_width = SCARS_WIDTH;
         *livery = number;
+        *which = MAP_SCARS;
     }
     else if (starts_with(stem, "SUITCL") && (number = name_livery(stem + 6)) >= 0) {
         family = LIVERY_FAMILY_SUIT;
         family_mask = mask_suit;
         mask_width = SUIT_WIDTH;
         *livery = number;
+        *which = MAP_SUIT;
     }
     else {
         for (k = 0; k < SCENES; k++) {
@@ -1422,7 +1892,7 @@ void livery_page_drawn(const char *name, const unsigned char *data, int size, in
 {
     enum livery_family family;
     const unsigned char *mask;
-    int livery, left = 0, top = 0, right = width, bottom = height, clip = (flags & 0x200) != 0;
+    int livery, which, left = 0, top = 0, right = width, bottom = height, clip = (flags & 0x200) != 0;
 
     if (!active || width <= 0 || height <= 0 || width * height > MOST) {
         return;
@@ -1431,7 +1901,7 @@ void livery_page_drawn(const char *name, const unsigned char *data, int size, in
         paint_clear((unsigned char *)framebuffer, x, y, width, height);
         return;
     }
-    family = find_page(name, width, &livery, &mask);
+    family = find_page(name, width, &livery, &mask, &which);
     if (clip) { /* unpack_pcx writes only what lies in picture_area, and never a zero */
         if (picture_area[0] > x) {
             left = picture_area[0] - x;
@@ -1459,6 +1929,14 @@ void livery_page_drawn(const char *name, const unsigned char *data, int size, in
         }
     }
     if (right <= left || bottom <= top) {
+        return;
+    }
+    if (family != LIVERY_FAMILY_NONE && choices[livery].design >= 0 && which >= 0) {
+        /* a design: every group marks its own pixels of the picture */
+        const unsigned char *map = design_map(choices[livery].design, which, 0);
+
+        design_drawn(livery, decoded + top * width + left, map != NULL ? map + top * width + left : NULL, x + left,
+                     y + top, right - left, bottom - top, width, 1, clip || (flags & 0x20) != 0);
         return;
     }
     paint_drawn((unsigned char *)framebuffer, x + left, y + top, right - left, bottom - top,
@@ -1858,12 +2336,21 @@ static void movie_table(int livery, unsigned int *out)
                 nearest = distance;
             }
         }
-        if (group >= 0 && memcmp(m->target[group], palette[m->groups[group].colour], 3) != 0) {
-            unsigned char shown[3];
+        if (group >= 0) {
+            const unsigned char *target = m->target[group];
+            int design = choices[livery].design;
 
-            movie_reference(m->groups[group].colour, was);
-            recolour(rgb, was, m->target[group], shown);
-            out[index] = paint_colour(shown[0], shown[1], shown[2]);
+            if (design >= 0) { /* a design takes the group of 1996 for one of its own */
+                const struct livery_design *d = &livery_designs[design];
+                target = choices[livery].target[d->scene[group] < d->groups ? d->scene[group] : 0];
+            }
+            if (design >= 0 || memcmp(target, palette[m->groups[group].colour], 3) != 0) {
+                unsigned char shown[3];
+
+                movie_reference(m->groups[group].colour, was);
+                recolour(rgb, was, target, shown);
+                out[index] = paint_colour(shown[0], shown[1], shown[2]);
+            }
         }
     }
 }
@@ -2043,13 +2530,20 @@ int livery_write(FILE *file, int only, const char *name)
         fprintf(file, "name %s\n", name);
     }
     for (livery = 0; livery < COUNT; livery++) {
-        const struct model *m = &models[livery];
+        int groups = layout_groups(livery);
+
         if (only >= 0 ? livery != only : !livery_is_custom(livery)) {
             continue;
         }
         fprintf(file, "livery %d\n", livery);
-        for (group = 0; group < m->group_count; group++) {
-            const unsigned char *from = palette[m->groups[group].colour], *to = m->target[group];
+        if (choices[livery].design >= 0) {
+            fprintf(file, "design %d\n", choices[livery].design);
+        }
+        for (group = 0; group < groups; group++) {
+            const unsigned char *from = choices[livery].design < 0 ? palette[models[livery].groups[group].colour]
+                                                                  : livery_designs[choices[livery].design].colour[group];
+            const unsigned char *to = choices[livery].design < 0 ? models[livery].target[group]
+                                                                : choices[livery].target[group];
             if (memcmp(from, to, 3) != 0) {
                 fprintf(file, "colour %d,%d,%d %d,%d,%d\n", from[0], from[1], from[2], to[0], to[1], to[2]);
             }
@@ -2084,6 +2578,7 @@ int livery_read(FILE *file, int first, int *layout)
                 /* The other layouts go back to 1996 when the first livery of the file is found: a file that holds
                  * none leaves the liveries of the player alone. */
                 for (k = 0; k < COUNT; k++) {
+                    choices[k].design = -1;
                     reset_targets(k);
                 }
             }
@@ -2091,8 +2586,23 @@ int livery_read(FILE *file, int first, int *layout)
             if (sections == 0) {
                 chosen = number;
             }
+            choices[current].design = -1;
             reset_targets(current);
             sections++;
+        }
+        else if (current >= 0 && sscanf(line, "design %d", &number) == 1) {
+            if (number >= 0 && number < LIVERY_DESIGNS) {
+                choices[current].design = number;
+                for (k = 0; k < GROUPS; k++) {
+                    memcpy(choices[current].target[k], livery_designs[number].colour[k], 3);
+                }
+            }
+            else {
+                /* A design that is not one of them: the rest of this livery is not taken, and it stays as of 1996. */
+                choices[current].design = -1;
+                reset_targets(current);
+                current = -1;
+            }
         }
         else if (current >= 0
                  && sscanf(line, "colour %d,%d,%d %d,%d,%d", &from[0], &from[1], &from[2], &to[0], &to[1], &to[2]) == 6) {
@@ -2115,7 +2625,7 @@ int livery_read(FILE *file, int first, int *layout)
         }
     }
     if (layout != NULL) {
-        *layout = chosen;
+        *layout = chosen; /* the livery of the file, which carries its design with it */
     }
     return sections > 0;
 }

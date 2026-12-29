@@ -42,6 +42,14 @@ void paint_clear(unsigned char *bits, int x, int y, int width, int height);
  * than 0 (a mask of NULL is paint everywhere). With `transparent`, the pixels of a byte of 0 were not written. */
 void paint_drawn(unsigned char *bits, int x, int y, int width, int height, int context, const unsigned char *picture,
                  int stride, const unsigned char *mask, int step, int transparent);
+/* A picture was just drawn into the framebuffer at (x, y), every pixel of it `step` times as large (1, 2, 4 ...), with a
+ * row of `stride` bytes, and `groups` says which part of the paint every pixel of it belongs to (0 for none, else the
+ * group + 1). The pixels of `group` get the context; with `clear`, the other pixels that it wrote lose their mark, and
+ * without it they keep the mark they have, so that a picture can be drawn part by part. With `transparent`, the pixels
+ * of a byte of 0 were not written. */
+void paint_drawn_group(unsigned char *bits, int x, int y, int width, int height, int context,
+                       const unsigned char *picture, int stride, const unsigned char *groups, int group, int step,
+                       int transparent, int clear);
 /* A picture was just drawn into the framebuffer at (x, y), with a row of `stride` bytes. Every pixel of it gets the
  * context that `owners` has for it, or loses its mark where that is 0, and the byte of the picture as the byte it
  * was drawn from. */
