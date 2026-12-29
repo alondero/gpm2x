@@ -134,4 +134,6 @@ foreach(part functions save race career modern livery)
     add_test(NAME game_${part} COMMAND game_test ${part})
     set_tests_properties(game_${part} PROPERTIES TIMEOUT 60) # a message box waits for ever
 endforeach()
+# Both open windows of the game, and only one window of the desktop is in front.
+set_tests_properties(platform game_functions PROPERTIES RESOURCE_LOCK desktop)
 add_test(NAME import COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests)

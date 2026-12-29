@@ -15,6 +15,7 @@
 #include "mods.h"
 #include "network.h"
 #include "messages.h"
+#include "own_window.h"
 #include "dialogs.h"
 #include "options_page.h"
 #include "options.h"
@@ -1641,7 +1642,7 @@ static int wanted_keys[4], keys_pressed, question_was_modal;
 /* Plays the player while a question waits: presses the next key in its window. */
 static void CALLBACK press_in_question(HWND window, UINT message, UINT_PTR id, DWORD now)
 {
-    HWND question = FindWindowA("gpm2x question", NULL);
+    HWND question = own_window("gpm2x question");
 
     (void)window;
     (void)message;
@@ -1676,7 +1677,7 @@ static int dialog_was_drawn, files_listed, asked_to_replace, page_was_modal;
 /* Answers the list of files: types a name or takes the first file, then presses the button. */
 static VOID CALLBACK answer_files(HWND unused, UINT message, UINT_PTR timer, DWORD time)
 {
-    HWND question = FindWindowA("gpm2x question", NULL), dialog = FindWindowA("#32770", NULL);
+    HWND question = own_window("gpm2x question"), dialog = own_window("#32770");
 
     if (question != NULL) {
         asked_to_replace++;
@@ -1725,7 +1726,7 @@ static int page_keys[8], page_key;
 
 static VOID CALLBACK press_on_page(HWND unused, UINT message, UINT_PTR timer, DWORD time)
 {
-    HWND page = FindWindowA("gpm2x settings", NULL);
+    HWND page = own_window("gpm2x settings");
 
     if (page != NULL && page_keys[page_key] != 0) {
         page_was_modal = !IsWindowEnabled(view_main_window());
@@ -1852,7 +1853,7 @@ static void check_messages(void)
                      > message_reading_time("No."), "a longer text stays longer");
 
     check(ask(MB_YESNO, VK_RETURN, 0) == IDYES && question_was_modal, "Enter takes the first answer; the game waits");
-    check(IsWindowEnabled(window) && FindWindowA("gpm2x question", NULL) == NULL, "after the answer the game goes on");
+    check(IsWindowEnabled(window) && own_window("gpm2x question") == NULL, "after the answer the game goes on");
     check(ask(MB_YESNO, VK_ESCAPE, 0) == IDNO, "Escape means No");
     check(ask(MB_OKCANCEL | MB_ICONEXCLAMATION, VK_ESCAPE, 0) == IDCANCEL, "Escape means Cancel");
     check(ask(MB_YESNO, 'N', 0) == IDNO, "the first letter of an answer chooses it");

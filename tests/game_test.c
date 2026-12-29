@@ -33,6 +33,7 @@
 #include "../src/port/labels.h"
 #include "../src/port/livery.h"
 #include "../src/port/livery_presets.h"
+#include "own_window.h"
 #include "car.h"
 #include "window.h"
 #include "chassis.h"
@@ -859,7 +860,7 @@ int show_message_box(unsigned int handle, LPCSTR text, LPCSTR title, unsigned in
 
 static void CALLBACK answer_with_escape(HWND window, UINT message, UINT_PTR id, DWORD now)
 {
-    HWND question = FindWindowA("gpm2x question", NULL);
+    HWND question = own_window("gpm2x question");
 
     (void)window;
     (void)message;
