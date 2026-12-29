@@ -29,7 +29,15 @@ HBITMAP WINAPI WinGCreateBitmap(HDC dc, const BITMAPINFO *info, void **bits);
 void *WINAPI WinGGetDIBPointer(HBITMAP bitmap, BITMAPINFO *info);
 UINT WINAPI WinGSetDIBColorTable(HDC dc, UINT start, UINT count, const RGBQUAD *colours);
 
+/* The one of src/platform/runtime.c, linked into this program; <stdlib.h> declares that of the runtime DLL. */
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4273)
+#endif
 void __cdecl qsort(void *start, size_t count, size_t width, int(__cdecl *compare)(const void *, const void *));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 int WINAPI screen_GetDeviceCaps(HDC dc, int question);
 UINT WINAPI screen_GetSystemPaletteEntries(HDC dc, UINT start, UINT count, PALETTEENTRY *entries);
 
