@@ -1010,6 +1010,18 @@ static void check_text_field(void)
     DeleteFileA(ini);
 }
 
+static int write_test_text(const char *path, const char *text)
+{
+    FILE *file = fopen(path, "wb");
+
+    if (file == NULL) {
+        return 0;
+    }
+    fputs(text, file);
+    fclose(file);
+    return 1;
+}
+
 /* A small PCX picture of one colour, with ymax rows as the game draws them. */
 static int write_test_pcx(const char *path, int width, int rows, unsigned char index, const unsigned char *palette)
 {
@@ -1098,6 +1110,15 @@ static void check_image_loading(void)
               && framebuffer_copy[640 + 6] == 0xAA,
           "with its pixels, see-through ones and the palette of the PCX");
 
+    memset(framebuffer_copy, 0xAA, 480 * 640);
+    same(load_page_picture("testpic.pcx", 2, 1, 0, 0, 0x104), 1,
+         "a palette-only load of a picture in images succeeds");
+    ok = 1;
+    for (i = 0; i < 480 * 640; i++) {
+        ok &= framebuffer_copy[i] == 0xAA;
+    }
+    check(ok, "without changing the framebuffer");
+
     set_option(OPTION_IMAGE_FILES, 0);
     memset(framebuffer_copy, 0, 480 * 640);
     same(load_page_picture("testpic.pcx", 2, 1, 0, 0, 0), 1, "with the option off the PCX is loaded as before");
@@ -1125,6 +1146,10 @@ static void check_image_loading(void)
     same(load_page_picture("news\\df99.pcx", 0x10, 0x20, 0x100, 0x15e, 0x37), 1,
          "and the portrait itself is loaded without a PCX");
     check(framebuffer_copy[y_start * 640 + x_start] == 11, "from the PNG");
+
+    check(write_test_text("images\\news\\df98.png", "not a picture"),
+          "a non-picture with a picture name can be made");
+    same(load_file("news\\df98.pcx", &one, 1), 0, "and the one-byte check does not take it for a picture");
 
     check(write_png_rgba("images\\helm1\\5.png", 1, 1, png), "a helmet picture can be made");
     memset(block, 0xAA, sizeof(block));
@@ -1173,6 +1198,7 @@ static void check_image_loading(void)
     DeleteFileA("news\\df0.pcx");
     DeleteFileA("images\\news\\df0.png");
     DeleteFileA("images\\news\\df99.png");
+    DeleteFileA("images\\news\\df98.png");
     DeleteFileA("images\\helm1\\5.png");
     DeleteFileA("images\\compicon\\1.png");
     DeleteFileA("images\\onlypic.png");

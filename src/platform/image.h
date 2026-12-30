@@ -30,6 +30,9 @@ int image_find_page(const char *name, char *found, int size);
  * the sheet). The same return values as image_find_page. */
 int image_find_block(const char *sheet, int block, char *found, int size);
 
+/* True when path is a decodable image in one of the common formats. */
+int image_is_picture_file(const char *path);
+
 /* Decodes a common-format image to palette indices. width and height scale it when both are above 0; 0 uses the
  * image's own size. palette is 768 bytes R, G, B that the pixels are mapped to; NULL builds a palette from the
  * image, written to out->palette. Pixels with alpha below 128 become 0; the rest use indices 10..244 or 255. */

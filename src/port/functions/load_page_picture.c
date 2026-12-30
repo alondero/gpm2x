@@ -218,32 +218,32 @@ static int load_common_picture(LPCSTR name, int x, int y, int width, int height_
             hud_clear_rect(hud_current_window_handle(), x_start, clear_y, the_row_width, height_a);
         }
     }
-    for (r = 0; r < height_a; r++) {
-        py = y_start + r;
-        if (py < 0 || py >= 0x1e0) {
-            continue;
-        }
-        for (c = 0; c < the_row_width; c++) {
-            px = x_start + c;
-            if (px < 0 || px >= 0x280) {
-                continue;
-            }
-            if (clip_area && (px < picture_area[0] || px > picture_area[0] + picture_area[2]
-                              || r < picture_area[1] || r > picture_area[1] + picture_area[3])) {
-                continue;
-            }
-            pixel = image.pixels[r * image.width + c];
-            if (skip_zero && pixel == 0) {
-                continue;
-            }
-            ((unsigned char *)framebuffer)[py * 0x280 + px] = pixel;
-        }
-    }
     if ((flags & 0x100) == 0) {
+        for (r = 0; r < height_a; r++) {
+            py = y_start + r;
+            if (py < 0 || py >= 0x1e0) {
+                continue;
+            }
+            for (c = 0; c < the_row_width; c++) {
+                px = x_start + c;
+                if (px < 0 || px >= 0x280) {
+                    continue;
+                }
+                if (clip_area && (px < picture_area[0] || px > picture_area[0] + picture_area[2]
+                                  || r < picture_area[1] || r > picture_area[1] + picture_area[3])) {
+                    continue;
+                }
+                pixel = image.pixels[r * image.width + c];
+                if (skip_zero && pixel == 0) {
+                    continue;
+                }
+                ((unsigned char *)framebuffer)[py * 0x280 + px] = pixel;
+            }
+        }
         hud_add_page_icons(hud_current_window_handle(), (const unsigned char *)framebuffer, x_start, y_start,
                            the_row_width, height_a + 1);
+        livery_page_pixels(name, image.pixels, x_start, y_start, the_row_width, height_a, flags);
     }
-    livery_page_pixels(name, image.pixels, x_start, y_start, the_row_width, height_a, flags);
     if ((flags & 0x80) != 0) {
         fade_in_colours(the_color_table);
     } else if ((flags & 4) == 0) {

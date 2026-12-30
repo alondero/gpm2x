@@ -1214,13 +1214,26 @@ static void write_text(const char *name, const char *text)
     fclose(file);
 }
 
+static int write_bytes(const char *name, const unsigned char *bytes, int size)
+{
+    FILE *file = fopen(name, "wb");
+
+    if (file == NULL) {
+        return 0;
+    }
+    fwrite(bytes, 1, (size_t)size, file);
+    fclose(file);
+    return 1;
+}
+
 static void check_image_files(void)
 {
     static const unsigned char rgba[4 * 3 * 4] = {
         200, 50, 60, 255, 10, 20, 30, 255, 0, 255, 0, 255, 255, 255, 255, 255,
         0, 0, 0, 255, 1, 2, 3, 0, 50, 60, 70, 100, 100, 110, 120, 128,
         255, 255, 0, 255, 0, 255, 255, 255, 255, 0, 255, 255, 128, 128, 128, 255};
-    unsigned char palette[768], palette2[768], indexed[4] = {0, 10, 10, 0};
+    static const unsigned char close_rgba[2 * 4] = {100, 100, 100, 255, 101, 100, 100, 255};
+    unsigned char palette[768], palette2[768], close_palette[768], raw_palette[768], indexed[4] = {0, 10, 10, 0};
     unsigned char red[4] = {200, 50, 60, 255}, clear[4] = {1, 2, 3, 0};
     unsigned char block[0x1000], sheet[2 * 0x400];
     struct image_pixels image;
@@ -1256,8 +1269,13 @@ static void check_image_files(void)
     memset(palette2, 0, sizeof(palette2));
     palette2[10 * 3] = 100; palette2[10 * 3 + 1] = 150; palette2[10 * 3 + 2] = 200;
     palette2[255 * 3] = palette2[255 * 3 + 1] = palette2[255 * 3 + 2] = 255;
+    memset(close_palette, 0, sizeof(close_palette));
+    close_palette[10 * 3] = 100; close_palette[10 * 3 + 1] = 100; close_palette[10 * 3 + 2] = 100;
+    close_palette[11 * 3] = 101; close_palette[11 * 3 + 1] = 100; close_palette[11 * 3 + 2] = 100;
+    close_palette[255 * 3] = close_palette[255 * 3 + 1] = close_palette[255 * 3 + 2] = 255;
 
     check(write_png_rgba("fixture.png", 4, 3, rgba), "a PNG picture can be made");
+    check(write_png_rgba("close.png", 2, 1, close_rgba), "a PNG with close colours can be made");
     check(write_png_indexed("indexed.png", 2, 2, indexed, palette2), "an indexed PNG picture can be made");
     check(write_png_rgba("red.png", 1, 1, red) && write_png_rgba("clear.png", 1, 1, clear),
           "small PNG pictures can be made");
@@ -1275,6 +1293,12 @@ static void check_image_files(void)
     } else {
         check(0, "a PNG picture is read with a palette");
     }
+    image_free(&image);
+
+    check(image_load("close.png", 0, 0, close_palette, &image), "close palette colours are mapped");
+    check(image.pixels != NULL && image.width == 2 && image.height == 1 && image.pixels[0] == 10
+              && image.pixels[1] == 11,
+          "to their own entries without a cache collision");
     image_free(&image);
 
     check(image_load("indexed.png", 0, 0, palette2, &image), "an indexed PNG with transparency is read");
@@ -1306,6 +1330,18 @@ static void check_image_files(void)
 
     write_text("unknown.bmp", "not an image");
     check(!image_load("unknown.bmp", 0, 0, palette, &image), "what is not a picture is refused");
+
+    memset(raw_palette, 0, sizeof(raw_palette));
+    raw_palette[10 * 3] = 200; raw_palette[10 * 3 + 1] = 50; raw_palette[10 * 3 + 2] = 60;
+    raw_palette[255 * 3] = raw_palette[255 * 3 + 1] = raw_palette[255 * 3 + 2] = 255;
+    check(write_bytes("gpm.pal", raw_palette, sizeof(raw_palette)), "a raw palette file can be made");
+    check(image_decode_block("helm1.edy", "red.png", 0x1000, block), "a raw palette is used for a sprite block");
+    ok = 1;
+    for (i = 0; i < 0x1000; i++) {
+        ok &= block[i] == 10;
+    }
+    check(ok, "with its colours");
+    DeleteFileA("gpm.pal");
 
     image_set_palette(palette);
     check(image_decode_block("helm1.edy", "red.png", 0x1000, block), "a sprite block is read from a PNG");
@@ -1381,6 +1417,7 @@ static void check_image_files(void)
           "under the folder of its sheet");
 
     DeleteFileA("fixture.png");
+    DeleteFileA("close.png");
     DeleteFileA("indexed.png");
     DeleteFileA("red.png");
     DeleteFileA("clear.png");

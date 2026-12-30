@@ -267,16 +267,48 @@ const unsigned char *image_current_palette(void)
     return current_palette;
 }
 
+static int palette_has_colours(const unsigned char *palette)
+{
+    int j;
+
+    for (j = 10; j <= 244; j++) {
+        if (palette[j * 3] || palette[j * 3 + 1] || palette[j * 3 + 2]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int read_standard_palette(unsigned char *palette)
 {
-    static const char *const candidates[] = {"gpm.pal", "dumgame.pcx", "DUMGAME.PCX", "main3.pcx", "MAIN3.PCX",
-                                             "custom.pcx", "CUSTOM.PCX", "gpmtitle.pcx", "GPMTITLE.PCX"};
-    int i, j;
+    static const char *const raw_candidates[] = {"gpm.pal", "GPM.PAL"};
+    static const char *const pcx_candidates[] = {"dumgame.pcx", "DUMGAME.PCX", "main3.pcx", "MAIN3.PCX",
+                                                "custom.pcx", "CUSTOM.PCX", "gpmtitle.pcx", "GPMTITLE.PCX"};
+    int i;
+    unsigned char bytes[768];
 
-    for (i = 0; i < (int)(sizeof(candidates) / sizeof(candidates[0])); i++) {
-        FILE *file = fopen(candidates[i], "rb");
+    for (i = 0; i < (int)(sizeof(raw_candidates) / sizeof(raw_candidates[0])); i++) {
+        FILE *file = fopen(raw_candidates[i], "rb");
         long size;
-        unsigned char header[128], bytes[768];
+
+        if (file == NULL) {
+            continue;
+        }
+        if (fseek(file, 0, SEEK_END) == 0 && (size = ftell(file)) == 768 && fseek(file, 0, SEEK_SET) == 0
+            && fread(bytes, 1, sizeof(bytes), file) == sizeof(bytes)) {
+            fclose(file);
+            if (palette_has_colours(bytes)) {
+                memcpy(palette, bytes, 768);
+                return 1;
+            }
+        } else {
+            fclose(file);
+        }
+    }
+    for (i = 0; i < (int)(sizeof(pcx_candidates) / sizeof(pcx_candidates[0])); i++) {
+        FILE *file = fopen(pcx_candidates[i], "rb");
+        long size;
+        unsigned char header[128];
 
         if (file == NULL) {
             continue;
@@ -285,11 +317,9 @@ static int read_standard_palette(unsigned char *palette)
             && fread(header, 1, sizeof(header), file) == sizeof(header) && header[0] == 0x0a
             && fseek(file, size - 0x300, SEEK_SET) == 0 && fread(bytes, 1, sizeof(bytes), file) == sizeof(bytes)) {
             fclose(file);
-            memcpy(palette, bytes, 768);
-            for (j = 10; j <= 244; j++) {
-                if (palette[j * 3] || palette[j * 3 + 1] || palette[j * 3 + 2]) {
-                    return 1;
-                }
+            if (palette_has_colours(bytes)) {
+                memcpy(palette, bytes, 768);
+                return 1;
             }
         } else {
             fclose(file);
@@ -388,10 +418,18 @@ static int nearest_colour(const struct palette_target *target, int red, int gree
     return target->index[best];
 }
 
+#define COLOUR_CACHE_SIZE 65536u
+
+struct colour_cache_entry {
+    unsigned int key;
+    unsigned char index;
+};
+
 static void map_pixels(const unsigned char *rgba, int width, int height, const struct palette_target *target,
                        unsigned char *out)
 {
-    unsigned char *cache = (unsigned char *)calloc(1u << 18, 1);
+    struct colour_cache_entry *cache =
+        (struct colour_cache_entry *)calloc(COLOUR_CACHE_SIZE, sizeof(struct colour_cache_entry));
     int at, count = width * height;
 
     for (at = 0; at < count; at++) {
@@ -404,12 +442,15 @@ static void map_pixels(const unsigned char *rgba, int width, int height, const s
             continue;
         }
         if (cache != NULL) {
-            unsigned int key = ((unsigned int)(red >> 2) << 12) | ((unsigned int)(green >> 2) << 6)
-                               | (unsigned int)(blue >> 2);
-            index = cache[key];
-            if (index == 0) {
+            unsigned int key = 0x01000000u | ((unsigned int)red << 16) | ((unsigned int)green << 8)
+                               | (unsigned int)blue;
+            unsigned int slot = ((key * 2654435761u) >> 16) & (COLOUR_CACHE_SIZE - 1);
+            if (cache[slot].key == key) {
+                index = cache[slot].index;
+            } else {
                 index = nearest_colour(target, red, green, blue);
-                cache[key] = (unsigned char)index;
+                cache[slot].key = key;
+                cache[slot].index = (unsigned char)index;
             }
         } else {
             index = nearest_colour(target, red, green, blue);
@@ -664,6 +705,38 @@ static unsigned char *resize_rgba(const unsigned char *source, int source_width,
         }
     }
     return result;
+}
+
+int image_is_picture_file(const char *path)
+{
+    FILE *file;
+    long file_size;
+    unsigned char *file_data;
+    int width = 0, height = 0, channels = 0, ok;
+
+    if (path == NULL || path[0] == 0) {
+        return 0;
+    }
+    file = fopen(path, "rb");
+    if (file == NULL) {
+        return 0;
+    }
+    if (fseek(file, 0, SEEK_END) != 0 || (file_size = ftell(file)) <= 0 || file_size > 64 * 1024 * 1024
+        || fseek(file, 0, SEEK_SET) != 0) {
+        fclose(file);
+        return 0;
+    }
+    file_data = (unsigned char *)malloc((size_t)file_size);
+    if (file_data == NULL || fread(file_data, 1, (size_t)file_size, file) != (size_t)file_size) {
+        free(file_data);
+        fclose(file);
+        return 0;
+    }
+    fclose(file);
+    ok = stbi_info_from_memory(file_data, (int)file_size, &width, &height, &channels) != 0 && width > 0
+         && height > 0;
+    free(file_data);
+    return ok;
 }
 
 int image_load(const char *path, int width, int height, const unsigned char *palette, struct image_pixels *out)

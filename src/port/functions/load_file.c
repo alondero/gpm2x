@@ -35,7 +35,8 @@ unsigned int load_file(LPCSTR name, LPVOID buffer, UINT size)
         file = _lopen(the_name, 0);
         if (file == -1) {
             if (option(OPTION_IMAGE_FILES)) {
-                if (size == 1 && image_find_page(name, found, sizeof(found)) == 1) {
+                if (size == 1 && image_find_page(name, found, sizeof(found)) == 1
+                    && image_is_picture_file(found)) {
                     *((unsigned char *)buffer) = 0;
                     return 1;
                 }
