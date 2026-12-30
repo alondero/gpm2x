@@ -2,6 +2,7 @@
  *
  * Changed: the window keeps the size that its picture of 640 by 460 needs. The original kept 640 by 480 with the frame,
  * which cuts off the right and lower edge now that the frames of Windows are wider.
+ * With the option image_files, a PNG, JPEG, BMP, TGA or GIF dropped onto the window is a backdrop as a PCX is.
  */
 #include "network_state.h"
 #include "rect.h"
@@ -10,6 +11,8 @@
 #include "message_type.h"
 #include "window_message.h"
 #include "settings.h"
+#include "../../platform/image.h"
+#include "../../platform/options.h"
 
 extern int unused_0;
 extern int unused_1;
@@ -190,7 +193,8 @@ int __stdcall main_window_message(int handle, int message, int wparam, int lpara
             }
         }
         else {
-            if (_stricmp((int)(the_dropped_file + the_extension), ".pcx") == 0) {
+            if (_stricmp((int)(the_dropped_file + the_extension), ".pcx") == 0
+                || (option(OPTION_IMAGE_FILES) && image_is_common_name(the_dropped_file))) {
                 load_backdrop((int)the_dropped_file, 0);
                 if (page_draw == (int)draw_tag_page) {
                     save_screen();

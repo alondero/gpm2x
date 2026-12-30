@@ -32,6 +32,7 @@ No option changes the rules of the game or its random numbers.
 | `game` | `autosave` | 3 | save at each race announcement as `SaveGame\Auto1.gps` (newest) to `Auto3.gps`; 0 to 10 |
 | `game` | `modern_career` | 0 | keep a career with full history beside the game, and save it in a format of gpm2x that `GPM2.EXE` cannot load (`docs/MODERN.md`) |
 | `game` | `livery_editor` | 1 | design the liveries of the teams in an editor with 40 presets of the seasons since 1996, and show them in the game (`docs/LIVERY-EDITOR.md`) |
+| `game` | `image_files` | 1 | PNG, JPEG, BMP, TGA and GIF pictures in `images` and in mods take the place of PCX pictures and EDY sprite blocks (`docs/IMAGES.md`) |
 | `sound` | `mixer` | 1 | play music, effects and speech at the same time (after a new start) |
 | `sound` | `music`, `effects`, `speech` | 100 | volumes from 0 to 100 |
 | `network` | `sockets` | 1 | network games over TCP/IP (after a new start) |
@@ -68,7 +69,7 @@ GPM2\mods\season97\CARS\...
 folders=season97
 ```
 
-Nothing in the game folder is overwritten. Texts and dialogs are inside `GPM2.EXE` and cannot be replaced this way.
+Nothing in the game folder is overwritten. Texts and dialogs are inside `GPM2.EXE` and cannot be replaced this way. Pictures in a mod can also be common-format images in `images` inside the mod (`docs/IMAGES.md`).
 
 ## Network games
 

@@ -26,6 +26,7 @@ enum option {
     OPTION_AUTOSAVE,         /* how many files to keep */
     OPTION_MODERN_CAREER,    /* keep a modern career beside the 1996 game and save it (src/port/career.c) */
     OPTION_LIVERY_EDITOR,    /* design the liveries of the teams and show them in the game (src/port/livery.c) */
+    OPTION_IMAGE_FILES,      /* common-format pictures in images\\ and mods replace PCX and EDY files (docs/IMAGES.md) */
     OPTION_MIXER,
     OPTION_MUSIC_VOLUME,     /* percent */
     OPTION_EFFECTS_VOLUME,

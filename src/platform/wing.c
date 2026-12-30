@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include "hud.h"
+#include "image.h"
 #include "view.h"
 
 HDC WINAPI WinGCreateDC(void)
@@ -52,6 +53,16 @@ void * WINAPI WinGGetDIBPointer(HBITMAP bitmap, BITMAPINFO *format)
 
 UINT WINAPI WinGSetDIBColorTable(HDC dc, UINT start, UINT entries, RGBQUAD *colors)
 {
+    if (start == 0 && entries == 256 && colors != NULL) {
+        unsigned char rgb[768];
+        UINT i;
+        for (i = 0; i < 256; i++) {
+            rgb[i * 3] = colors[i].rgbRed;
+            rgb[i * 3 + 1] = colors[i].rgbGreen;
+            rgb[i * 3 + 2] = colors[i].rgbBlue;
+        }
+        image_set_palette(rgb);
+    }
     hud_set_palette(start, entries, colors);
     return SetDIBColorTable(dc, start, entries, colors);
 }
