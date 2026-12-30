@@ -12,6 +12,7 @@
 #include "folder.h"
 #include "hud.h"
 #include "icons.h"
+#include "image.h"
 #include "mods.h"
 #include "network.h"
 #include "messages.h"
@@ -21,6 +22,7 @@
 #include "options.h"
 #include "paint.h"
 #include "view.h"
+#include "png_writer.h"
 
 int __fastcall block_checksum(int count, int start, const unsigned char *data);
 HDC WINAPI WinGCreateDC(void);
@@ -108,7 +110,8 @@ static void check_options(void)
     load_options();
     check(strcmp(settings_file(), name) == 0, "GPM2X_INI names the file");
     check(option(OPTION_SMOOTH_RACE) == 1 && option(OPTION_AUTOSAVE) == 3
-              && option(OPTION_MODERN_HUD) == 1 && option(OPTION_MODERN_FONTS) == 1 && option(OPTION_VECTOR_UI) == 1,
+              && option(OPTION_MODERN_HUD) == 1 && option(OPTION_MODERN_FONTS) == 1 && option(OPTION_VECTOR_UI) == 1
+              && option(OPTION_IMAGE_FILES) == 1,
           "without the file, the options have their defaults");
     WritePrivateProfileStringA("display", "scale", "99999", name);
     WritePrivateProfileStringA("sound", "music", "loud", name);
@@ -132,7 +135,7 @@ static void check_options(void)
     load_options();
     check(option(OPTION_SCALE) == 100 && option(OPTION_MIXER) == 0 && option(OPTION_NETWORK) == 0
               && option(OPTION_MODERN_HUD) == 0 && option(OPTION_MODERN_FONTS) == 0 && option(OPTION_VECTOR_UI) == 0
-              && option(OPTION_ORIGINAL) == 1, "original=1 turns everything off");
+              && option(OPTION_IMAGE_FILES) == 0 && option(OPTION_ORIGINAL) == 1, "original=1 turns everything off");
     DeleteFileA(name);
     load_options();
 }
@@ -1211,6 +1214,202 @@ static void write_text(const char *name, const char *text)
     fclose(file);
 }
 
+static void check_image_files(void)
+{
+    static const unsigned char rgba[4 * 3 * 4] = {
+        200, 50, 60, 255, 10, 20, 30, 255, 0, 255, 0, 255, 255, 255, 255, 255,
+        0, 0, 0, 255, 1, 2, 3, 0, 50, 60, 70, 100, 100, 110, 120, 128,
+        255, 255, 0, 255, 0, 255, 255, 255, 255, 0, 255, 255, 128, 128, 128, 255};
+    unsigned char palette[768], palette2[768], indexed[4] = {0, 10, 10, 0};
+    unsigned char red[4] = {200, 50, 60, 255}, clear[4] = {1, 2, 3, 0};
+    unsigned char block[0x1000], sheet[2 * 0x400];
+    struct image_pixels image;
+    char before[MAX_PATH], base[MAX_PATH], found[IMAGE_PATH_MAX];
+    int i, ok;
+
+    GetCurrentDirectoryA(sizeof(before), before);
+    GetTempPathA(sizeof(base) - 30, base);
+    strcat(base, "gpm2x_images");
+    CreateDirectoryA(base, NULL);
+    SetCurrentDirectoryA(base);
+    WritePrivateProfileStringA("mods", "folders", "first, second", settings_file());
+    CreateDirectoryA("mods", NULL);
+    CreateDirectoryA("mods\\first", NULL);
+    CreateDirectoryA("mods\\first\\images", NULL);
+    CreateDirectoryA("mods\\second", NULL);
+    CreateDirectoryA("mods\\second\\images", NULL);
+    CreateDirectoryA("images", NULL);
+    CreateDirectoryA("images\\news", NULL);
+    CreateDirectoryA("images\\helm1", NULL);
+    CreateDirectoryA("images\\spons", NULL);
+    CreateDirectoryA("images\\spons\\visor", NULL);
+    CreateDirectoryA("images\\compicon", NULL);
+    CreateDirectoryA("news", NULL);
+
+    memset(palette, 0, sizeof(palette));
+    palette[10 * 3] = 10; palette[10 * 3 + 1] = 20; palette[10 * 3 + 2] = 30;
+    palette[11 * 3] = 200; palette[11 * 3 + 1] = 50; palette[11 * 3 + 2] = 60;
+    palette[12 * 3] = 0; palette[12 * 3 + 1] = 255; palette[12 * 3 + 2] = 0;
+    palette[13 * 3] = 255; palette[13 * 3 + 1] = 255; palette[13 * 3 + 2] = 0;
+    palette[14 * 3] = 0; palette[14 * 3 + 1] = 255; palette[14 * 3 + 2] = 255;
+    palette[15 * 3] = 255; palette[15 * 3 + 1] = 0; palette[15 * 3 + 2] = 255;
+    memset(palette2, 0, sizeof(palette2));
+    palette2[10 * 3] = 100; palette2[10 * 3 + 1] = 150; palette2[10 * 3 + 2] = 200;
+    palette2[255 * 3] = palette2[255 * 3 + 1] = palette2[255 * 3 + 2] = 255;
+
+    check(write_png_rgba("fixture.png", 4, 3, rgba), "a PNG picture can be made");
+    check(write_png_indexed("indexed.png", 2, 2, indexed, palette2), "an indexed PNG picture can be made");
+    check(write_png_rgba("red.png", 1, 1, red) && write_png_rgba("clear.png", 1, 1, clear),
+          "small PNG pictures can be made");
+
+    check(image_load("fixture.png", 0, 0, palette, &image), "a PNG picture is read with a palette");
+    if (image.pixels != NULL) {
+        check(image.width == 4 && image.height == 3, "and has the size of the picture");
+        check(image.pixels[0] == 11 && image.pixels[1] == 10 && image.pixels[2] == 12,
+              "colours that are in the palette take their places");
+        check(image.pixels[3] == 255, "white takes the white of the game");
+        check(image.pixels[5] == 0 && image.pixels[6] == 0 && image.pixels[7] != 0 && image.pixels[4] != 0,
+              "transparent pixels are 0 and opaque ones are not");
+        check(image.pixels[8] == 13 && image.pixels[9] == 14 && image.pixels[10] == 15,
+              "the other colours of the palette are found");
+    } else {
+        check(0, "a PNG picture is read with a palette");
+    }
+    image_free(&image);
+
+    check(image_load("indexed.png", 0, 0, palette2, &image), "an indexed PNG with transparency is read");
+    if (image.pixels != NULL) {
+        check(image.width == 2 && image.height == 2 && image.pixels[0] == 0 && image.pixels[1] == 10
+                  && image.pixels[2] == 10 && image.pixels[3] == 0,
+              "its palette and see-through index are kept");
+    } else {
+        check(0, "an indexed PNG with transparency is read");
+    }
+    image_free(&image);
+
+    check(image_load("fixture.png", 0, 0, NULL, &image), "a PNG picture without a palette is read");
+    if (image.pixels != NULL) {
+        ok = image.width == 4 && image.height == 3 && image.pixels[5] == 0 && image.pixels[6] == 0
+             && image.pixels[3] != 0 && image.pixels[0] != 0 && image.pixels[11] != 0;
+        for (i = 10; i <= 244; i++) {
+            ok |= image.palette[i * 3] != 0 || image.palette[i * 3 + 1] != 0 || image.palette[i * 3 + 2] != 0;
+        }
+        check(ok && image.palette[255 * 3] == 255, "with a palette made from it and see-through pixels");
+    } else {
+        check(0, "a PNG picture without a palette is read");
+    }
+    image_free(&image);
+
+    check(image_load("fixture.png", 2, 2, palette, &image), "a picture can be scaled");
+    check(image.pixels != NULL && image.width == 2 && image.height == 2, "to the size that was asked for");
+    image_free(&image);
+
+    write_text("unknown.bmp", "not an image");
+    check(!image_load("unknown.bmp", 0, 0, palette, &image), "what is not a picture is refused");
+
+    image_set_palette(palette);
+    check(image_decode_block("helm1.edy", "red.png", 0x1000, block), "a sprite block is read from a PNG");
+    ok = 1;
+    for (i = 0; i < 0x1000; i++) {
+        ok &= block[i] == 11;
+    }
+    check(ok, "and scaled to the size of the block of the sheet");
+    check(image_decode_block("helm1.edy", "clear.png", 0x1000, block), "a transparent block is read");
+    ok = 1;
+    for (i = 0; i < 0x1000; i++) {
+        ok &= block[i] == 0;
+    }
+    check(ok, "as all see-through pixels");
+
+    write_text("images\\compicon\\1.png", "x");
+    check(write_png_rgba("images\\compicon\\1.png", 1, 1, red), "a block picture can be placed with contents");
+    memset(sheet, 0xAA, sizeof(sheet));
+    check(image_apply_sheet("compicon.edy", sheet, sizeof(sheet)) == 1, "one block of a sheet is replaced");
+    ok = 1;
+    for (i = 0; i < 0x400; i++) {
+        ok &= sheet[i] == 0xAA;
+        ok &= sheet[0x400 + i] == 11;
+    }
+    check(ok, "only the block with a picture and all of it");
+    check(image_sheet_has_overrides("compicon.edy", sizeof(sheet)), "the sheet knows it has a picture");
+    memset(sheet, 0, sizeof(sheet));
+    check(image_load_sheet_only("compicon.edy", sheet, sizeof(sheet)) && sheet[0] == 0 && sheet[0x400] == 11,
+          "a sheet that is not there is built from its pictures");
+
+    find_mods();
+    write_text("mods\\second\\images\\main3.png", "x");
+    check(image_find_page("main3.pcx", found, sizeof(found)) == 1, "a picture of a mod is found");
+    check(strstr(found, "second") != NULL, "in the second mod");
+    write_text("mods\\first\\main3.bmp", "x");
+    check(image_find_page("main3.pcx", found, sizeof(found)) == 1, "the first mod comes first");
+    check(strstr(found, "first") != NULL && strstr(found, "main3.bmp") != NULL, "with its own file");
+    write_text("mods\\first\\images\\main3.tga", "x");
+    check(image_find_page("main3.pcx", found, sizeof(found)) == 1, "images in a mod are found");
+    check(strstr(found, "first") != NULL && strstr(found, "images") != NULL && strstr(found, "main3.tga") != NULL,
+          "in the images folder of the mod");
+    DeleteFileA("mods\\second\\images\\main3.png");
+    DeleteFileA("mods\\first\\main3.bmp");
+    DeleteFileA("mods\\first\\images\\main3.tga");
+    write_text("mods\\first\\main3.pcx", "x");
+    check(image_find_page("main3.pcx", found, sizeof(found)) == 2, "a mod with the original stops the search");
+    DeleteFileA("mods\\first\\main3.pcx");
+    write_text("mods\\second\\images\\main3.png", "x");
+    write_text("images\\main3.png", "x");
+    write_text("main3.bmp", "x");
+    check(image_find_page("main3.pcx", found, sizeof(found)) == 1, "the images folder of the game is next");
+    check(strstr(found, "images") != NULL && strstr(found, "main3.png") != NULL, "before a picture beside the game");
+    DeleteFileA("images\\main3.png");
+    DeleteFileA("mods\\second\\images\\main3.png");
+    check(image_find_page("main3.pcx", found, sizeof(found)) == 1, "a picture beside the original is found");
+    check(strstr(found, "main3.bmp") != NULL, "as the same name with another extension");
+    DeleteFileA("main3.bmp");
+    write_text("news\\df0.pcx", "x");
+    write_text("images\\news\\df0.png", "x");
+    check(image_find_page("news\\df0.pcx", found, sizeof(found)) == 1, "a picture in a subfolder keeps its place");
+    check(strstr(found, "images") != NULL && strstr(found, "news") != NULL && strstr(found, "df0.png") != NULL,
+          "under images in the same subfolder");
+    write_text("direct.png", "x");
+    check(image_find_page("direct.png", found, sizeof(found)) == 1, "a common image named directly is found");
+    check(strstr(found, "direct.png") != NULL, "under its own name");
+
+    write_text("images\\helm1\\3.png", "x");
+    write_text("images\\spons\\visor\\2.png", "x");
+    check(image_find_block("helm1.edy", 3, found, sizeof(found)) == 1, "a block in images is found");
+    check(strstr(found, "helm1") != NULL && strstr(found, "3.png") != NULL, "with the number of the block");
+    check(image_find_block("spons\\visor.edy", 2, found, sizeof(found)) == 1, "a block in a subfolder is found");
+    check(strstr(found, "spons") != NULL && strstr(found, "visor") != NULL && strstr(found, "2.png") != NULL,
+          "under the folder of its sheet");
+
+    DeleteFileA("fixture.png");
+    DeleteFileA("indexed.png");
+    DeleteFileA("red.png");
+    DeleteFileA("clear.png");
+    DeleteFileA("unknown.bmp");
+    DeleteFileA("images\\compicon\\1.png");
+    DeleteFileA("images\\helm1\\3.png");
+    DeleteFileA("images\\spons\\visor\\2.png");
+    DeleteFileA("images\\news\\df0.png");
+    DeleteFileA("news\\df0.pcx");
+    DeleteFileA("direct.png");
+    WritePrivateProfileStringA("mods", NULL, NULL, settings_file());
+    find_mods();
+
+    RemoveDirectoryA("mods\\first\\images");
+    RemoveDirectoryA("mods\\first");
+    RemoveDirectoryA("mods\\second\\images");
+    RemoveDirectoryA("mods\\second");
+    RemoveDirectoryA("mods");
+    RemoveDirectoryA("images\\compicon");
+    RemoveDirectoryA("images\\spons\\visor");
+    RemoveDirectoryA("images\\spons");
+    RemoveDirectoryA("images\\helm1");
+    RemoveDirectoryA("images\\news");
+    RemoveDirectoryA("images");
+    RemoveDirectoryA("news");
+    SetCurrentDirectoryA(before);
+    RemoveDirectoryA(base);
+}
+
 static void check_mods(void)
 {
     char before[MAX_PATH], folder[MAX_PATH], text[8] = "";
@@ -1987,6 +2186,7 @@ int main(int count, char **arguments)
     check_mixer();
     check_paint();
     check_pace();
+    check_image_files();
     check_mods();
     check_network();
     check_sort();

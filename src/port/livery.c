@@ -1887,20 +1887,13 @@ static enum livery_family find_page(const char *name, int width, int *livery, co
     return LIVERY_FAMILY_NONE;
 }
 
-void livery_page_drawn(const char *name, const unsigned char *data, int size, int x, int y, int width, int height,
-                       unsigned int flags)
+static void livery_page_pixels_drawn(const char *name, const unsigned char *pixels, int x, int y, int width,
+                                     int height, unsigned int flags)
 {
     enum livery_family family;
     const unsigned char *mask;
     int livery, which, left = 0, top = 0, right = width, bottom = height, clip = (flags & 0x200) != 0;
 
-    if (!active || width <= 0 || height <= 0 || width * height > MOST) {
-        return;
-    }
-    if (!decode_rows(decoded, width, height, data, size)) {
-        paint_clear((unsigned char *)framebuffer, x, y, width, height);
-        return;
-    }
     family = find_page(name, width, &livery, &mask, &which);
     if (clip) { /* unpack_pcx writes only what lies in picture_area, and never a zero */
         if (picture_area[0] > x) {
@@ -1935,14 +1928,37 @@ void livery_page_drawn(const char *name, const unsigned char *data, int size, in
         /* a design: every group marks its own pixels of the picture */
         const unsigned char *map = design_map(choices[livery].design, which, 0);
 
-        design_drawn(livery, decoded + top * width + left, map != NULL ? map + top * width + left : NULL, x + left,
+        design_drawn(livery, pixels + top * width + left, map != NULL ? map + top * width + left : NULL, x + left,
                      y + top, right - left, bottom - top, width, 1, clip || (flags & 0x20) != 0);
         return;
     }
     paint_drawn((unsigned char *)framebuffer, x + left, y + top, right - left, bottom - top,
                 family == LIVERY_FAMILY_NONE ? 0 : livery_context(livery, family >= LIVERY_FAMILY_FRONT),
-                decoded + top * width + left, width, mask != NULL ? mask + top * width + left : NULL, 1,
+                pixels + top * width + left, width, mask != NULL ? mask + top * width + left : NULL, 1,
                 clip || (flags & 0x20) != 0);
+}
+
+void livery_page_drawn(const char *name, const unsigned char *data, int size, int x, int y, int width, int height,
+                       unsigned int flags)
+{
+    if (!active || width <= 0 || height <= 0 || width * height > MOST) {
+        return;
+    }
+    if (!decode_rows(decoded, width, height, data, size)) {
+        paint_clear((unsigned char *)framebuffer, x, y, width, height);
+        return;
+    }
+    livery_page_pixels_drawn(name, decoded, x, y, width, height, flags);
+}
+
+/* load_page_picture has drawn pixels of width by height palette indices (0 is see-through) at (x, y). */
+void livery_page_pixels(const char *name, const unsigned char *pixels, int x, int y, int width, int height,
+                        unsigned int flags)
+{
+    if (!active || pixels == NULL || width <= 0 || height <= 0 || width * height > MOST) {
+        return;
+    }
+    livery_page_pixels_drawn(name, pixels, x, y, width, height, flags);
 }
 
 /* The movies of the race messages: flis\pitsApal.fli and the like for one car, flis\abpal.fli for two. A movie of one

@@ -41,6 +41,16 @@ void find_mods(void)
     }
 }
 
+int mod_count(void)
+{
+    return count;
+}
+
+const char *mod_folder(int index)
+{
+    return index >= 0 && index < count ? folders[index] : NULL;
+}
+
 const char *mod_file(const char *name)
 {
     static char found[MAX_PATH * 2];

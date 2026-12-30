@@ -44,6 +44,7 @@ The modern career: records with numbers of their own, its saved games and its ne
 - `hud.c`: also shows the texts in scalable fonts, whose letters are not as wide as those of the game (`letter_width`). The game goes on laying out its pages with its own widths; what has to stand at a letter does not. The caret of a text field, a click in it (`hud_field_letter_at`) and the line under a hotkey (`draw_label` in `src/port/labels.c`) are given as the number of a letter, and `hud.c` measures its place in the font it draws with.
 - `audio.c`: mixes music, films, speech and effects for one sound device.
 - `mods.c`: opens the file of a mod in place of the game's. `compat.h` sends `_lopen` here.
+- `image.c`: PNG, JPEG, BMP, TGA and GIF pictures in `images`, mods or beside the original, decoded by `third_party/stb_image.h` and mapped to the palette of the game. `load_page_picture`, `load_file` and `load_file_block` in `src/port/functions/` ask it for a picture before the original PCX or EDY path; `wing.c` gives it the current palette. `tools/export_images.py` writes the game's own pictures as PNG in the same layout. `docs/IMAGES.md` describes the folders and the colours.
 - `network.c`: DirectPlay on top of sockets. The Master relays between the others, and the game's own network code runs as it was. The serial port still fails.
 - `screen.c`: answers like a screen with 256 colours, 20 of them fixed by Windows.
 - `runtime.c`: the `qsort` of 1994, whose order of equal entries the game shows, and two functions with names of their own.

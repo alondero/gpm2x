@@ -43,6 +43,7 @@ static const struct {
     [OPTION_AUTOSAVE] = {"game", "autosave", "Autosave before each race", 3, 0, 0, 10, save_counts, 0},
     [OPTION_MODERN_CAREER] = {"game", "modern_career", "Modern career", 0, 0, 0, 1, switched, 0},
     [OPTION_LIVERY_EDITOR] = {"game", "livery_editor", "Livery editor", 1, 0, 0, 1, switched, 0},
+    [OPTION_IMAGE_FILES] = {"game", "image_files", "Common image files", 1, 0, 0, 1, switched, 0},
     [OPTION_MIXER] = {"sound", "mixer", "Mix sounds together", 1, 0, 0, 1, switched, 1},
     [OPTION_MUSIC_VOLUME] = {"sound", "music", "Music volume", 100, 100, 0, 100, volumes, 0},
     [OPTION_EFFECTS_VOLUME] = {"sound", "effects", "Effects volume", 100, 100, 0, 100, volumes, 0},

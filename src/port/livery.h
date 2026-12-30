@@ -115,6 +115,9 @@ void livery_drawn(const unsigned char *source, int x, int y, int width, int heig
 /* load_page_picture has just drawn the rows of the PCX file name at (x, y); data is what follows the header. */
 void livery_page_drawn(const char *name, const unsigned char *data, int size, int x, int y, int width, int height,
                        unsigned int flags);
+/* load_page_picture has just drawn a common-format picture as palette indices at (x, y). */
+void livery_page_pixels(const char *name, const unsigned char *pixels, int x, int y, int width, int height,
+                        unsigned int flags);
 
 /* The movies of the race messages, which show the liveries of the teams as well: play_movie has just begun to play
  * the movie of that name (flis\pitsApal.fli has one car, flis\abpal.fli two); next_movie_frame has just drawn its

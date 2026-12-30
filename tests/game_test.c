@@ -29,6 +29,7 @@
 #include "../src/platform/options.h"
 #include "../src/platform/paint.h"
 #include "../src/platform/view.h"
+#include "png_writer.h"
 #include "../src/port/career.h"
 #include "../src/port/labels.h"
 #include "../src/port/livery.h"
@@ -157,6 +158,8 @@ void copy_to_saved_screen(int x, int row, int width, int height);
 void restore_area(int x, int row, int width, int height);
 unsigned int draw_car_on_track(unsigned int car);
 unsigned int load_page_picture(LPCSTR name, int x, int y, int width, int height, unsigned int flags);
+unsigned int load_file(LPCSTR name, LPVOID buffer, UINT size);
+int load_file_block(char *name, void *buffer, int size, char block);
 int unpack_pcx(char *screen, char *data, int screen_width, int width, int height, int flags);
 void set_speech_path(const char *name);
 extern char sound_after_speech[], speech_file_name[];
@@ -1007,6 +1010,191 @@ static void check_text_field(void)
     DeleteFileA(ini);
 }
 
+/* A small PCX picture of one colour, with ymax rows as the game draws them. */
+static int write_test_pcx(const char *path, int width, int rows, unsigned char index, const unsigned char *palette)
+{
+    unsigned char header[128], palette_and_marker[769];
+    FILE *file = fopen(path, "wb");
+    int row, left, run;
+
+    if (file == NULL) {
+        return 0;
+    }
+    memset(header, 0, sizeof(header));
+    header[0] = 0x0a;
+    header[1] = 5;
+    header[2] = 1;
+    header[3] = 8;
+    header[8] = 0;
+    header[9] = 0;
+    header[10] = (unsigned char)(rows & 255);
+    header[11] = (unsigned char)(rows >> 8);
+    header[12] = (unsigned char)((width - 1) & 255);
+    header[13] = (unsigned char)((width - 1) >> 8);
+    header[66] = (unsigned char)(width & 255);
+    header[67] = (unsigned char)(width >> 8);
+    fwrite(header, 1, sizeof(header), file);
+    for (row = 0; row < rows; row++) {
+        for (left = 0; left < width; left += run) {
+            run = width - left > 63 ? 63 : width - left;
+            fputc(0xc0 | run, file);
+            fputc(index, file);
+        }
+    }
+    palette_and_marker[0] = 0x0c;
+    memcpy(palette_and_marker + 1, palette, 768);
+    fwrite(palette_and_marker, 1, sizeof(palette_and_marker), file);
+    fclose(file);
+    return 1;
+}
+
+/* The pictures of the game from common-format files in images\\ and mods (docs/IMAGES.md). */
+static void check_image_loading(void)
+{
+    unsigned char palette[768], png[4 * 3 * 4], block[0x1000], sheet[2 * 0x400], raw[0x200], one = 0;
+    unsigned char *framebuffer_copy = calloc(480, 640), *saved_copy = calloc(480, 640);
+    char before[MAX_PATH], old_ini[MAX_PATH], base[MAX_PATH], ini[MAX_PATH], path[512];
+    DWORD old_length;
+    int kept_framebuffer = framebuffer, kept_saved = saved_screen;
+    int i, x_start, y_start, ok;
+
+    old_length = GetEnvironmentVariableA("GPM2X_INI", old_ini, sizeof(old_ini));
+    GetCurrentDirectoryA(sizeof(before), before);
+    GetTempPathA(sizeof(base) - 30, base);
+    strcat(base, "gpm2x_image_game");
+    CreateDirectoryA(base, NULL);
+    SetCurrentDirectoryA(base);
+    snprintf(ini, sizeof(ini), "%s\\images.ini", base);
+    DeleteFileA(ini);
+    SetEnvironmentVariableA("GPM2X_INI", ini);
+    load_options();
+    framebuffer = (int)framebuffer_copy;
+    saved_screen = (int)saved_copy;
+
+    CreateDirectoryA("news", NULL);
+    CreateDirectoryA("images", NULL);
+    CreateDirectoryA("images\\news", NULL);
+    CreateDirectoryA("images\\helm1", NULL);
+    CreateDirectoryA("images\\compicon", NULL);
+
+    memset(palette, 0, sizeof(palette));
+    palette[10 * 3] = 10; palette[10 * 3 + 1] = 20; palette[10 * 3 + 2] = 30;
+    palette[11 * 3] = 200; palette[11 * 3 + 1] = 50; palette[11 * 3 + 2] = 60;
+    palette[12 * 3] = 0; palette[12 * 3 + 1] = 255; palette[12 * 3 + 2] = 0;
+    palette[255 * 3] = palette[255 * 3 + 1] = palette[255 * 3 + 2] = 255;
+    for (i = 0; i < 4 * 3; i++) {
+        png[i * 4] = 200; png[i * 4 + 1] = 50; png[i * 4 + 2] = 60; png[i * 4 + 3] = 255;
+    }
+    png[4] = 0; png[5] = 0; png[6] = 0; png[7] = 0;
+    png[8] = 0; png[9] = 255; png[10] = 0; png[11] = 255;
+    png[12] = 255; png[13] = 255; png[14] = 255; png[15] = 255;
+
+    check(write_test_pcx("testpic.pcx", 4, 3, 10, palette), "an original PCX picture can be made");
+    check(write_png_rgba("images\\testpic.png", 4, 3, png), "its picture in images can be made");
+    memset(framebuffer_copy, 0xAA, 480 * 640);
+    same(load_page_picture("testpic.pcx", 2, 1, 0, 0, 0), 1, "a picture in images replaces the PCX");
+    check(framebuffer_copy[640 + 2] == 11 && framebuffer_copy[640 + 3] == 0
+              && framebuffer_copy[640 + 4] == 12 && framebuffer_copy[640 + 5] == 255
+              && framebuffer_copy[640 + 6] == 0xAA,
+          "with its pixels, see-through ones and the palette of the PCX");
+
+    set_option(OPTION_IMAGE_FILES, 0);
+    memset(framebuffer_copy, 0, 480 * 640);
+    same(load_page_picture("testpic.pcx", 2, 1, 0, 0, 0), 1, "with the option off the PCX is loaded as before");
+    check(framebuffer_copy[640 + 2] == 10 && framebuffer_copy[640 + 5] == 10,
+          "with the pixels of the PCX");
+    set_option(OPTION_IMAGE_FILES, 1);
+
+    check(write_test_pcx("news\\df0.pcx", 4, 3, 10, palette), "a driver portrait PCX can be made");
+    check(write_png_rgba("images\\news\\df0.png", 4, 3, png), "and its PNG in images\\news");
+
+    memset(framebuffer_copy, 0xAA, 480 * 640);
+    same(load_page_picture("news\\df0.pcx", 0x10, 0x20, 0x100, 0x15e, 0x37), 1,
+         "a driver portrait is loaded from its PNG as the news page does");
+    x_start = 0x10 + (0x100 - 4) / 2;
+    y_start = 0x20 + ((0x15e - 1) - 3) / 2;
+    check(framebuffer_copy[y_start * 640 + x_start] == 11
+              && framebuffer_copy[y_start * 640 + x_start + 1] == 0xAA
+              && framebuffer_copy[y_start * 640 + x_start + 2] == 12
+              && framebuffer_copy[y_start * 640 + x_start + 3] == 255,
+          "in the place and with the see-through pixels of the original");
+
+    check(write_png_rgba("images\\news\\df99.png", 4, 3, png), "a driver portrait in images alone can be made");
+    same(load_file("news\\df99.pcx", &one, 1), 1, "and the one-byte check of the news page finds it");
+    memset(framebuffer_copy, 0xAA, 480 * 640);
+    same(load_page_picture("news\\df99.pcx", 0x10, 0x20, 0x100, 0x15e, 0x37), 1,
+         "and the portrait itself is loaded without a PCX");
+    check(framebuffer_copy[y_start * 640 + x_start] == 11, "from the PNG");
+
+    check(write_png_rgba("images\\helm1\\5.png", 1, 1, png), "a helmet picture can be made");
+    memset(block, 0xAA, sizeof(block));
+    same(load_file_block((char *)"helm1.edy", block, 0x1000, 5), 1, "a helmet block is loaded from its PNG");
+    ok = 1;
+    for (i = 0; i < 0x1000; i++) {
+        ok &= block[i] == 11;
+    }
+    check(ok, "scaled to the size of a helmet and mapped to the palette");
+
+    png[0] = 0; png[1] = 255; png[2] = 0; png[3] = 255;
+    check(write_png_rgba("images\\compicon\\1.png", 1, 1, png), "a team logo picture can be made");
+    memset(sheet, 0xAA, sizeof(sheet));
+    same(load_file("compicon.edy", sheet, sizeof(sheet)), 1, "a sheet that is not there is loaded from its PNG blocks");
+    ok = 1;
+    for (i = 0; i < 0x400; i++) {
+        ok &= sheet[i] == 0 && sheet[0x400 + i] == 12;
+    }
+    check(ok, "with the block of the PNG and empty others");
+
+    png[0] = 200; png[1] = 50; png[2] = 60; png[3] = 255;
+    png[4] = 0; png[5] = 0; png[6] = 0; png[7] = 0;
+    png[8] = 0; png[9] = 255; png[10] = 0; png[11] = 255;
+    png[12] = 0; png[13] = 0; png[14] = 255; png[15] = 255;
+    check(write_png_rgba("images\\onlypic.png", 2, 2, png), "a picture without a PCX can be made");
+    memset(framebuffer_copy, 0xAA, 480 * 640);
+    same(load_page_picture("onlypic.pcx", 0, 0, 0, 0, 0), 1, "a picture in images is loaded without a PCX");
+    check(framebuffer_copy[0] != 0 && framebuffer_copy[1] == 0 && framebuffer_copy[2] != 0
+              && framebuffer_copy[640] != 0 && framebuffer_copy[641] != 0,
+          "with a palette made from it and see-through pixels");
+
+    check(write_test_pcx("rawtest.pcx", 4, 3, 10, palette), "a PCX picture read whole can be made");
+    for (i = 0; i < 4 * 3; i++) {
+        png[i * 4] = 200; png[i * 4 + 1] = 50; png[i * 4 + 2] = 60; png[i * 4 + 3] = 255;
+    }
+    check(write_png_rgba("images\\rawtest.png", 4, 3, png), "and its PNG in images");
+    memset(raw, 0, sizeof(raw));
+    same(load_file("rawtest.pcx", raw, sizeof(raw)), 1, "a PCX read whole is rebuilt from its PNG");
+    check(raw[0] == 0x0a && raw[0x80] == 0xc4 && raw[0x81] == 11 && raw[0x84] == 0xc4 && raw[0x85] == 11,
+          "with the header and compressed rows of the PNG");
+
+    DeleteFileA("testpic.pcx");
+    DeleteFileA("rawtest.pcx");
+    DeleteFileA("images\\rawtest.png");
+    DeleteFileA("images\\testpic.png");
+    DeleteFileA("news\\df0.pcx");
+    DeleteFileA("images\\news\\df0.png");
+    DeleteFileA("images\\news\\df99.png");
+    DeleteFileA("images\\helm1\\5.png");
+    DeleteFileA("images\\compicon\\1.png");
+    DeleteFileA("images\\onlypic.png");
+    DeleteFileA(ini);
+    framebuffer = kept_framebuffer;
+    saved_screen = kept_saved;
+    free(framebuffer_copy);
+    free(saved_copy);
+    SetCurrentDirectoryA(before);
+    RemoveDirectoryA("news");
+    RemoveDirectoryA("images\\news");
+    RemoveDirectoryA("images\\helm1");
+    RemoveDirectoryA("images\\compicon");
+    RemoveDirectoryA("images");
+    RemoveDirectoryA(base);
+    if (old_length > 0) {
+        SetEnvironmentVariableA("GPM2X_INI", old_ini);
+    } else {
+        SetEnvironmentVariableA("GPM2X_INI", NULL);
+    }
+}
+
 static void check_functions(void)
 {
     new_game(1);
@@ -1028,6 +1216,7 @@ static void check_functions(void)
     check_strip_over_panel();
     check_messages();
     check_shelves();
+    check_image_loading();
     check_text_field();
 }
 
