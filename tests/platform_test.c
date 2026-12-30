@@ -1029,6 +1029,39 @@ static void check_text_size(void)
     DeleteDC(dc);
 }
 
+/* Font 3 of the game draws its main letters two pixels below the y it is given, so its callers give a y two pixels
+ * above the label beside them. The modern font of that style has to stand in the same place as the label. */
+static void check_shadow_origin(void)
+{
+    static const int styles[2] = {HUD_FONT_REGULAR, HUD_FONT_SHADOW};
+    static const int ys[2] = {40, 38};
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), PART_WIDTH, -PART_HEIGHT, 1, 32, BI_RGB}};
+    HWND window = (HWND)(INT_PTR)0x23457;
+    RECT all = {0, 0, PART_WIDTH, PART_HEIGHT};
+    HDC dc = CreateCompatibleDC(NULL);
+    DWORD *bits = NULL;
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    RECT box[2];
+    int i;
+
+    set_option(OPTION_MODERN_FONTS, 1);
+    for (i = 0; i < 2; i++) {
+        fill_part(bits, &all, PART_GREY);
+        hud_clear(window);
+        hud_add_text(window, "1", 20, ys[i], 20, styles[i], 11, -1);
+        hud_render(window, dc, bits, PART_WIDTH, PART_HEIGHT, &all, 640, 460, 0);
+        GdiFlush();
+        box[i] = drawn_box(bits);
+    }
+    check(box[0].bottom > box[0].top && abs(box[0].top - box[1].top) <= 1,
+          "a value of the shadowed font stands on the line of its label");
+    hud_close_window(window);
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+}
+
 /* A WAV file of the game's kind: 8 bits, mono, 11025 Hz. */
 static int make_wave(unsigned char *file, int samples, unsigned char value, unsigned int claimed)
 {
@@ -1945,6 +1978,7 @@ int main(int count, char **arguments)
     check_hud();
     check_hud_parts();
     check_text_size();
+    check_shadow_origin();
     check_caret();
     check_icons();
     check_messages();

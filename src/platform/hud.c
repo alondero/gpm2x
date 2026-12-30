@@ -2239,6 +2239,12 @@ static void draw_hd_text(HDC dc, const char *text, int x, int y, int max_w, int 
         draw_x = x;
         draw_y = y;
     }
+    if (font_style == HUD_FONT_SHADOW) {
+        /* Font 3 of the game draws its main letters two pixels right and down of the y that it is given, and its
+         * callers give it a y two pixels above the label beside them. */
+        draw_x += round_i(2.0 * sx);
+        draw_y += round_i(2.0 * sy);
+    }
 
     SetBkMode(dc, TRANSPARENT);
     if (font_style == HUD_FONT_OUTLINE) {
