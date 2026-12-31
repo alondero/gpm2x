@@ -295,7 +295,8 @@ static void season_end(struct area area)
         number_in(cut_right(&card, 70), FONT_DISPLAY, 32, medal(drivers[driver].position), ALIGN_RIGHT, ordinal(drivers[driver].position + 1));
         card = centred(card, card.w, 46);
         text_in(cut_top(&card, 25), FONT_BODY_BOLD, 16.5f, theme.text, ALIGN_LEFT, driver_text(driver));
-        text_in(card, FONT_BODY, 14, theme.soft, ALIGN_LEFT, form("%d points, %d win%s", drivers[driver].season_points,
+        text_in(card, FONT_BODY, 14, theme.soft, ALIGN_LEFT, form("%d point%s, %d win%s", drivers[driver].season_points,
+             drivers[driver].season_points == 1 ? "" : "s",
                                                                   drivers[driver].season_wins, drivers[driver].season_wins == 1 ? "" : "s"));
     }
 }

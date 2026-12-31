@@ -149,7 +149,8 @@ static void own_driver(struct area area, int driver, int leader)
     text_in(cut_top(&line, 24), FONT_BODY_BOLD, 16, theme.text, ALIGN_LEFT, driver_text(driver));
     text_in(line, FONT_BODY, 13.5f, theme.soft, ALIGN_LEFT,
             driver == leader ? form("%d points", record->season_points)
-                             : form("%d points, %d behind", record->season_points, drivers[leader].season_points - record->season_points));
+                             : form("%d point%s, %d behind", record->season_points, record->season_points == 1 ? "" : "s",
+                                    drivers[leader].season_points - record->season_points));
     cut_top(&area, 12);
     form_bars(cut_top(&area, 34), record);
 }
