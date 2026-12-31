@@ -1,4 +1,4 @@
-/* The way to a race and back: what is played, who travels, the lights, the garage, the grid, and the podium. */
+/* The way to a race and back: what is played, who travels, the lights, the garage and the grid. */
 #include <stdlib.h>
 
 #include "art.h"
@@ -16,7 +16,6 @@
 #define VK_ESCAPE 0x1B
 
 extern struct track current_track, session_track;
-extern char finished_track[];
 extern char weather_now, session_started;
 extern int page_choice_3, start_lights_lit, live_results_context, chosen_repair;
 extern unsigned char damaged_components[];
@@ -36,7 +35,7 @@ struct finisher slowest_allowed_time(void);
 void draw_race_announcement_page(), draw_lap_times_page(), draw_banned_teams_page(), draw_transport_page(), draw_start_lights_page(),
     draw_live_results_page(), draw_race_list_page(), draw_session_times_page(), draw_qualifying_times_page(),
     draw_failed_to_qualify_page(), draw_pit_stops_page(), draw_pit_repair_panel(), draw_driver_orders_panel(),
-    draw_weather_report_panel(), draw_drivers_podium_page(), draw_teams_podium_page(), draw_scrutineering_page();
+    draw_weather_report_panel(), draw_scrutineering_page();
 
 /* Parts these pages share ------------------------------------------------------------------------------------------- */
 
@@ -716,58 +715,6 @@ static void weather(struct area area)
 
 /* After the race ---------------------------------------------------------------------------------------------------- */
 
-static void podium_step(struct area area, int place, colour of, float height, const char *name, const char *note, int team)
-{
-    struct area step = area_of(area.x, area.y + area.h - height, area.w, height);
-
-    fill_gradient(step, blend(theme.raised, of, 0.35f), theme.panel);
-    fill(area_of(step.x, step.y, step.w, 5), of);
-    text_in(area_of(step.x, step.y + 14, step.w, 90), FONT_DISPLAY, 82, fade(theme.text, 0.9f), ALIGN_CENTRE, form("%d", place));
-    text_in(area_of(step.x + 8, step.y + 104, step.w - 16, 32), FONT_NARROW_BOLD, 24, is_player(team) ? theme.accent : theme.text, ALIGN_CENTRE, name);
-    text_in(area_of(step.x + 8, step.y + 136, step.w - 16, 24), FONT_BODY, 15, theme.soft, ALIGN_CENTRE, note);
-}
-
-static void podium(const char *title, int shows_teams)
-{
-    static const int places[] = {1, 0, 2}; /* from left to right */
-    static const float heights[] = {240, 300, 200};
-    static const colour metals[] = {0xFFC3CAD3, 0xFFE9B949, 0xFFC98246};
-    const struct track *finished = (const struct track *)finished_track; /* current_track is the next one already */
-    struct area area = over_photo("im0013_3.pcx", 0.3f);
-    int i;
-
-    page_head(&area, finished->country, title, form("%s Grand Prix", trimmed(finished->name)));
-    page_foot(&area, 0, NULL, 1, "Go on");
-    area = centred(area, area.w > 900 ? 900 : area.w, area.h);
-    for (i = 0; i < 3; i++) {
-        const struct race_result *result = &race_results[places[i]];
-        struct area part = column(area, i, 3, 10);
-
-        if (result->driver < 0 || result->team < 0) {
-            continue;
-        }
-        if (shows_teams) {
-            draw_logo(result->team, area_of(part.x + part.w / 2 - 55, part.y + part.h - heights[i] - 124, 110, 110));
-        } else {
-            draw_portrait(result->driver, area_of(part.x + part.w / 2 - 52, part.y + part.h - heights[i] - 144, 104, 130), 10);
-        }
-        podium_step(part, places[i] + 1, metals[i], heights[i], shows_teams ? team_text(result->team) : driver_text(result->driver),
-                    shows_teams ? driver_text(result->driver) : team_text(result->team), result->team);
-    }
-}
-
-static void drivers_podium(struct area area)
-{
-    (void)area;
-    podium("The podium", 0);
-}
-
-static void teams_podium(struct area area)
-{
-    (void)area;
-    podium("The winning teams", 1);
-}
-
 static void scrutineering(struct area area)
 {
     int i;
@@ -807,7 +754,5 @@ const struct screen weekend_screens[] = {
     {draw_pit_repair_panel, SCREEN_PANEL, repair},
     {draw_driver_orders_panel, SCREEN_PANEL, orders},
     {draw_weather_report_panel, SCREEN_PANEL, weather},
-    {draw_drivers_podium_page, SCREEN_WHOLE, drivers_podium},
-    {draw_teams_podium_page, SCREEN_WHOLE, teams_podium},
     {draw_scrutineering_page, SCREEN_WHOLE, scrutineering},
     {0}};

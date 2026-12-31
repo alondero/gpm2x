@@ -33,9 +33,9 @@ int stop_page_key_timers(void);
 void activate_window(int window);
 void draw_developer_page(), draw_track_edit_page(), draw_grid_editor_page();
 
-static const struct screen *const lists[] = {start_screens, home_screens, people_screens, money_screens, car_screens,
-                                             factory_screens, testing_screens, race_screens, result_screens, weekend_screens,
-                                             office_screens, sponsor_screens, supplier_screens, mail_screens};
+static const struct screen *const lists[] = {start_screens, home_screens, people_screens, driver_screens, talk_screens,
+                                             money_screens, car_screens, factory_screens, testing_screens, race_screens, result_screens,
+                                             history_screens, weekend_screens, office_screens, sponsor_screens, supplier_screens, mail_screens};
 
 static struct request {
     enum { NOTHING, PRESS, CALL, TEXT } kind;
@@ -49,10 +49,16 @@ static struct request {
 static int wish_count; /* before the one that the next request is written to */
 #define wish wishes[wish_count]
 
+static int has_wish(void)
+{
+    return wish_count > 0 || wish.kind != NOTHING;
+}
+
 static ui_screen *own_window;
 static int is_dirty = 1, is_painting, has_timer;
 static unsigned int painted_at, seen_state;
 static int seen_page, seen_panel;
+static unsigned int pages_seen;
 
 /* Where the picture of the game is, in pixels of the window; empty when it is not shown. */
 static RECT game_place, game_part;
@@ -210,6 +216,38 @@ void stage_text(int control, const char *text)
     snprintf(wish.text, sizeof(wish.text), "%s", text);
 }
 
+/* A place before the request that is made in the ordinary way, which moves on by one. */
+static struct request *next_in_queue(int kind, int control)
+{
+    struct request *next = &wishes[wish_count];
+
+    if (wish_count + 1 < (int)(sizeof(wishes) / sizeof(wishes[0]))) {
+        wishes[wish_count + 1] = *next;
+        wish_count++;
+    }
+    memset(next, 0, sizeof(*next));
+    next->kind = kind;
+    next->control = control;
+    return next;
+}
+
+void stage_queue_press(int control)
+{
+    next_in_queue(PRESS, control)->x = -1;
+}
+
+void stage_queue_text(int control, const char *text)
+{
+    struct request *next = next_in_queue(TEXT, control);
+
+    snprintf(next->text, sizeof(next->text), "%s", text);
+}
+
+unsigned int stage_visit(void)
+{
+    return pages_seen;
+}
+
 void stage_show(ui_screen *screen)
 {
     own_window = screen;
@@ -231,6 +269,10 @@ static void press_control(int control, int x, int y, int arrives)
         return;
     }
     pressed = is_panel ? &panel_controls[control] : &page_controls[control];
+    if (x < 0) { /* from the queue */
+        x = (pressed->left + pressed->right) / 2;
+        y = (pressed->top + pressed->bottom) / 2;
+    }
     handler = (void (*)(void))(is_panel ? panel_handler : page_handler);
     type = pressed->type;
     if (type == 3) {
@@ -289,6 +331,9 @@ static void do_wish(void)
     struct request all[sizeof(wishes) / sizeof(wishes[0])];
     int i, count = wish_count + 1;
 
+    if (!has_wish()) {
+        return;
+    }
     memcpy(all, wishes, sizeof(all)); /* a message box of the game can lead back to here */
     memset(wishes, 0, sizeof(wishes));
     wish_count = 0;
@@ -300,10 +345,8 @@ static void do_wish(void)
         } else if (all[i].kind == TEXT) {
             type_text(all[i].control, all[i].text);
         }
-        if (all[i].kind != NOTHING) {
-            is_dirty = 1;
-        }
     }
+    is_dirty = 1;
 }
 
 /* The picture ------------------------------------------------------------------------------------------------------ */
@@ -341,14 +384,19 @@ static void game_panel(void)
     stage_game_picture(card, part);
 }
 
+/* Between two races the game shows one page after the other, and some of them are also places of the navigation. */
+static int is_event(const struct screen *screen)
+{
+    return screen->kind == SCREEN_EVENT || !page_has_icon_bar || page_context == 10 || page_context == 11;
+}
+
 static void page(const struct screen *screen)
 {
     struct area area = area_of(0, 0, ui.width, ui.height);
 
     fill(area, theme.back);
     if (screen != NULL && screen->kind != SCREEN_WHOLE) {
-        /* Between two races the game shows some of the pages of the desk one after the other, without its icons. */
-        area = screen->kind == SCREEN_EVENT || !page_has_icon_bar ? shell_event_frame(screen) : shell_frame(screen);
+        area = is_event(screen) ? shell_event_frame(screen) : shell_frame(screen);
         screen->draw(area);
     } else if (screen != NULL) {
         screen->draw(area);
@@ -400,6 +448,7 @@ static void look_for_changes(void)
         }
         seen_page = shown_page();
         seen_panel = has_panel() ? panel_draw : 0;
+        pages_seen++;
         ui_forget();
         is_dirty = 1;
     }
@@ -510,7 +559,7 @@ static int message(UINT message, WPARAM wparam, LPARAM lparam)
         }
         begin();
         is_used = ui_key_down((int)wparam, GetKeyState(VK_SHIFT) < 0, whole) || own_window != NULL;
-        is_used |= wish.kind != NOTHING;
+        is_used |= has_wish();
         is_dirty = 1;
         do_wish();
         return is_used;
