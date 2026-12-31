@@ -25,7 +25,9 @@ Seen in Wine on Linux on 2026-12-28, with the drawn icons (`modern_icons`): the 
 
 Seen in Wine on Linux on 2026-12-28, with `modern_messages`: the question before a test, the list of keys, the notice after saving, and with `original=1` the message box of before. Saving under a new name, loading from the list of files, and the page of options as well; with `modern_messages=0` the dialogs of Windows. The other dialogs of `GPM2.EXE`, those of network games among them, were opened by a test program with made-up contents, not in a network game. Still drawn by Windows: scroll bars, the open list of a drop-down field, and the file window behind "Other folder...".
 
-**Not tried yet**: gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game other than the one of a pit stop, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
+Seen in Wine on Linux on 2026-12-31, with `modern_ui`, the default: the new interface from the front page through the pages of the team, a whole race weekend, testing, and the pages after a race (`tests/tours/`); the pages of 1996 with `modern_ui=0` and with `original=1`. Still pictures of 1996 inside the new interface: the editor for a game of one's own (teams, drivers, engines, calendar, points), the pages that set up a network game, and the TV coverage list.
+
+**Not tried yet**: the new interface on Windows, a driver signed or a facility sold in it and then checked in the records,  gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game other than the one of a pit stop, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
 
 ## Next
 
@@ -34,9 +36,10 @@ Seen in Wine on Linux on 2026-12-28, with `modern_messages`: the question before
 3. **Saved games of the original.** One has to go from the original to the port and back.
 4. **One declaration for each variable.** Files of the game declare the same variable with different types. One header with one type each, first in gpm2-decomp, then lets the compiler find mistakes.
 5. **Network games**: a whole race, a player who leaves in the middle, and checks on what arrives from other computers.
-6. **Mods**: choose them on the page of options; texts from files.
+6. **Mods**: they can be chosen and ordered in the options; next a format with a description of each (#37), and texts from files.
 7. **The modern career** (`docs/MODERN.md`, issue #14). The records, the saves and the network protocol are there. Next, longer careers and history (#8) take over the season. Still open: the pages of a network game use the protocol of 1996, not `src/modern/session.c`.
-8. **Other systems and 64 bits.** Addresses have to leave the `int` variables first. Then the platform layer can move to a library such as SDL.
+8. **The new interface** (`docs/MODERN-UI.md`, issue #38): the pages that are still pictures of 1996, and help of its own in place of WinHelp.
+9. **Other systems and 64 bits.** Addresses have to leave the `int` variables first. Then the platform layer can move to a library such as SDL.
 
 ## Kinds of mistakes to expect
 

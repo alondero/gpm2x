@@ -21,6 +21,17 @@ void view_repaint(HWND window);
 HWND view_main_window(void);        /* NULL before it opens and after it closes */
 void view_main_area(RECT *area);     /* the picture of the game in it, on the screen */
 
+/* The modern interface (src/ui/stage.c), when it is there and switched on: it draws the inside of the main window and gets
+ * the mouse and the keys before the game does. What the game draws itself is shown only where paint calls show_game: whole
+ * is the place of all of it, in pixels of the window, and part is what may be seen. */
+struct view_stage {
+    int (*is_on)(void);
+    void (*paint)(unsigned int *pixels, int width, int height, void (*show_game)(const RECT *whole, const RECT *part));
+    int (*message)(UINT message, WPARAM wparam, LPARAM lparam); /* 1: dealt with */
+    void (*touched)(void);                                      /* the game has drawn something */
+};
+void view_set_stage(const struct view_stage *stage);
+
 /* What the game's own calls become (compat.h, wing.c). */
 #ifndef GetClientRect /* with compat.h, windows.h has declared it under this name */
 BOOL WINAPI view_GetClientRect(HWND window, RECT *area);

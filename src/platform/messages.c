@@ -85,7 +85,7 @@ static void draw_notice(struct notice *notice, int percent)
     line.top = padding - card_scaled(1, percent);
     line.right = line.left + inner - title_height;
     line.bottom = line.top + title_height;
-    card_draw_line(picture->dc, notice->title, &line, card_scaled(11, percent), FW_BOLD, GOLD, DT_LEFT);
+    card_draw_line(picture->dc, notice->title, &line, card_scaled(11, percent), FW_BOLD, TITLE_COLOUR, DT_LEFT);
     line.right = line.left + inner;
     card_draw_line(picture->dc, "\xD7", &line, card_scaled(14, percent), FW_NORMAL, GREY, DT_RIGHT); /* the sign for times */
     card_lay_out_text(picture->dc, notice->text, line.left, line.bottom + card_scaled(2, percent), inner, percent, 12, 1);
@@ -340,7 +340,7 @@ static void draw_question(struct question *question)
     card_fill_framed(picture, &card, card_scaled(7, percent), max(1, percent / 100), CARD_COLOUR, EDGE_COLOUR);
     SetRect(&line, card.left + padding, card.top + padding - card_scaled(3, percent), card.right - padding,
             card.top + padding + card_scaled(17, percent));
-    card_draw_line(picture->dc, question->title, &line, card_scaled(15, percent), FW_BOLD, GOLD, DT_LEFT);
+    card_draw_line(picture->dc, question->title, &line, card_scaled(15, percent), FW_BOLD, TITLE_COLOUR, DT_LEFT);
     card_lay_out_text(picture->dc, question->text, line.left, card.top + padding + card_scaled(24, percent), inner, percent, size, 1);
     for (i = 0; i < question->count; i++) {
         RECT *place = &question->places[i];

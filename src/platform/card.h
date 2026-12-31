@@ -6,15 +6,25 @@
 
 #include <windows.h>
 
-/* 0xRRGGBB, as in the memory of a picture */
-#define CARD_COLOUR 0x141B27
-#define EDGE_COLOUR 0x3A4A62
-#define GOLD 0xFFDE3C
-#define DARK 0x12161C
-#define WHITE 0xF8FAFC
-#define GREY 0xAEB9C8
-#define FIELD_COLOUR 0x0C111A
-#define BUTTON_COLOUR 0x2A374A
+/* 0xRRGGBB, as in the memory of a picture. gold: what is chosen, and the first button; dark: a text on it. */
+struct card_look {
+    DWORD card, edge, gold, dark, title, white, grey, field, button;
+};
+const struct card_look *card_look(void); /* follows the option modern_ui */
+
+#define CARD_COLOUR (card_look()->card)
+#define EDGE_COLOUR (card_look()->edge)
+#define GOLD (card_look()->gold)
+#define DARK (card_look()->dark)
+#define TITLE_COLOUR (card_look()->title)
+#define WHITE (card_look()->white)
+#define GREY (card_look()->grey)
+#define FIELD_COLOUR (card_look()->field)
+#define BUTTON_COLOUR (card_look()->button)
+
+/* From the new interface: the colour of the player's team, a text on it, and fonts that it has given to Windows. */
+void card_set_accent(DWORD accent, DWORD text);
+void card_set_fonts(const char *plain, const char *bold);
 
 struct picture {
     HDC dc;

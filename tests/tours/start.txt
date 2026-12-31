@@ -1,0 +1,24 @@
+# The start flow and the desk.
+wait 1500
+front
+wait 1500
+
+shot front
+press 2
+wait 400
+shot levels
+press 4
+wait 300
+press 0
+wait 500
+shot teams
+press 5
+wait 300
+shot teams2
+press 0
+wait 1500
+shot grid
+press 31
+wait 1500
+shot home
+quit

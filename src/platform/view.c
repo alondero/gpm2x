@@ -45,6 +45,7 @@ int __stdcall main_window_message(int window, int message, int wparam, int lpara
 int __stdcall child_window_message(int window, int message, int wparam, int lparam);
 
 static struct view views[VIEWS];
+static const struct view_stage *stage;
 static int is_full_screen, is_moving_all, is_dragging;
 static long long composed_pixels;
 static WINDOWPLACEMENT place_before_full_screen;
@@ -130,6 +131,21 @@ void view_snap(RECT *moving, const RECT *to, int distance)
     }
 }
 
+/* The modern interface ---------------------------------------------------------------------------------------------- */
+
+#define STAGE_WIDTH 1280 /* the window at 100 percent */
+#define STAGE_HEIGHT 720
+
+void view_set_stage(const struct view_stage *new_stage)
+{
+    stage = new_stage;
+}
+
+static int is_staged(const struct view *view)
+{
+    return view->kind == MAIN && stage != NULL && stage->is_on();
+}
+
 /* Views ----------------------------------------------------------------------------------------------------------- */
 
 static struct view *find_view(HWND window)
@@ -158,6 +174,9 @@ static void lay_out(struct view *view)
     RECT client;
 
     GetClientRect(view->window, &client);
+    if (view->scaled && is_staged(view) && !IsRectEmpty(&view->shown)) {
+        return; /* paint_stage says where it is */
+    }
     if (view->scaled) {
         view_fit(view->width, view->height, &client, &view->shown);
     } else {
@@ -176,6 +195,12 @@ static void set_client_size(struct view *view, int width, int height)
 
 int view_scale(void)
 {
+    if (views[MAIN].window && is_staged(&views[MAIN])) {
+        RECT client;
+
+        GetClientRect(views[MAIN].window, &client);
+        return max(50, min(MulDiv(client.right, 130, STAGE_WIDTH), MulDiv(client.bottom, 130, STAGE_HEIGHT)));
+    }
     return views[MAIN].window && !IsRectEmpty(&views[MAIN].shown)
                ? MulDiv(views[MAIN].shown.right - views[MAIN].shown.left, 100, views[MAIN].width) : 100;
 }
@@ -189,9 +214,33 @@ void view_main_area(RECT *area)
 {
     POINT corner = {0, 0};
 
-    *area = views[MAIN].shown;
+    if (is_staged(&views[MAIN])) {
+        GetClientRect(views[MAIN].window, area);
+    } else {
+        *area = views[MAIN].shown;
+    }
     ClientToScreen(views[MAIN].window, &corner);
     OffsetRect(area, corner.x, corner.y);
+}
+
+/* The modern interface fills most of the screen, and is wider than the game was. */
+static void stage_size(HWND window, int percent, int *width, int *height)
+{
+    MONITORINFO monitor = {sizeof(monitor)};
+    int room_x = STAGE_WIDTH, room_y = STAGE_HEIGHT, frame_width, frame_height;
+
+    if (percent >= 50) {
+        *width = MulDiv(STAGE_WIDTH, percent, 100);
+        *height = MulDiv(STAGE_HEIGHT, percent, 100);
+        return;
+    }
+    frame_size(window, &frame_width, &frame_height);
+    if (GetMonitorInfoA(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
+        room_x = (monitor.rcWork.right - monitor.rcWork.left) * 9 / 10 - frame_width;
+        room_y = (monitor.rcWork.bottom - monitor.rcWork.top) * 9 / 10 - frame_height;
+    }
+    *width = min(room_x, MulDiv(room_y, 16, 9));
+    *height = MulDiv(*width, 9, 16);
 }
 
 /* Half steps, as many as the screen has room for. */
@@ -241,7 +290,7 @@ static void centre_on_screen(HWND window)
 
 static void place_key(const struct view *view, char *key, int size)
 {
-    snprintf(key, size, view->kind == 0 ? "main" : "window%d", view->kind);
+    snprintf(key, size, is_staged(view) ? "modern" : view->kind == 0 ? "main" : "window%d", view->kind);
 }
 
 static const char *place_section(void)
@@ -339,7 +388,12 @@ void view_open(HWND window, int kind, int width, int height)
         set_style(window, WS_THICKFRAME | WS_MAXIMIZEBOX, 0);
     }
     if (!restore_place(view)) {
-        set_client_size(view, MulDiv(width, wanted_scale(), 100), MulDiv(height, wanted_scale(), 100));
+        if (is_staged(view)) {
+            stage_size(window, option(OPTION_SCALE), &width, &height);
+            set_client_size(view, width, height);
+        } else {
+            set_client_size(view, MulDiv(width, wanted_scale(), 100), MulDiv(height, wanted_scale(), 100));
+        }
         centre_on_screen(window);
     }
     lay_out(view);
@@ -436,11 +490,18 @@ void view_set_scale(int percent)
     if (IsZoomed(view->window)) {
         ShowWindow(view->window, SW_RESTORE);
     }
-    if (percent == 0) {
-        percent = wanted_scale();
-    }
     GetWindowRect(view->window, &area);
-    set_client_size(view, MulDiv(view->width, percent, 100), MulDiv(view->height, percent, 100));
+    if (is_staged(view)) {
+        int width, height;
+
+        stage_size(view->window, percent, &width, &height);
+        set_client_size(view, width, height);
+    } else {
+        if (percent == 0) {
+            percent = wanted_scale();
+        }
+        set_client_size(view, MulDiv(view->width, percent, 100), MulDiv(view->height, percent, 100));
+    }
     centre_on(view->window, (area.left + area.right) / 2, (area.top + area.bottom) / 2);
     remember_place(view);
 }
@@ -456,6 +517,7 @@ void view_options_changed(void)
     if (option(OPTION_FULL_SCREEN) != is_full_screen) {
         view_toggle_full_screen();
     }
+    SetRectEmpty(&view->shown); /* the modern interface may have been switched on or off */
     is_moving_all = 1;
     if (!is_full_screen) {
         if (option(OPTION_RESIZE)) {
@@ -794,11 +856,51 @@ static int present_hd(struct view *view, HDC target, int x, int y, int width, in
     return 1;
 }
 
+/* The page of the game inside the modern interface, while that paints. */
+static void show_in_stage(const RECT *whole, const RECT *wanted)
+{
+    struct view *view = &views[MAIN];
+    RECT all, part;
+    int saved;
+
+    SetRect(&all, 0, 0, view->present_w, view->present_h);
+    if (view->copy == NULL || !IntersectRect(&part, wanted, &all)) {
+        return;
+    }
+    view->shown = *whole;
+    saved = SaveDC(view->present_dc);
+    IntersectClipRect(view->present_dc, part.left, part.top, part.right, part.bottom);
+    stretch_picture(view, view->present_dc, &part);
+    if (hud_any_modern_option()) {
+        hud_render_part(view->window, view->present_dc, view->present_bits, view->present_w, view->present_h,
+                        &view->shown, view->width, view->height, 0, &part);
+        hud_mark_shown(view->window);
+    }
+    RestoreDC(view->present_dc, saved);
+    GdiFlush();
+}
+
+static void paint_stage(struct view *view, HDC target)
+{
+    RECT client;
+
+    GetClientRect(view->window, &client);
+    if (client.right > 0 && client.bottom > 0 && ensure_present(view, target, client.right, client.bottom)) {
+        GdiFlush();
+        stage->paint((unsigned int *)view->present_bits, client.right, client.bottom, show_in_stage);
+        BitBlt(target, 0, 0, client.right, client.bottom, view->present_dc, 0, 0, SRCCOPY);
+    }
+}
+
 void view_repaint(HWND window)
 {
     struct view *view = find_view(window);
     HDC dc;
 
+    if (view != NULL && is_staged(view)) {
+        InvalidateRect(view->window, NULL, FALSE);
+        return;
+    }
     if (view == NULL || view->copy == NULL) {
         return;
     }
@@ -828,6 +930,10 @@ BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int 
     if (painted != NULL) {
         paint_present(painted, view->copy_bits, view->width, view->height, x, y, width, height, source_x, source_y,
                       source_width, source_height);
+    }
+    if (is_staged(view)) {
+        stage->touched();
+        return TRUE;
     }
     if (modern && present_hd(view, target, x, y, width, height)) {
         return TRUE;
@@ -953,6 +1059,38 @@ static int view_message(struct view *view, UINT message, WPARAM wparam, LPARAM *
     MINMAXINFO *limits;
 
     *result = 0;
+    if (is_staged(view)) {
+        PAINTSTRUCT paint;
+
+        switch (message) {
+        case WM_PAINT:
+            BeginPaint(view->window, &paint);
+            paint_stage(view, paint.hdc);
+            EndPaint(view->window, &paint);
+            return 1;
+        case WM_ERASEBKGND:
+            *result = 1;
+            return 1;
+        case WM_SIZING: /* any shape will do */
+            return 0;
+        case WM_GETMINMAXINFO:
+            limits = (MINMAXINFO *)*lparam;
+            frame_size(view->window, &frame_width, &frame_height);
+            limits->ptMinTrackSize.x = STAGE_WIDTH * 3 / 5 + frame_width;
+            limits->ptMinTrackSize.y = STAGE_HEIGHT * 3 / 5 + frame_height;
+            return 1;
+        }
+        if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN || message == WM_SYSCHAR)
+            && shortcut_pressed(message, (int)wparam, (*lparam & 0x40000000) != 0)) {
+            return 1;
+        }
+        if (stage->message(message, wparam, *lparam)) {
+            return 1;
+        }
+        if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN || message == WM_SYSCHAR) {
+            return 0;
+        }
+    }
     if ((message >= WM_MOUSEMOVE && message <= WM_MBUTTONDBLCLK) && view->scaled) {
         RECT client;
         struct hud_hit_result hit;

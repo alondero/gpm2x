@@ -26,6 +26,8 @@
 #include "../src/modern/save.h"
 #include "../src/platform/hud.h"
 #include "../src/platform/messages.h"
+#include "../src/platform/mods.h"
+#include "../src/port/setup_names.h"
 #include "../src/platform/options.h"
 #include "../src/platform/paint.h"
 #include "../src/platform/view.h"
@@ -66,7 +68,11 @@ extern int drive_before_save, drive_before_load;
 extern char debug_kind_names[11][20], media_folder[], grouped_text[], currency_glyph, text_colour;
 extern char target_weather, weather_now, car_incident[], ui_mode;
 extern unsigned char session_type, season_number;
+extern int page_choice_1, page_choice_2;
+extern short player_team;
 extern short track_points, track_path[], track_path_y[], first_finisher, laps_to_run, car_count, focus_car, race_index;
+extern int page_draw, panel_draw, pit_board_car;
+int pit_board_is_wanted(int car), show_pit_board_panel(int car), draw_pit_board_panel(), close_panel();
 extern short leader_lap, cars_finished, race_view_on;
 extern int control_count[], framebuffer, saved_screen, track_picture, panel_x, panel_y;
 extern int control_sheet_mono, main_window;
@@ -146,6 +152,10 @@ int team_in_position(int position);
 int write_game(int file);
 int write_game_data(int file);
 int save_or_load(int mode, char *name);
+int write_save_file(int name, int mode, int show_errors);
+int read_save_file(int name, int mode, int show_errors);
+unsigned int copy_car_plans(int team, int seat, int other_team, int other_seat);
+int ask_save_name(int handle, int name, int short_name);
 void play_wave_file(unsigned int unused_flag, const char *name);
 void draw_picture(int picture, int x, int y, int width, int height, unsigned char *pictures);
 void draw_font_letter(char colour, char font, int width, int height);
@@ -676,6 +686,8 @@ static void check_stars(void)
     check(cream_pixels(1) > 60, "a rating in a drop-down button shows stars, not the letters of another font");
     set_option(OPTION_MODERN_ICONS, 0);
     check(cream_pixels(0) > 60, "also without the drawn icons, since the panels would hide the pixels");
+    /* Windows takes a name without a folder for a file in its own folder, where a player may not write. */
+    check(GetFileAttributesA("stars.ini") != INVALID_FILE_ATTRIBUTES, "a GPM2X_INI without a folder is in the current one");
     remove("stars.ini");
 }
 
@@ -1221,6 +1233,97 @@ static void check_image_loading(void)
     }
 }
 
+/* The player chooses mods and their order in the options; what is chosen is what the game reads at its next start. */
+static void check_mod_list(void)
+{
+    static struct mod_list list;
+    char base[MAX_PATH], back[MAX_PATH], kept[200];
+    const char *ini = settings_file(); /* the first one that a test named */
+    int i, places[3] = {-1, -1, -1};
+
+    GetCurrentDirectoryA(sizeof(back), back);
+    GetTempPathA(sizeof(base) - 20, base);
+    strcat(base, "gpm2x_mod_list");
+    CreateDirectoryA(base, NULL);
+    SetCurrentDirectoryA(base);
+    CreateDirectoryA("mods", NULL);
+    CreateDirectoryA("mods\\sounds", NULL);
+    CreateDirectoryA("mods\\season97", NULL);
+    CreateDirectoryA("mods\\a,b", NULL);
+    fclose(fopen("mods\\season97\\DEFAULTS.GCF", "wb"));
+    WritePrivateProfileStringA("mods", "folders", "sounds, gone", ini);
+    find_mod_list(&list);
+    same(list.count, 3, "a folder whose name has a comma cannot be a mod");
+    for (i = 0; i < list.count; i++) {
+        places[strcmp(list.entries[i].name, "gone") == 0 ? 1 : strcmp(list.entries[i].name, "season97") == 0 ? 2 : 0] = i;
+    }
+    check(places[0] == 0 && places[1] == 1 && places[2] == 2, "the mods of gpm2x.ini come first, in their order");
+    check(list.entries[0].is_active && list.entries[1].is_active && list.entries[1].is_missing && !list.entries[2].is_active,
+          "a mod that is not there any more is known as missing");
+    same(list.entries[2].files, 1, "the files of a mod are counted");
+    list.entries[0].is_active = 0;
+    list.entries[1].is_active = 0;
+    list.entries[2].is_active = 1;
+    check(save_mod_list(&list), "the choice can be kept");
+    GetPrivateProfileStringA("mods", "folders", "", kept, sizeof(kept), ini);
+    check(strcmp(kept, "season97") == 0, "as the names that the game reads");
+    for (i = 0; i < 9; i++) {
+        snprintf(list.entries[i].name, sizeof(list.entries[i].name), "mod%d", i);
+        list.entries[i].is_active = 1;
+    }
+    list.count = 9;
+    check(!save_mod_list(&list), "more mods than the game reads are refused");
+    check(mod_list_problem(&list) != NULL && strstr(mod_list_problem(&list), "eight") != NULL, "and the player hears why");
+    list.count = 8;
+    check(mod_list_problem(&list) == NULL, "eight are no problem");
+    remove("mods\\season97\\DEFAULTS.GCF");
+    WritePrivateProfileStringA("mods", "folders", NULL, ini);
+    RemoveDirectoryA("mods\\sounds");
+    RemoveDirectoryA("mods\\season97");
+    RemoveDirectoryA("mods\\a,b");
+    RemoveDirectoryA("mods");
+    SetCurrentDirectoryA(back);
+    RemoveDirectoryA(base);
+}
+
+/* The race waits at the pit board of the watched car, unless the new interface shows the board beside the race. */
+static void check_pit_board(void)
+{
+    struct car saved = cars[2];
+    int mode, saved_page = page_draw, saved_session = session_type, saved_focus = focus_car, saved_view = race_view_on;
+
+    page_draw = 0;
+    session_type = 5;
+    focus_car = 2;
+    race_view_on = 1;
+    cars[2].laps_since_pit = 3;
+    cars[2].flags &= ~0x200;
+    cars[2].state = CAR_RUNNING;
+    last_lap_times[2].time[MINUTES] = 1;
+    check(pit_board_is_wanted(2), "the car has a pit board to show");
+    for (mode = 0; mode < 4; mode++) {
+        int waits = !(mode & 1) || (mode & 2);
+
+        set_option(OPTION_MODERN_UI, mode & 1);
+        set_option(OPTION_PIT_BOARD_PAUSE, mode >> 1);
+        pit_board_car = -1;
+        panel_draw = 0;
+        same(show_pit_board_panel(2), waits, "the race waits only when the player wants it, or on the pages of 1996");
+        same(pit_board_car, waits ? -1 : 2, "and otherwise the race screen learns of the board");
+        if (waits) {
+            same(panel_draw, (int)draw_pit_board_panel, "the panel is open");
+            close_panel(4);
+        }
+    }
+    set_option(OPTION_MODERN_UI, 1);
+    set_option(OPTION_PIT_BOARD_PAUSE, 0);
+    cars[2] = saved;
+    page_draw = saved_page;
+    session_type = (unsigned char)saved_session;
+    focus_car = (short)saved_focus;
+    race_view_on = saved_view;
+}
+
 static void check_functions(void)
 {
     new_game(1);
@@ -1244,6 +1347,8 @@ static void check_functions(void)
     check_shelves();
     check_image_loading();
     check_text_field();
+    check_pit_board();
+    check_mod_list();
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */
@@ -1286,6 +1391,66 @@ static void check_save_of_race(void)
     check(memcmp(cars, saved, CARS_SIZE) == 0, "the cars of the race");
     same(laps_to_run, 58, "the laps of the race");
     free(saved);
+}
+
+/* A path of today is longer than the 65 letters that a set-up's name has room for: issue #38. */
+static void check_setup_names(void)
+{
+    char folder[MAX_PATH], path[MAX_PATH], name[MAX_PATH];
+    char (*names)[66];
+    static struct chassis kept[3];
+    int own, i;
+
+    new_game(9);
+    own = player_team;
+    names = teams[own].setup_name;
+    page_choice_1 = own;
+    page_choice_2 = 0;
+    session_type = 0;
+    GetTempPathA(sizeof(folder), folder);
+    snprintf(path, sizeof(path), "%sgpm2x_test_of_long_names", folder);
+    CreateDirectoryA(path, NULL);
+    snprintf(name, sizeof(name), "%s\\%s", path, "a set-up with a name that is as long as names can be since Windows 95.csu");
+    check(strlen(name) > 80, "the path is a long one");
+
+    for (i = 0; i < 3; i++) {
+        strcpy(names[i], "???");
+    }
+    same(write_save_file((int)name, 0x100, 0), 0, "a set-up is saved under a long name");
+    check(strcmp(names[1], "???") == 0, "and the name of the next car stays");
+    check(strlen(names[0]) < 66 && strncmp(names[0], "a set-up with", 13) == 0, "the name of the file is kept, not its folder");
+    strcpy(names[0], "???");
+    same(read_save_file((int)name, 0x200, 0), 0, "the set-up is loaded");
+    check(strcmp(names[1], "???") == 0 && strlen(names[0]) < 66, "which leaves the next car's name alone too");
+    DeleteFileA(name);
+    RemoveDirectoryA(path);
+
+    /* What a game saved by the original can have: one name that runs on into the next. */
+    memset(names[0], 'x', 70);
+    names[0][70] = 0;
+    memcpy(kept, chassis[own], sizeof(kept));
+    teams[own].mechanics.available = 1000;
+    chassis[own][0].front_wing = 44;
+    same(copy_car_plans(own, 0, own, 1), 1, "a set-up with such a name is copied to the next car");
+    same(chassis[own][1].front_wing, 44, "with its wings");
+    check(strlen(names[1]) == 65 && names[1][0] == 'x', "and as much of the name as fits");
+    memcpy(chassis[own], kept, sizeof(kept));
+
+    /* The line of a test report has ten bytes for the name. */
+    memset(path, '!', sizeof(path));
+    strcpy(names[2], "C:\\GPM2\\SaveGame\\monza.csu");
+    name_of_test_setup(path, 10, own, 2);
+    check(strcmp(path, "monza") == 0, "a test report has the name of the file only");
+    strcpy(names[2], "D:long-name-of-a-file.csu");
+    name_of_test_setup(path, 10, own, 2);
+    check(strcmp(path, "long-name") == 0 && path[10] == '!', "cut to its room");
+    memset(names, 'x', 3 * 66);
+    memset(names[1], '\\', 66);
+    memset(names[2], 'y', 65);
+    names[2][65] = 0;
+    name_of_test_setup(path, 10, own, 0);
+    check(strcmp(path, "xxxxxxxxx") == 0, "and a name without an end does not run on into the next car's");
+    memset(names, 0, 3 * 66);
 }
 
 static void check_save(void)
@@ -1355,6 +1520,7 @@ static void check_save(void)
     }
 
     check_save_of_race();
+    check_setup_names();
 }
 
 /* Whole games from a seed --------------------------------------------------------------------------------------- */
@@ -2541,6 +2707,9 @@ static int movie_test_play(struct movie_test *film, const struct movie_test_case
     return wrong;
 }
 
+extern short player_team;
+void draw_sponsorship_revenue_panel(void);
+
 static void check_livery(void)
 {
     static const char ini[] = ".\\game_test_livery.ini", text[] = "game_test_livery.txt", save[] = "game_test_livery.gps";
@@ -3458,6 +3627,12 @@ static void check_livery(void)
              "and takes no livery away from what is drawn there");
         cars[0].x = 100;
     }
+
+    /* A page of the desk, while there is something to draw on. */
+    memset(teams[player_team].sponsor, 0xFF, sizeof(teams[player_team].sponsor));
+    memset(teams[player_team].goods_state, 0xFF, sizeof(teams[player_team].goods_state));
+    draw_sponsorship_revenue_panel(); /* divided by the highest income */
+    check(1, "the sponsors' reports open for a team without any income to come");
 
     livery_close();
     paint_close(bits);

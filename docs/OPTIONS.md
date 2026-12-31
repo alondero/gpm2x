@@ -1,6 +1,6 @@
 # Options
 
-Press **F10** in the game for the page with all options. gpm2x keeps them in `gpm2x.ini` beside `gpm2x.exe`; the environment variable `GPM2X_INI` can name another file.
+Press **F10** in the game for the page with all options. gpm2x keeps them in `gpm2x.ini` beside `gpm2x.exe`; the environment variable `GPM2X_INI` can name another file. A name without a folder is in the folder that the game is started from.
 
 To play exactly as in 1996, switch on **Play exactly as in 1996** (`original=1`). It counts from the next start and turns every other option off, F10 included. What you chose stays in `gpm2x.ini`; to get it back, set `original=0` there.
 
@@ -21,6 +21,8 @@ No option changes the rules of the game or its random numbers.
 | `display` | `snap` | 1 | windows of the race stick to edges; hold Shift to prevent it |
 | `display` | `remember_places` | 1 | windows open where you left them; window and full screen each have their own places |
 | `display` | `message_scale` | 0 | size of the messages, notices and questions in percent: 0 follows the window |
+| `display` | `modern_ui` | 1 | the new interface (`docs/MODERN-UI.md`): a desk with navigation, start flow and pages laid out anew for any window; pages that have none yet appear in it as they were. 0 brings back the pages of 1996, with the options below |
+| `display` | `ui_scale` | 100 | size of texts and buttons of the new interface in percent, 80 to 115 |
 | `display` | `modern_hud` | 1 | reactive full-width HD top bar and dropdown menus |
 | `display` | `modern_fonts` | 1 | modern scalable TrueType fonts matching the game's motorsport style |
 | `display` | `vector_ui` | 1 | vectorised HD translucent glass buttons, panels, boxes, text fields and stat bars, and sharp stars for the ratings |
@@ -29,6 +31,7 @@ No option changes the rules of the game or its random numbers.
 | `game` | `skip_quit_question` | 0 | quit without being asked |
 | `game` | `shortcuts` | 1 | the keys below |
 | `game` | `smooth_race` | 1 | the cars move more often in smaller steps, at the same speed |
+| `game` | `pit_board_pause` | 0 | 1 stops the race each time the watched car passes its pit board, as in 1996. With 0 the new interface shows the board in a corner while the race goes on. The pages of 1996 (`modern_ui` 0) and network games always stop. The switch in the orders of a driver turns the board of that car off |
 | `game` | `autosave` | 3 | save at each race announcement as `SaveGame\Auto1.gps` (newest) to `Auto3.gps`; 0 to 10 |
 | `game` | `modern_career` | 0 | keep a career with full history beside the game, and save it in a format of gpm2x that `GPM2.EXE` cannot load (`docs/MODERN.md`) |
 | `game` | `livery_editor` | 1 | design the liveries of the teams in an editor with 40 presets of the seasons since 1996, and show them in the game (`docs/LIVERY-EDITOR.md`) |
@@ -56,6 +59,8 @@ F1 shows this list in the game.
 The game's own keys on the track stay: Enter, Left and Right, Space, P, O, W, =, 1 to 5, Escape.
 
 ## Mods
+
+In the modern interface, **Mods** on the front page, or the last tab of the options, lists the folders, turns them on and off and changes their order, from the next start. At most eight can be on.
 
 A mod is a folder in `mods` of the game folder. Its files take the place of those with the same name and subfolder:
 

@@ -15,6 +15,8 @@ enum option {
     OPTION_SNAP,
     OPTION_REMEMBER_PLACES,
     OPTION_MESSAGE_SCALE,    /* percent; 0 follows the window */
+    OPTION_MODERN_UI,        /* the pages of src/ui/ in place of those of 1996 */
+    OPTION_UI_SCALE,         /* percent: larger letters, less room */
     OPTION_MODERN_HUD,       /* reactive full-width top bar and HD dropdown menus */
     OPTION_MODERN_FONTS,     /* scalable modern TrueType fonts in the game's style */
     OPTION_VECTOR_UI,        /* vectorised HD buttons, panels, boxes, and bars */
@@ -23,6 +25,7 @@ enum option {
     OPTION_SKIP_QUIT_QUESTION,
     OPTION_SHORTCUTS,
     OPTION_SMOOTH_RACE,
+    OPTION_PIT_BOARD_PAUSE,  /* the race waits at the pit board of every lap, also in the new interface */
     OPTION_AUTOSAVE,         /* how many files to keep */
     OPTION_MODERN_CAREER,    /* keep a modern career beside the 1996 game and save it (src/port/career.c) */
     OPTION_LIVERY_EDITOR,    /* design the liveries of the teams and show them in the game (src/port/livery.c) */

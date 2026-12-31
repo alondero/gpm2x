@@ -1,5 +1,6 @@
 """What tools/build.py promises about the programs it starts."""
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,18 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build  # noqa: E402
+
+
+class Sources(unittest.TestCase):
+    def test_only_the_game_uses_its_own_qsort(self):
+        """runtime.c has the qsort of 1994. Where <stdlib.h> declares it, Visual C++ takes that of today as well and does not
+        link; the linker on Linux says nothing."""
+        for path in sorted((build.ROOT / "src").rglob("*.c")):
+            if path.name == "runtime.c" or "game" in path.relative_to(build.ROOT / "src").parts[:1]:
+                continue
+            code = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="latin-1"), flags=re.S)
+            with self.subTest(path.name):
+                self.assertNotRegex(code, r"\bqsort\s*\(")
 
 
 @unittest.skipUnless(os.name == "nt", "the build on Windows")

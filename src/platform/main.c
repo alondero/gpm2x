@@ -8,6 +8,8 @@
 #include "options.h"
 #include "original.h"
 
+void stage_start(void); /* src/ui/stage.c */
+
 #define TAG_PLAYER_PICTURE 0x00719A20 /* virtual address in the original */
 
 int WINAPI game_main(HINSTANCE instance, HINSTANCE previous_instance, LPSTR text, int show_command);
@@ -75,6 +77,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance, LPSTR text, 
     CreateDirectoryA("SaveGame", NULL); /* the original's installer made it, and the game saves there */
     memcpy(game_settings, game_settings_at_start, game_settings_end - game_settings);
     memcpy(currency_choice, currency_choice_at_start, currency_choice_end - currency_choice);
+    stage_start();
     read_original(TAG_PLAYER_PICTURE, tag_player_picture, sizeof(tag_player_picture));
     return game_main(instance, previous_instance, (LPSTR)save, show_command);
 }

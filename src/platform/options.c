@@ -11,6 +11,7 @@ static const struct option_choice scales[] = {{"Fit the screen", 0}, {"1x (origi
                                               {"2.5x", 250}, {"3x", 300}, {"4x", 400}, {NULL, 0}};
 static const struct option_choice message_scales[] = {{"As the window", 0}, {"1x (original)", 100}, {"1.5x", 150},
                                                       {"2x", 200}, {NULL, 0}};
+static const struct option_choice ui_scales[] = {{"Small", 90}, {"Normal", 100}, {"Large", 107}, {"Larger", 115}, {NULL, 0}};
 static const struct option_choice volumes[] = {{"Silent", 0}, {"20%", 20}, {"40%", 40}, {"60%", 60}, {"80%", 80},
                                                {"100%", 100}, {NULL, 0}};
 static const struct option_choice save_counts[] = {{"Off", 0}, {"Keep 1", 1}, {"Keep 3", 3}, {"Keep 5", 5},
@@ -32,6 +33,8 @@ static const struct {
     [OPTION_SNAP] = {"display", "snap", "Race windows snap to edges", 1, 0, 0, 1, switched, 0},
     [OPTION_REMEMBER_PLACES] = {"display", "remember_places", "Remember window places", 1, 0, 0, 1, switched, 0},
     [OPTION_MESSAGE_SCALE] = {"display", "message_scale", "Size of messages", 0, 100, 0, 400, message_scales, 0},
+    [OPTION_MODERN_UI] = {"display", "modern_ui", "New interface", 1, 0, 0, 1, switched, 0},
+    [OPTION_UI_SCALE] = {"display", "ui_scale", "Size of the new interface", 100, 100, 80, 115, ui_scales, 0},
     [OPTION_MODERN_HUD] = {"display", "modern_hud", "Reactive HD top bar & menus", 1, 0, 0, 1, switched, 0},
     [OPTION_MODERN_FONTS] = {"display", "modern_fonts", "Modern scalable fonts", 1, 0, 0, 1, switched, 0},
     [OPTION_VECTOR_UI] = {"display", "vector_ui", "Vectorised HD buttons & panels", 1, 0, 0, 1, switched, 0},
@@ -40,6 +43,7 @@ static const struct {
     [OPTION_SKIP_QUIT_QUESTION] = {"game", "skip_quit_question", "Quit without asking", 0, 0, 0, 1, switched, 0},
     [OPTION_SHORTCUTS] = {"game", "shortcuts", "Keyboard shortcuts", 1, 0, 0, 1, switched, 0},
     [OPTION_SMOOTH_RACE] = {"game", "smooth_race", "Smoother cars", 1, 0, 0, 1, switched, 0},
+    [OPTION_PIT_BOARD_PAUSE] = {"game", "pit_board_pause", "Pause at every pit board", 0, 1, 0, 1, switched, 0},
     [OPTION_AUTOSAVE] = {"game", "autosave", "Autosave before each race", 3, 0, 0, 10, save_counts, 0},
     [OPTION_MODERN_CAREER] = {"game", "modern_career", "Modern career", 0, 0, 0, 1, switched, 0},
     [OPTION_LIVERY_EDITOR] = {"game", "livery_editor", "Livery editor", 1, 0, 0, 1, switched, 0},
@@ -58,14 +62,24 @@ static int loaded;
 const char *settings_file(void)
 {
     static char name[MAX_PATH];
-    char *end;
+    char given[MAX_PATH], *end;
+    DWORD length;
 
-    if (name[0] == 0 && GetEnvironmentVariableA("GPM2X_INI", name, sizeof(name)) == 0) {
-        GetModuleFileNameA(NULL, name, sizeof(name));
-        end = strrchr(name, '\\');
-        end = end ? end + 1 : name;
-        snprintf(end, sizeof(name) - (end - name), "gpm2x.ini");
+    if (name[0] != 0) {
+        return name;
     }
+    /* Windows would look for a name without a folder in its own folder, so it gets the current one here. */
+    length = GetEnvironmentVariableA("GPM2X_INI", given, sizeof(given));
+    if (length > 0 && length < sizeof(given)) {
+        length = GetFullPathNameA(given, sizeof(name), name, NULL);
+        if (length > 0 && length < sizeof(name)) {
+            return name;
+        }
+    }
+    GetModuleFileNameA(NULL, name, sizeof(name));
+    end = strrchr(name, '\\');
+    end = end ? end + 1 : name;
+    snprintf(end, sizeof(name) - (end - name), "gpm2x.ini");
     return name;
 }
 
