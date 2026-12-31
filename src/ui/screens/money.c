@@ -473,10 +473,10 @@ static void advice(struct area area)
 }
 
 const struct screen money_screens[] = {
-    {draw_finance_page, SCREEN_PAGE, finance, "Accounts", 30},
-    {draw_bank_loans_page, SCREEN_PAGE, loans, "Bank loans", 29},
+    {draw_finance_page, SCREEN_EITHER, finance, "Accounts", 30},
+    {draw_bank_loans_page, SCREEN_EITHER, loans, "Bank loans", 29},
     {draw_loan_amount_panel, SCREEN_PANEL, loan_amount},
-    {draw_insurance_page, SCREEN_PAGE, insurance, "Insurance", 31},
+    {draw_insurance_page, SCREEN_EITHER, insurance, "Insurance", 31},
     {draw_advice_panel, SCREEN_PANEL, advice},
     {0},
 };

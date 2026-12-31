@@ -734,10 +734,10 @@ static void news_flash_page(struct area area)
 }
 
 const struct screen mail_screens[] = {
-    {draw_mail_list_page, SCREEN_PAGE, inbox, "Inbox", 36},
-    {draw_mail_message_page, SCREEN_PAGE, inbox, "Inbox", 36},
+    {draw_mail_list_page, SCREEN_EITHER, inbox, "Inbox", 36},
+    {draw_mail_message_page, SCREEN_EITHER, inbox, "Inbox", 36},
     {draw_mail_from, SCREEN_EVENT, letter_again, "Letter"},
-    {draw_news_page, SCREEN_PAGE, news, "News", 27},
+    {draw_news_page, SCREEN_EITHER, news, "News", 27},
     {draw_news_flash_page, SCREEN_EVENT, news_flash_page, "News flash"},
     {0},
 };

@@ -1472,13 +1472,13 @@ static void buy_parts(struct area area)
 }
 
 const struct screen car_screens[] = {
-    {draw_internals_page, SCREEN_PAGE, internals, "Internals", 1},
-    {draw_externals_page, SCREEN_PAGE, bodywork, "Bodywork", 2},
-    {draw_driver_aids_page, SCREEN_PAGE, driver_aids, "Driver aids", 3},
-    {draw_car_setup_page, SCREEN_PAGE, setup_page, "Set-up", 4},
-    {draw_seat_and_car_page, SCREEN_PAGE, seat_and_car, "Seat and car", 5},
-    {draw_buy_parts_page, SCREEN_PAGE, buy_parts, "New chassis and engines", 5},
-    {draw_wind_tunnel_page, SCREEN_PAGE, wind_tunnel, "Wind tunnel", 4},
+    {draw_internals_page, SCREEN_EITHER, internals, "Internals", 1},
+    {draw_externals_page, SCREEN_EITHER, bodywork, "Bodywork", 2},
+    {draw_driver_aids_page, SCREEN_EITHER, driver_aids, "Driver aids", 3},
+    {draw_car_setup_page, SCREEN_EITHER, setup_page, "Set-up", 4},
+    {draw_seat_and_car_page, SCREEN_EITHER, seat_and_car, "Seat and car", 5},
+    {draw_buy_parts_page, SCREEN_EITHER, buy_parts, "New chassis and engines", 5},
+    {draw_wind_tunnel_page, SCREEN_EITHER, wind_tunnel, "Wind tunnel", 4},
     {draw_part_shelf_panel, SCREEN_PANEL, part_stock},
     {draw_pick_internal_part_panel, SCREEN_PANEL, part_stock},
     {draw_new_parts_panel, SCREEN_PANEL, refit},

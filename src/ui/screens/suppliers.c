@@ -514,15 +514,15 @@ static void supplier_offer(struct area area)
 }
 
 const struct screen supplier_screens[] = {
-    {draw_engine_contract_page, SCREEN_PAGE, engine_page, "Engine", 37},
+    {draw_engine_contract_page, SCREEN_EITHER, engine_page, "Engine", 37},
     {draw_engine_suppliers_panel, SCREEN_PANEL, engine_suppliers},
     {draw_next_engine_panel, SCREEN_PANEL, next_engine},
     {draw_engine_terms_panel, SCREEN_PANEL, engine_terms},
     {draw_engine_reply_panel, SCREEN_PANEL, engine_reply},
-    {draw_tyre_contract_page, SCREEN_PAGE, tyres, "Tyres", 38},
-    {draw_spares_contract_page, SCREEN_PAGE, spares, "Spare parts", 39},
-    {draw_fuel_contract_page, SCREEN_PAGE, fuel, "Fuel", 40},
-    {draw_security_contract_page, SCREEN_PAGE, security, "Security", 41},
+    {draw_tyre_contract_page, SCREEN_EITHER, tyres, "Tyres", 38},
+    {draw_spares_contract_page, SCREEN_EITHER, spares, "Spare parts", 39},
+    {draw_fuel_contract_page, SCREEN_EITHER, fuel, "Fuel", 40},
+    {draw_security_contract_page, SCREEN_EITHER, security, "Security", 41},
     {draw_supplier_offer_panel, SCREEN_PANEL, supplier_offer},
     {0},
 };

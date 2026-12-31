@@ -55,6 +55,7 @@ void play_out_race(void);
 void finish_race(void);
 void next_event(void);
 void show_illegal_car_letter_page(int letter_number);
+void show_fia_notice_page(void);
 void show_career_end_page(void);
 void show_contract_expired_panel(void);
 void show_vacancy_panel(void);
@@ -205,6 +206,15 @@ static void open_rare(int number)
         events[event_index].values[1] = 0;
         events[event_index].values[2] = 0x10000412;
         show_illegal_car_letter_page(number);
+    } else if (strcmp(opened, "notice") == 0) { /* 1 to 4 */
+        static const int penalty[] = {2, 0, 0, 50000, 1, 1}, circuits[] = {4, 3, 5, 8, 9, 0};
+
+        memcpy(events[event_index].values, number == 4 ? circuits : penalty, sizeof(penalty));
+        events[event_index].values[0] = number;
+        if (number == 1 || number == 3) {
+            events[event_index].values[1] = 0x3000FFFF;
+        }
+        show_fia_notice_page();
     } else if (strcmp(opened, "career_end") == 0) {
         page_choice_2 = player_team;
         page_choice_3 = number;

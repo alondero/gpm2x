@@ -387,7 +387,7 @@ static void game_panel(void)
 /* Between two races the game shows one page after the other, and some of them are also places of the navigation. */
 static int is_event(const struct screen *screen)
 {
-    return screen->kind == SCREEN_EVENT || !page_has_icon_bar || page_context == 10 || page_context == 11;
+    return screen->kind == SCREEN_EVENT || (screen->kind == SCREEN_EITHER && !page_has_icon_bar) || page_context == 10 || page_context == 11;
 }
 
 static void page(const struct screen *screen)

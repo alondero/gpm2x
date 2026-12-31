@@ -783,13 +783,13 @@ static void merchandise(struct area area)
 }
 
 const struct screen sponsor_screens[] = {
-    {draw_sponsors_time_page, SCREEN_PAGE, hunt, "Sponsor hunt", 23},
-    {draw_sponsor_contracts_page, SCREEN_PAGE, contracts, "Sponsor contracts", 24},
+    {draw_sponsors_time_page, SCREEN_EITHER, hunt, "Sponsor hunt", 23},
+    {draw_sponsor_contracts_page, SCREEN_EITHER, contracts, "Sponsor contracts", 24},
     {draw_sponsorship_revenue_panel, SCREEN_PANEL, revenue},
     {draw_race_income_panel, SCREEN_PANEL, reports},
-    {draw_sponsor_zones_page, SCREEN_PAGE, spaces, "Car space", 25},
+    {draw_sponsor_zones_page, SCREEN_EITHER, spaces, "Car space", 25},
     {draw_sponsor_offers_panel, SCREEN_PANEL, offers},
     {draw_sponsor_deal_page, SCREEN_EVENT, one_off, "An offer from a sponsor"},
-    {draw_merchandise_page, SCREEN_PAGE, merchandise, "Merchandise", 26},
+    {draw_merchandise_page, SCREEN_EITHER, merchandise, "Merchandise", 26},
     {0},
 };

@@ -242,8 +242,8 @@ static void news_choice(struct area area)
 }
 
 const struct screen office_screens[] = {
-    {draw_diary_page, SCREEN_PAGE, diary, "Season", 35},
-    {draw_rules_page, SCREEN_PAGE, rule_book, "Rules", 34},
+    {draw_diary_page, SCREEN_EITHER, diary, "Season", 35},
+    {draw_rules_page, SCREEN_EITHER, rule_book, "Rules", 34},
     {draw_race_news_options_panel, SCREEN_PANEL, news_choice},
     {0},
 };

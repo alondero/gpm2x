@@ -2,6 +2,7 @@
 #include <stdlib.h>
 
 #include "art.h"
+#include "event.h"
 #include "game.h"
 #include "race_parts.h"
 #include "result.h"
@@ -23,6 +24,9 @@ extern int repair_times[];
 extern unsigned char *component_names[];
 extern unsigned char car_incident[];
 extern int race_starts_itself; /* race.c */
+extern unsigned char event_index;
+extern unsigned char *component_names[], *research_line_names[];
+unsigned char *part_name(int team, int seat, unsigned int component, int name_number, unsigned int *part);
 int cost_of_transport(int team);
 int hospitality_cost(int team);
 int car_number(int car);
@@ -32,7 +36,7 @@ int laps_to_next_stop(int car);
 void retirement_reason(int incident, int text);
 struct finisher slowest_allowed_time(void);
 
-void draw_race_announcement_page(), draw_lap_times_page(), draw_banned_teams_page(), draw_transport_page(), draw_start_lights_page(),
+void draw_race_announcement_page(), draw_fia_notice_page(), draw_lap_times_page(), draw_banned_teams_page(), draw_transport_page(), draw_start_lights_page(),
     draw_live_results_page(), draw_race_list_page(), draw_session_times_page(), draw_qualifying_times_page(),
     draw_failed_to_qualify_page(), draw_pit_stops_page(), draw_pit_repair_panel(), draw_driver_orders_panel(),
     draw_weather_report_panel(), draw_scrutineering_page();
@@ -715,6 +719,96 @@ static void weather(struct area area)
 
 /* After the race ---------------------------------------------------------------------------------------------------- */
 
+/* A letter of the FIA: new rules, other circuits, or a penalty for the car. */
+
+static void changed_rule(struct area *list, enum ui_icon icon, colour of, const char *text)
+{
+    struct area line = cut_top(list, 38);
+
+    draw_icon_in(icon, cut_left(&line, 40), 18, of);
+    text_in(line, FONT_BODY_MEDIUM, 16, theme.text, ALIGN_LEFT, text);
+}
+
+static void circuits(struct area area, const char *title, int first, int second)
+{
+    int i;
+
+    area = ui_card(area, title);
+    for (i = 0; i < 2; i++) {
+        int track = i == 0 ? first : second;
+        struct area line = cut_top(&area, 58);
+
+        if (track >= 0 && track < 20) {
+            draw_flag_of(tracks[track].country, line.x, line.y + 18, 24);
+            text_in(inset(line, 52, 0), FONT_NARROW_BOLD, 24, theme.text, ALIGN_LEFT, trimmed(tracks[track].name));
+        }
+    }
+}
+
+static void fia_notice(struct area area)
+{
+    const int *values = events[event_index].values;
+    int kind = values[0], changes = values[1], lines = 0, i;
+    const char *story;
+
+    area = over_photo("im0013_3.pcx", 0.16f);
+    cut_top(&area, 40);
+    text_in(cut_top(&area, 22), FONT_BODY, 15, theme.soft, ALIGN_LEFT, "A letter from the FIA");
+    text_in(cut_top(&area, 54), FONT_DISPLAY, 44, theme.text, ALIGN_LEFT, kind == 2 ? "Your car breaks the rules" : kind == 4 ? "Other circuits" : "New rules");
+    cut_top(&area, 18);
+    page_foot(&area, kind == 2 ? 2 : 0, "Appeal", 1, kind == 2 ? "Accept" : "Continue");
+    if (kind == 4) {
+        area.h = area.h > 220 ? 220 : area.h;
+        circuits(column(area, 0, 2, 24), "Not used next season", values[2], values[4]);
+        circuits(column(area, 1, 2, 24), "In their place", values[1], values[3]);
+        return;
+    }
+    area.w = area.w > 860 ? 860 : area.w;
+    if (kind == 2) {
+        area = ui_card(cut_top(&area, 190), "The penalty");
+        story = values[4] != 0 && values[5] != 0 && values[3] != 0 ? form("Last place in this race, a ban from the next two and a fine of %s.", money(values[3]))
+                : values[5] != 0 && values[3] != 0                 ? form("Disqualified from this race, and a fine of %s.", money(values[3]))
+                : values[4] != 0                                   ? "Banned from the next race."
+                                                                   : "Disqualified from this race.";
+        text_wrapped(cut_top(&area, 62), FONT_BODY_MEDIUM, 19, 27, theme.text, story);
+        text_wrapped(area, FONT_BODY, 15, 21, theme.soft, "The inspectors found parts that the rules do not allow. An appeal can clear you, or make it dearer.");
+        return;
+    }
+    text_in(cut_top(&area, 30), FONT_BODY, 16, theme.soft, ALIGN_LEFT, kind == 3 ? "They apply at once." : "The rule book has the details.");
+    for (i = 0; i < 30; i++) {
+        lines += (changes >> i) & 1;
+    }
+    area = ui_scroll(area, 38.0f * lines);
+    if ((changes & 0x20000000) != 0) {
+        changed_rule(&area, ICON_GAUGE, theme.info, rules.last_engine_capacity > rules.engine_capacity ? "Engines get smaller" : "Engines get larger");
+    }
+    if ((changes & 0x10000000) != 0) {
+        changed_rule(&area, ICON_PACKAGE, theme.info, form("A car weighs at least %d kg", rules.minimum_weight));
+    }
+    for (i = 0; i < 28; i++) {
+        if ((changes & 1 << i) == 0 || i == 0x14 || i == 0x19) {
+            continue;
+        }
+        if (i < 9) {
+            int is_banned = (rules.banned_driver_aids & 1 << i) != 0;
+
+            changed_rule(&area, is_banned ? ICON_X : ICON_CHECK, is_banned ? theme.bad : theme.good,
+                         form("%s %s", trimmed((const char *)research_line_names[i]), is_banned ? "is banned" : "is allowed"));
+        } else {
+            int newest = rules.next_legal_part[i - 9]; /* as the page of 1996 */
+            unsigned int level;
+            const char *component = trimmed((const char *)component_names[i - 9]);
+
+            changed_rule(&area, newest == 0 ? ICON_X : newest == 15 ? ICON_CHECK : ICON_TRIANGLE_ALERT,
+                         newest == 0 ? theme.bad : newest == 15 ? theme.good : theme.warn,
+                         newest == 0    ? form("%s: no longer allowed", component)
+                         : newest == 15 ? form("%s: any level is allowed", component)
+                                        : form("%s: up to %s", component, trimmed((const char *)part_name(0, 0, i - 9, newest, &level))));
+        }
+    }
+    ui_scroll_end();
+}
+
 static void scrutineering(struct area area)
 {
     int i;
@@ -754,5 +848,6 @@ const struct screen weekend_screens[] = {
     {draw_pit_repair_panel, SCREEN_PANEL, repair},
     {draw_driver_orders_panel, SCREEN_PANEL, orders},
     {draw_weather_report_panel, SCREEN_PANEL, weather},
+    {draw_fia_notice_page, SCREEN_WHOLE, fia_notice},
     {draw_scrutineering_page, SCREEN_WHOLE, scrutineering},
     {0}};

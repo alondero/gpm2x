@@ -16,7 +16,8 @@ enum screen_kind {
     SCREEN_PAGE,  /* beside the navigation */
     SCREEN_EVENT, /* on its own, below a title: the game shows one after the other and the player goes on */
     SCREEN_WHOLE, /* draws the whole window */
-    SCREEN_PANEL  /* a card in front of the page that opened it */
+    SCREEN_PANEL, /* a card in front of the page that opened it */
+    SCREEN_EITHER /* SCREEN_PAGE when the page has the icon bar, else SCREEN_EVENT: the pits or the weeks after a race have it too */
 };
 
 struct screen {
