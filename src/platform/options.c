@@ -11,6 +11,7 @@ static const struct option_choice scales[] = {{"Fit the screen", 0}, {"1x (origi
                                               {"2.5x", 250}, {"3x", 300}, {"4x", 400}, {NULL, 0}};
 static const struct option_choice message_scales[] = {{"As the window", 0}, {"1x (original)", 100}, {"1.5x", 150},
                                                       {"2x", 200}, {NULL, 0}};
+static const struct option_choice ui_scales[] = {{"Small", 90}, {"Normal", 100}, {"Large", 107}, {"Larger", 115}, {NULL, 0}};
 static const struct option_choice volumes[] = {{"Silent", 0}, {"20%", 20}, {"40%", 40}, {"60%", 60}, {"80%", 80},
                                                {"100%", 100}, {NULL, 0}};
 static const struct option_choice save_counts[] = {{"Off", 0}, {"Keep 1", 1}, {"Keep 3", 3}, {"Keep 5", 5},
@@ -32,6 +33,8 @@ static const struct {
     [OPTION_SNAP] = {"display", "snap", "Race windows snap to edges", 1, 0, 0, 1, switched, 0},
     [OPTION_REMEMBER_PLACES] = {"display", "remember_places", "Remember window places", 1, 0, 0, 1, switched, 0},
     [OPTION_MESSAGE_SCALE] = {"display", "message_scale", "Size of messages", 0, 100, 0, 400, message_scales, 0},
+    [OPTION_MODERN_UI] = {"display", "modern_ui", "New interface", 1, 0, 0, 1, switched, 0},
+    [OPTION_UI_SCALE] = {"display", "ui_scale", "Size of the new interface", 100, 100, 80, 115, ui_scales, 0},
     [OPTION_MODERN_HUD] = {"display", "modern_hud", "Reactive HD top bar & menus", 1, 0, 0, 1, switched, 0},
     [OPTION_MODERN_FONTS] = {"display", "modern_fonts", "Modern scalable fonts", 1, 0, 0, 1, switched, 0},
     [OPTION_VECTOR_UI] = {"display", "vector_ui", "Vectorised HD buttons & panels", 1, 0, 0, 1, switched, 0},

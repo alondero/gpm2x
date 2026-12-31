@@ -8,9 +8,14 @@ description: Prove that a change to gpm2x works, beyond compiling. Use before co
 1. Run `python3 tools/build.py --test` (`python` on Windows). If it names missing tools, run the command it gives.
 2. Ask which test would fail if the change were wrong. If none would, add one:
    - Game rules, money, staff, races, seasons, saving: `tests/game_test.c`. It links the whole game, so it can call any function and set any variable.
+   - Screens of the modern interface: `tests/ui_test.c` lays out every screen in several sizes; it fails when a text does not fit, or when a screen changes the game by looking at it.
    - Windows, drawing, sorting: `tests/platform_test.c`. Sizes of tables: `tests/layout_test.c`. Tools: `tests/test_*.py`.
 3. See that test fail: undo or break the changed line, run step 1, put the line back, run step 1 again.
 4. For a change to starting, windows, drawing, pages or the track, operate the real game as below and look at the pictures. Without the player's files, `python3 tools/run_game.py 4` still shows that the program starts.
+
+## Look at the modern interface
+
+`python3 tools/ui_tour.py tests/tours/desk.txt --size 1920x1080` goes through the pages without a mouse and saves pictures in `build/tour`; `tests/tours/` has more ways, and `tests/ui_tour.c` lists the commands. It needs `GPM2_FOLDER`. The section below is about the pages of 1996, which the modern interface replaces unless `display.modern_ui=0`.
 
 ## Operate the real game
 
@@ -23,7 +28,7 @@ python3 tools/run_game.py 10.5,13,15,17,19,21,23,25,27,40 --output build/shots \
     --do 3:click:300,200 --do 5:click:300,200 --do 7:click:300,200 --do 9:click:300,200 \
     --do 11.5:click:300,200 --do 13.5:click:100,128 --do 15.5:click:600,425 --do 17.5:click:600,425 \
     --do 19.5:click:595,300 --do 21.5:click:600,425 --do 23.5:click:600,425 --do 25.5:click:600,425 \
-    --do 27.5:click:595,443
+    --do 27.5:click:595,443 --option display.modern_ui=0
 ```
 
 | Picture | Shows | The click after it |

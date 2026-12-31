@@ -15,6 +15,8 @@ enum option {
     OPTION_SNAP,
     OPTION_REMEMBER_PLACES,
     OPTION_MESSAGE_SCALE,    /* percent; 0 follows the window */
+    OPTION_MODERN_UI,        /* the pages of src/ui/ in place of those of 1996 */
+    OPTION_UI_SCALE,         /* percent: larger letters, less room */
     OPTION_MODERN_HUD,       /* reactive full-width top bar and HD dropdown menus */
     OPTION_MODERN_FONTS,     /* scalable modern TrueType fonts in the game's style */
     OPTION_VECTOR_UI,        /* vectorised HD buttons, panels, boxes, and bars */

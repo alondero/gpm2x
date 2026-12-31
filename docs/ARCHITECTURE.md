@@ -4,6 +4,7 @@
 gpm2-decomp ──tools/import_decomp.py──> src/game/        the game, never edited here
                                         src/port/        functions that replace imported ones
                                         src/modern/      records, saves and network of the modern career
+                                        src/ui/          the modern interface
                                         src/platform/    what Windows no longer has, and where the program starts
 ```
 
@@ -28,6 +29,10 @@ After an import, look at the changes in `src/game/functions/` for every function
 ## src/modern/
 
 The modern career: records with numbers of their own, its saved games and its network protocol, without the game and without Windows. `docs/MODERN.md` has the design and the rules for changes.
+
+## src/ui/
+
+The modern interface (`display.modern_ui`): another view of the page that the game has open. `docs/MODERN-UI.md` describes it and how to add a screen.
 
 ## src/platform/
 
