@@ -340,9 +340,20 @@ static void contracts(struct area area)
 static void revenue(struct area area)
 {
     struct area inside = ui_modal(ui.width - 120 > 900 ? 900 : ui.width - 120, 500, "Income in the next 16 races");
+    int i, has_income = 0;
 
     (void)area;
     desk_foot(&inside, 0, "Close", -1, ICON_NONE, NULL);
+    for (i = 0; i < ZONES; i++) {
+        has_income |= teams[player_team].sponsor[i] != NOBODY;
+    }
+    for (i = 0; i < GOODS; i++) {
+        has_income |= teams[player_team].goods_state[i] == 0;
+    }
+    if (!has_income) {
+        ui_empty(inside, ICON_HANDSHAKE, "No income to come", "Sponsors and licences for merchandise fill this chart.");
+        return;
+    }
     forecast(inside);
 }
 

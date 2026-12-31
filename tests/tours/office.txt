@@ -19,8 +19,6 @@ wait 300
 press 1
 wait 100
 press 2
-wait 100
-press 3
 wait 200
 shot options
 press 0
@@ -71,29 +69,27 @@ wait 500
 key 13
 wait 5000
 press 1
-wait 700
+wait 1000
 press 1
-wait 700
+wait 1000
 press 1
-wait 700
+wait 1000
 press 1
-wait 700
+wait 1000
 press 1
-wait 700
+wait 1000
+press 1
+wait 1000
+press 1
+wait 1000
 until Inbox 5000
 shot new_letters
 press 5
-wait 900
-shot after1
-print
+until News 5000
+shot new_stories
 press 1
 wait 900
-shot after2
-print
-press 1
-wait 900
-shot after3
-print
+shot next_race
 press 1
 wait 900
 go 0

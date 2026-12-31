@@ -88,6 +88,7 @@ static void finance(struct area area)
     const struct team *team = &teams[player_team];
     int is_race = page_choice_1 == 1, earned = 0, spent, most = 0, i;
     const int *ledger = is_race ? team->race_ledger : team->year_ledger;
+    const char *period = !is_race ? "This season" : race_index == 0 ? "Before the first race" : "Last race";
     struct area top, corner, inside, left, tile;
     float line;
 
@@ -117,10 +118,10 @@ static void finance(struct area area)
     }
     tile = column(top, 0, 4, 12);
     ui_stat(tile, "Balance", money((int)team->cash),
-            is_race ? form("%s after the race", money(team->cash_last_race)) : form("%s last year", money(team->cash_last_season)),
+            is_race ? form(race_index == 0 ? "%s at the start" : "%s after the race", money(team->cash_last_race)) : form("%s last year", money(team->cash_last_season)),
             (int)team->cash < 0 ? theme.bad : 0);
-    ui_stat(column(top, 1, 4, 12), "Income", money(earned), is_race ? "Last race" : "This season", 0);
-    ui_stat(column(top, 2, 4, 12), "Spending", money(spent), is_race ? "Last race" : "This season", 0);
+    ui_stat(column(top, 1, 4, 12), "Income", money(earned), period, 0);
+    ui_stat(column(top, 2, 4, 12), "Spending", money(spent), period, 0);
     ui_stat(column(top, 3, 4, 12), "Result", money(earned - spent), earned == spent ? NULL : earned > spent ? "Profit" : "Loss",
             earned > spent ? theme.good : earned < spent ? theme.bad : 0);
 
