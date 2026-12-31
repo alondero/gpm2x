@@ -25,6 +25,7 @@ enum option {
     OPTION_SKIP_QUIT_QUESTION,
     OPTION_SHORTCUTS,
     OPTION_SMOOTH_RACE,
+    OPTION_PIT_BOARD_PAUSE,  /* the race waits at the pit board of every lap, also in the new interface */
     OPTION_AUTOSAVE,         /* how many files to keep */
     OPTION_MODERN_CAREER,    /* keep a modern career beside the 1996 game and save it (src/port/career.c) */
     OPTION_LIVERY_EDITOR,    /* design the liveries of the teams and show them in the game (src/port/livery.c) */

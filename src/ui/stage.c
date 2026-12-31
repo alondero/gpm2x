@@ -101,10 +101,10 @@ const struct screen *stage_screen(void)
     return find_screen(shown_page(), 0);
 }
 
-/* A movie that is not part of a page, and the menu of the game, which the player cannot open here, need the picture. */
+/* A movie that is not part of a page or of a panel with a screen, and the menu of the game, which the player cannot open here, need the picture. */
 static int shows_only_game(void)
 {
-    return (movie != 0 && movie_loops == 0) || ui_mode == 2;
+    return (movie != 0 && movie_loops == 0 && !(has_panel() && find_screen(panel_draw, 1) != NULL)) || ui_mode == 2;
 }
 
 /* What a screen asks for ------------------------------------------------------------------------------------------- */
@@ -243,6 +243,16 @@ static void type_text(int control, const char *text)
     *(is_panel ? &panel_control : &active_control) = control;
     ((void (*)(void))(is_panel ? panel_handler : page_handler))();
     panel_control = active_control = NONE;
+}
+
+void stage_press_now(int control, int x, int y)
+{
+    press_control(control, x, y);
+}
+
+void stage_type_now(int control, const char *text)
+{
+    type_text(control, text);
 }
 
 static void do_wish(void)

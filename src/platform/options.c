@@ -43,6 +43,7 @@ static const struct {
     [OPTION_SKIP_QUIT_QUESTION] = {"game", "skip_quit_question", "Quit without asking", 0, 0, 0, 1, switched, 0},
     [OPTION_SHORTCUTS] = {"game", "shortcuts", "Keyboard shortcuts", 1, 0, 0, 1, switched, 0},
     [OPTION_SMOOTH_RACE] = {"game", "smooth_race", "Smoother cars", 1, 0, 0, 1, switched, 0},
+    [OPTION_PIT_BOARD_PAUSE] = {"game", "pit_board_pause", "Pause at every pit board", 0, 1, 0, 1, switched, 0},
     [OPTION_AUTOSAVE] = {"game", "autosave", "Autosave before each race", 3, 0, 0, 10, save_counts, 0},
     [OPTION_MODERN_CAREER] = {"game", "modern_career", "Modern career", 0, 0, 0, 1, switched, 0},
     [OPTION_LIVERY_EDITOR] = {"game", "livery_editor", "Livery editor", 1, 0, 0, 1, switched, 0},

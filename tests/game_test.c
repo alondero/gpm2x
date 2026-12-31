@@ -67,6 +67,8 @@ extern char debug_kind_names[11][20], media_folder[], grouped_text[], currency_g
 extern char target_weather, weather_now, car_incident[], ui_mode;
 extern unsigned char session_type, season_number;
 extern short track_points, track_path[], track_path_y[], first_finisher, laps_to_run, car_count, focus_car, race_index;
+extern int page_draw, panel_draw, pit_board_car;
+int pit_board_is_wanted(int car), show_pit_board_panel(int car), draw_pit_board_panel(), close_panel();
 extern short leader_lap, cars_finished, race_view_on;
 extern int control_count[], framebuffer, saved_screen, track_picture, panel_x, panel_y;
 extern int control_sheet_mono, main_window;
@@ -1221,6 +1223,44 @@ static void check_image_loading(void)
     }
 }
 
+/* The race waits at the pit board of the watched car, unless the new interface shows the board beside the race. */
+static void check_pit_board(void)
+{
+    struct car saved = cars[2];
+    int mode, saved_page = page_draw, saved_session = session_type, saved_focus = focus_car, saved_view = race_view_on;
+
+    page_draw = 0;
+    session_type = 5;
+    focus_car = 2;
+    race_view_on = 1;
+    cars[2].laps_since_pit = 3;
+    cars[2].flags &= ~0x200;
+    cars[2].state = CAR_RUNNING;
+    last_lap_times[2].time[MINUTES] = 1;
+    check(pit_board_is_wanted(2), "the car has a pit board to show");
+    for (mode = 0; mode < 4; mode++) {
+        int waits = !(mode & 1) || (mode & 2);
+
+        set_option(OPTION_MODERN_UI, mode & 1);
+        set_option(OPTION_PIT_BOARD_PAUSE, mode >> 1);
+        pit_board_car = -1;
+        panel_draw = 0;
+        same(show_pit_board_panel(2), waits, "the race waits only when the player wants it, or on the pages of 1996");
+        same(pit_board_car, waits ? -1 : 2, "and otherwise the race screen learns of the board");
+        if (waits) {
+            same(panel_draw, (int)draw_pit_board_panel, "the panel is open");
+            close_panel(4);
+        }
+    }
+    set_option(OPTION_MODERN_UI, 1);
+    set_option(OPTION_PIT_BOARD_PAUSE, 0);
+    cars[2] = saved;
+    page_draw = saved_page;
+    session_type = (unsigned char)saved_session;
+    focus_car = (short)saved_focus;
+    race_view_on = saved_view;
+}
+
 static void check_functions(void)
 {
     new_game(1);
@@ -1244,6 +1284,7 @@ static void check_functions(void)
     check_shelves();
     check_image_loading();
     check_text_field();
+    check_pit_board();
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */

@@ -38,6 +38,9 @@ void stage_press_at(int control, float part); /* a place on it, from its left ed
 void stage_press_point(int control, int x, int y); /* a place of the original's screen, for buttons that ask where the mouse is */
 void stage_call(void (*function)(int), int value);
 void stage_text(int control, const char *text); /* typed into a text field of the page */
+/* For a function given to stage_call: at once, so that several can follow each other. */
+void stage_press_now(int control, int x, int y);
+void stage_type_now(int control, const char *text);
 int stage_control(int value);                 /* the place of the button that stands for this, or -1 */
 int stage_can(int control);                   /* the page has it, and it is not dimmed */
 int stage_can_value(int value);

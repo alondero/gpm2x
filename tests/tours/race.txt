@@ -1,0 +1,76 @@
+# From the front page through a weekend of which only the race is watched, and to its podium: about 45 seconds.
+wait 800
+front
+wait 700
+press 2
+wait 300
+press 0
+wait 300
+press 0
+wait 500
+press 31
+wait 700
+set race_speed 5
+go 32
+wait 400
+shot announcement
+press 3
+wait 200
+press 4
+wait 200
+press 5
+wait 200
+press 6
+wait 200
+ok
+wait 600
+shot travel
+ok
+wait 9500
+shot qualifying
+ok
+wait 700
+shot grid
+ok
+wait 700
+shot garage
+ok
+wait 700
+ok
+wait 700
+shot lights
+press 1
+wait 7000
+set race_speed 56
+wait 3000
+film 7 5
+wait 900
+shot tv
+press 0
+wait 900
+film 20 0
+wait 500
+shot rain
+press 0
+wait 700
+key 70
+wait 7000
+click 480 548
+wait 300
+shot race
+value 28
+wait 400
+shot orders
+press 0
+wait 300
+value 22
+wait 500
+key 13
+wait 4500
+shot scrutineering
+ok
+wait 1500
+ok
+wait 1500
+shot podium
+quit

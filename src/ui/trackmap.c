@@ -94,7 +94,7 @@ void map_place(const struct track_map *map, struct area area, float x, float y, 
     *out_y = area.y + (area.h - high * scale) / 2 + (y - map->top) * scale;
 }
 
-void draw_track_line(int track, struct area area, float width, colour of)
+static void draw_line_inside(int track, struct area area, float width, colour of)
 {
     const struct track_map *map = track_map(track);
     float points[MAP_POINTS * 2];
@@ -103,11 +103,15 @@ void draw_track_line(int track, struct area area, float width, colour of)
     if (!canvas_is_drawing() || map->count == 0) {
         return;
     }
-    area = inset(area, width, width);
     for (i = 0; i < map->count; i++) {
         map_place(map, area, map->points[2 * i], map->points[2 * i + 1], &points[2 * i], &points[2 * i + 1]);
     }
     draw_path(points, map->count, 1, width, of);
+}
+
+void draw_track_line(int track, struct area area, float width, colour of)
+{
+    draw_line_inside(track, inset(area, width, width), width, of);
 }
 
 void draw_circuit(int track, struct area area, float width)
@@ -126,8 +130,8 @@ void draw_circuit(int track, struct area area, float width)
         }
         draw_path(points, map->pit_count, 0, width * 0.45f, 0xFF3A414E);
     }
-    draw_track_line(track, area, width, 0xFF4A5261);
-    draw_track_line(track, area, width * 0.62f, 0xFF20252E);
+    draw_line_inside(track, inside, width, 0xFF4A5261);
+    draw_line_inside(track, inside, width * 0.62f, 0xFF20252E);
     map_place(map, inside, map->points[0], map->points[1], &x, &y);
     map_place(map, inside, map->points[4], map->points[5], &next_x, &next_y);
     length = sqrtf((next_x - x) * (next_x - x) + (next_y - y) * (next_y - y));

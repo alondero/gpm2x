@@ -31,6 +31,7 @@ No option changes the rules of the game or its random numbers.
 | `game` | `skip_quit_question` | 0 | quit without being asked |
 | `game` | `shortcuts` | 1 | the keys below |
 | `game` | `smooth_race` | 1 | the cars move more often in smaller steps, at the same speed |
+| `game` | `pit_board_pause` | 0 | 1 stops the race each time the watched car passes its pit board, as in 1996. With 0 the new interface shows the board in a corner while the race goes on. The pages of 1996 (`modern_ui` 0) and network games always stop. The switch in the orders of a driver turns the board of that car off |
 | `game` | `autosave` | 3 | save at each race announcement as `SaveGame\Auto1.gps` (newest) to `Auto3.gps`; 0 to 10 |
 | `game` | `modern_career` | 0 | keep a career with full history beside the game, and save it in a format of gpm2x that `GPM2.EXE` cannot load (`docs/MODERN.md`) |
 | `game` | `livery_editor` | 1 | design the liveries of the teams in an editor with 40 presets of the seasons since 1996, and show them in the game (`docs/LIVERY-EDITOR.md`) |

@@ -6,6 +6,7 @@
  *   wait MS
  *   shot NAME         NAME.png in the output folder; also complains about texts that did not fit
  *   press N           the button with this place on the page or panel
+ *   ok                the button that Enter stands for
  *   value N           the one that stands for this
  *   front             leave the logos and the film for the front page
  *   go N              what icon_bar_choice does with it; 0 is the main page
@@ -14,6 +15,7 @@
  *   wheel LINES
  *   key N             a Windows key number, to the window in front
  *   set NAME VALUE    a number of the game: race_index, race_speed, cash
+ *   film KIND CAR     what the television would show of a car in the race (coverage.h)
  *   until PAGE MS     wait until a page is open whose screen has this title, at most so long
  *   print             the pages and buttons that the game has open
  *   quit
@@ -30,6 +32,7 @@
 #include "../src/platform/original.h"
 #include "../src/platform/view.h"
 #include "../src/ui/game.h"
+#include "coverage.h"
 #include "../src/ui/stage.h"
 #include "png_writer.h"
 
@@ -37,7 +40,8 @@ int WINAPI game_main(HINSTANCE instance, HINSTANCE previous_instance, LPSTR text
 extern char game_settings[], game_settings_end[], game_settings_at_start[];
 extern char currency_choice[], currency_choice_end[], currency_choice_at_start[];
 extern unsigned char tag_player_picture[1280];
-extern int main_window, page_draw, panel_draw;
+extern int main_window, page_draw, panel_draw, coverage_queue_length;
+void show_tv_report_panel(void);
 void show_main_page(void);
 void show_career_options_page(void);
 void cancel_delayed_call(void);
@@ -95,6 +99,15 @@ static void send_mouse(UINT message, float x, float y)
 
     SendMessageA((HWND)main_window, message, message == WM_LBUTTONDOWN ? MK_LBUTTON : 0,
                  MAKELPARAM((int)(x * scale), (int)(y * scale)));
+}
+
+static void show_film(int which)
+{
+    tv_events[0].kind = which / 100;
+    tv_events[0].car = which % 100;
+    tv_events[0].other_car = which / 100 == 6 ? 4 : -1;
+    coverage_queue_length = 1;
+    show_tv_report_panel();
 }
 
 static void open_place(int icon)
@@ -178,6 +191,13 @@ static void CALLBACK step(HWND window, UINT message, UINT_PTR id, DWORD now)
         save_picture(text);
     } else if (strcmp(word, "press") == 0) {
         stage_press((int)x);
+    } else if (strcmp(word, "ok") == 0) {
+        const struct control *all = ui_mode == 10 ? panel_controls : page_controls;
+        int i;
+
+        for (i = 0; i < 60 && (all[i].key & 0xff) != 13; i++) {
+        }
+        stage_press(i);
     } else if (strcmp(word, "value") == 0) {
         if (stage_control((int)x) < 0) {
             printf("no button stands for %d\n", (int)x);
@@ -185,6 +205,8 @@ static void CALLBACK step(HWND window, UINT message, UINT_PTR id, DWORD now)
         stage_press_value((int)x);
     } else if (strcmp(word, "go") == 0) {
         stage_call(open_place, (int)x);
+    } else if (strcmp(word, "film") == 0) {
+        stage_call(show_film, (int)x * 100 + (int)y);
     } else if (strcmp(word, "front") == 0) {
         stage_call(open_place, -2);
     } else if (strcmp(word, "move") == 0) {
