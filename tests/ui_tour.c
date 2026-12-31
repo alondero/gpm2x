@@ -15,6 +15,10 @@
  *   key N             a Windows key number, to the window in front
  *   set NAME VALUE    a number of the game: race_index, race_speed, cash
  *   until PAGE MS     wait until a page is open whose screen has this title, at most so long
+ *   race              the computer drives the next race; then come the pages that follow one
+ *   skip N            go on past so many of these pages, without a look at them
+ *   open NAME N       what is hard to reach: letter (its number), career_end (the reason), expired and vacancy (the kind of
+ *                     event), injured (so many drivers)
  *   print             the pages and buttons that the game has open
  *   quit
  */
@@ -31,6 +35,7 @@
 #include "../src/platform/view.h"
 #include "../src/ui/game.h"
 #include "../src/ui/stage.h"
+#include "event.h"
 #include "png_writer.h"
 
 int WINAPI game_main(HINSTANCE instance, HINSTANCE previous_instance, LPSTR text, int show_command);
@@ -41,6 +46,18 @@ extern int main_window, page_draw, panel_draw;
 void show_main_page(void);
 void show_career_options_page(void);
 void cancel_delayed_call(void);
+void allocate_race(void);
+void play_out_race(void);
+void finish_race(void);
+void next_event(void);
+void show_illegal_car_letter_page(int letter_number);
+void show_career_end_page(void);
+void show_contract_expired_panel(void);
+void show_vacancy_panel(void);
+extern int page_choice_3, letter_subject, offered_driver;
+extern unsigned char event_index;
+extern short laps_to_run, first_finisher, race_view_on;
+extern char weather_now;
 
 static FILE *script;
 static const char *output;
@@ -106,6 +123,96 @@ static void open_place(int icon)
         show_main_page();
     } else {
         icon_bar_choice(icon);
+    }
+}
+
+static void race(int unused)
+{
+    int i;
+
+    (void)unused;
+    if (cars == NULL) {
+        allocate_race(); /* the game does it on the way to the track */
+    }
+    session_track = current_track = tracks[rules.season_tracks[race_index]];
+    session_type = STATUS_RACE;
+    race_view_on = 1;
+    laps_to_run = session_track.laps;
+    first_finisher = -1;
+    target_weather = weather_now = 0;
+    car_count = 39;
+    memset(cars, 0, 39 * sizeof(cars[0]));
+    for (i = 0; i < 39; i++) {
+        struct car *car = &cars[i];
+
+        car->team = (short)(i / 3);
+        car->seat = (unsigned char)(i % 3);
+        car->driver = (short)season_driver(i / 3, i % 3);
+        car->lap_target = laps_to_run;
+        car->pace = car->fuel_mix = car->tyre_use = 23;
+        car->tyres[0].compound = 9;
+        car->tyres[0].condition = 100;
+        car->stability = 100;
+        car->fuel_laps = 20;
+        car->best_minutes = 9999;
+        if (car->seat == 2 || car->driver < 0 || !is_in_championship(car->team)) {
+            car->state = CAR_NOT_IN_SESSION;
+            car->status = STATUS_CANNOT_START;
+            car->grid_slot = car->position = 99;
+        } else {
+            car->state = CAR_RUNNING;
+            car->status = STATUS_RACE;
+            car->qualifying_minutes = 1;
+            car->qualifying_seconds = (short)(20 + car->team / 3);
+            car->grid_slot = car->position = (unsigned char)(car->seat * PLAYED_TEAMS + car->team);
+        }
+    }
+    play_out_race();
+    session_type = 0;
+    race_view_on = 0;
+    finish_race();
+}
+
+static void skip_events(int count)
+{
+    while (count-- > 0 && page_context == 10) {
+        next_event();
+    }
+}
+
+static char opened[40];
+
+static void open_rare(int number)
+{
+    int i;
+
+    if (strcmp(opened, "letter") == 0) {
+        staff_kind = 8;
+        letter_subject = offered_driver = season_driver(1, 0);
+        events[event_index].values[1] = 0;
+        events[event_index].values[2] = 0x10000412;
+        show_illegal_car_letter_page(number);
+    } else if (strcmp(opened, "career_end") == 0) {
+        page_choice_2 = player_team;
+        page_choice_3 = number;
+        show_career_end_page();
+    } else if (strcmp(opened, "expired") == 0 || strcmp(opened, "vacancy") == 0) {
+        events[event_index].kind = (unsigned char)number;
+        events[event_index].values[1] = 0;
+        drivers[season_driver(player_team, 0)].contract_races_left = 0;
+        if (opened[0] == 'e') {
+            show_contract_expired_panel();
+        } else {
+            show_vacancy_panel();
+        }
+    } else if (strcmp(opened, "injured") == 0) {
+        for (i = 0; i < number; i++) {
+            struct driver *driver = &drivers[season_driver(i % PLAYED_TEAMS, i / PLAYED_TEAMS)];
+
+            driver->absence_races = (char)(1 + i % 5);
+            driver->absence_cause = (unsigned char)(i % 7 == 6 ? 100 : i % 3);
+        }
+        icon_bar_choice(13);
     }
 }
 
@@ -212,6 +319,13 @@ static void CALLBACK step(HWND window, UINT message, UINT_PTR id, DWORD now)
             *last = 0;
         }
         snprintf(wanted, sizeof(wanted), "%s", text);
+    } else if (strcmp(word, "race") == 0) {
+        stage_call(race, 0);
+    } else if (strcmp(word, "skip") == 0) {
+        stage_call(skip_events, (int)x);
+    } else if (strcmp(word, "open") == 0) {
+        sscanf(line, "%*s %39s %f", opened, &x);
+        stage_call(open_rare, (int)x);
     } else if (strcmp(word, "print") == 0) {
         print_page();
     } else if (strcmp(word, "quit") == 0) {

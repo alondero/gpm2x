@@ -32,11 +32,11 @@ So a screen never repeats a rule: it reads records and presses the buttons of th
 ## Writing a screen
 
 1. Find the page: `src/game/functions/draw_<name>_page.c`, the `show_...` that adds its controls, and its handler `<name>_page_action`. The order in which `show_...` adds controls gives their places, from 0; `print` in a tour lists them. The icon bar adds controls as well.
-2. Write a function `static void loans(struct area area)` in the file of its subject. It runs twice for each event, without drawing and with it, so it must not change anything: ask with `stage_press`, `stage_press_value`, `stage_press_at`, `stage_press_point` (a handler that looks at the mouse), `stage_text` or `stage_call`.
+2. Write a function `static void loans(struct area area)` in the file of its subject. It runs twice for each event, without drawing and with it, so it must not change anything: ask with `stage_press`, `stage_press_value`, `stage_press_at`, `stage_press_point` (a handler that looks at the mouse), `stage_text` or `stage_call`. The last wish of an event counts. When one click needs several steps, such as opening a panel and pressing a button in it, `stage_queue_press` and `stage_queue_text` keep them in order and look for each control only when its turn comes. `stage_visit` gives a new number whenever another page or panel opens, for a choice that a screen keeps only while it is open.
 3. Add a line to the list at the end of the file: `{draw_loans_page, SCREEN_PAGE, loans, "Bank loan", 29}`. The number is that of `icon_bar_choice`; the navigation marks the page by it.
 4. Add the page to a tour in `tests/tours/` and look at the pictures.
 
-What goes where: `SCREEN_PAGE` beside the navigation, `SCREEN_EVENT` for the pages the game shows one after the other, `SCREEN_WHOLE` for a screen without a frame, `SCREEN_PANEL` for a card in front of the page (it calls `ui_modal` itself).
+What goes where: `SCREEN_PAGE` beside the navigation, `SCREEN_EVENT` for the pages the game shows one after the other, `SCREEN_WHOLE` for a screen without a frame, `SCREEN_PANEL` for a card in front of the page (it calls `ui_modal` itself). In the evening after a race, a `SCREEN_PAGE` also stands in the frame of an event, without the navigation; it then draws its own Continue button (`event_continue`).
 
 Rules of the look:
 

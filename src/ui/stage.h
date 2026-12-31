@@ -28,8 +28,8 @@ struct screen {
 };
 
 /* Every file in screens/ has a list, ended by one without game_page; stage.c knows them. */
-extern const struct screen start_screens[], home_screens[], people_screens[], money_screens[], car_screens[],
-    race_screens[], result_screens[], weekend_screens[], office_screens[];
+extern const struct screen start_screens[], home_screens[], people_screens[], driver_screens[], talk_screens[],
+    money_screens[], car_screens[], race_screens[], result_screens[], history_screens[], weekend_screens[], office_screens[];
 
 /* What a screen can ask for. It happens after the screen has been laid out, and one thing at a time. */
 void stage_press(int control);                /* the button with this place in page_controls or panel_controls */
@@ -38,10 +38,16 @@ void stage_press_at(int control, float part); /* a place on it, from its left ed
 void stage_press_point(int control, int x, int y); /* a place of the original's screen, for buttons that ask where the mouse is */
 void stage_call(void (*function)(int), int value);
 void stage_text(int control, const char *text); /* typed into a text field of the page */
+/* Before that, one after the other: several buttons for one click. A control is looked up when its turn comes, so it can
+ * belong to a page or panel that the one before opens. What cannot be pressed then is left out. */
+void stage_queue_press(int control);
+void stage_queue_text(int control, const char *text);
 int stage_control(int value);                 /* the place of the button that stands for this, or -1 */
 int stage_can(int control);                   /* the page has it, and it is not dimmed */
 int stage_can_value(int value);
 const char *stage_field(int control);         /* the text that such a field has */
+
+unsigned int stage_visit(void);               /* another number each time another page or panel opens */
 
 /* A window of the interface itself, over all else; NULL closes it. */
 void stage_show(ui_screen *screen);

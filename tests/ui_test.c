@@ -9,6 +9,7 @@
 
 #include "../src/ui/game.h"
 #include "../src/ui/stage.h"
+#include "../src/port/talk.h"
 
 #define KEY_TAB 9
 #define KEY_ENTER 13
@@ -17,14 +18,18 @@
 extern char game_settings[], game_settings_end[], game_settings_at_start[];
 extern char currency_choice[], currency_choice_end[], currency_choice_at_start[];
 extern int page_draw, panel_draw, page_handler, panel_handler;
+extern int letter_y;
+void draw_driver_letter(int letter_number, unsigned int amount, unsigned int races);
+void draw_staff_letter(int letter_number, unsigned int amount, unsigned int races);
 void allocate_race(void);
 void keep_original_names(void);
 void name_suppliers(void);
 void set_part_scores(void);
 void reset_game_data(void);
 
-static const struct screen *const lists[] = {start_screens, home_screens, people_screens, money_screens, car_screens,
-                                             race_screens, result_screens, weekend_screens, office_screens};
+static const struct screen *const lists[] = {start_screens, home_screens, people_screens, driver_screens, talk_screens,
+                                             money_screens, car_screens, race_screens, result_screens, history_screens,
+                                             weekend_screens, office_screens};
 static unsigned int *pixels;
 static int failures;
 
@@ -191,6 +196,30 @@ static void check_screens(const char *with)
     check(rand() == expected, name);
 }
 
+/* The offers and answers of a negotiation, which the game only draws. */
+static void check_talks(void)
+{
+    const struct talk_line *lines;
+    int first, expected;
+
+    letter_y = 0xf4; /* as show_driver_offer_page */
+    check(talk_lines(&lines) == 0, "talks begin without a word");
+    draw_driver_letter(1, 50000, 3);
+    first = talk_lines(&lines);
+    check(first >= 2 && !lines[0].is_answer && lines[first - 1].is_answer, "the offer to a driver and the answer are kept");
+    draw_driver_letter(1, 60000, 3);
+    check(talk_lines(&lines) == 2 * first, "the next offer comes below");
+    letter_y = 0xf4;
+    srand(5);
+    rand();
+    expected = rand();
+    srand(5);
+    draw_staff_letter(1, 50000, 1);
+    check(rand() == expected, "an answer of staff takes one random number, as in 1996");
+    first = talk_lines(&lines);
+    check(first >= 2 && !lines[0].is_answer && lines[first - 1].is_answer, "talks with somebody else begin anew");
+}
+
 int main(void)
 {
     int i;
@@ -200,6 +229,7 @@ int main(void)
     new_game(12345);
     check_parts();
     check_screens("a new game");
+    check_talks();
     for (i = 0; i < PLAYED_TEAMS; i++) {
         memcpy(team_names + i * 20, "Wwwwwwwwwwwwwwwwwww", 20);
     }

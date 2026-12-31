@@ -80,6 +80,9 @@ static void go_home(int unused)
 static void go_to(int icon)
 {
     opened = icon;
+    if (page_context == -1) {
+        page_context = 0; /* the career history leaves it so, and the standings would start a race with it */
+    }
     icon_bar_choice(icon);
 }
 

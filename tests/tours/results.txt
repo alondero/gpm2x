@@ -1,0 +1,80 @@
+# What follows a race, the standings after three of them, and the end of a season.
+wait 800
+front
+wait 700
+press 2
+wait 300
+press 0
+wait 300
+press 0
+wait 500
+press 31
+wait 700
+go 14
+wait 300
+shot before_the_first_race
+race
+wait 600
+shot result
+press 1
+wait 400
+shot podium
+press 1
+wait 400
+shot teams_podium
+press 1
+wait 400
+shot race_results
+skip 40
+wait 600
+race
+wait 500
+skip 40
+wait 600
+race
+wait 500
+skip 40
+wait 600
+go 0
+wait 300
+go 14
+wait 300
+shot drivers_championship
+go 15
+wait 300
+shot constructors_championship
+go 16
+wait 300
+shot points_by_race
+press 2
+wait 300
+shot places_by_race
+go 18
+wait 300
+shot last_race
+go 13
+wait 300
+go 0
+wait 300
+set race_index 15
+race
+wait 500
+skip 4
+wait 300
+shot season_end
+press 1
+wait 400
+shot drivers_final
+skip 1
+wait 400
+shot page_after_drivers
+skip 1
+wait 400
+shot page_after_that
+skip 1
+wait 400
+shot career
+skip 1
+wait 400
+shot next_calendar
+quit
