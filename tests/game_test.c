@@ -26,6 +26,7 @@
 #include "../src/modern/save.h"
 #include "../src/platform/hud.h"
 #include "../src/platform/messages.h"
+#include "../src/platform/mods.h"
 #include "../src/platform/options.h"
 #include "../src/platform/paint.h"
 #include "../src/platform/view.h"
@@ -1223,6 +1224,56 @@ static void check_image_loading(void)
     }
 }
 
+/* The player chooses mods and their order in the options; what is chosen is what the game reads at its next start. */
+static void check_mod_list(void)
+{
+    static struct mod_list list;
+    char base[MAX_PATH], back[MAX_PATH], kept[200];
+    const char *ini = settings_file(); /* the first one that a test named */
+    int i, places[3] = {-1, -1, -1};
+
+    GetCurrentDirectoryA(sizeof(back), back);
+    GetTempPathA(sizeof(base) - 20, base);
+    strcat(base, "gpm2x_mod_list");
+    CreateDirectoryA(base, NULL);
+    SetCurrentDirectoryA(base);
+    CreateDirectoryA("mods", NULL);
+    CreateDirectoryA("mods\\sounds", NULL);
+    CreateDirectoryA("mods\\season97", NULL);
+    CreateDirectoryA("mods\\a,b", NULL);
+    fclose(fopen("mods\\season97\\DEFAULTS.GCF", "wb"));
+    WritePrivateProfileStringA("mods", "folders", "sounds, gone", ini);
+    find_mod_list(&list);
+    same(list.count, 3, "a folder whose name has a comma cannot be a mod");
+    for (i = 0; i < list.count; i++) {
+        places[strcmp(list.entries[i].name, "gone") == 0 ? 1 : strcmp(list.entries[i].name, "season97") == 0 ? 2 : 0] = i;
+    }
+    check(places[0] == 0 && places[1] == 1 && places[2] == 2, "the mods of gpm2x.ini come first, in their order");
+    check(list.entries[0].is_active && list.entries[1].is_active && list.entries[1].is_missing && !list.entries[2].is_active,
+          "a mod that is not there any more is known as missing");
+    same(list.entries[2].files, 1, "the files of a mod are counted");
+    list.entries[0].is_active = 0;
+    list.entries[1].is_active = 0;
+    list.entries[2].is_active = 1;
+    check(save_mod_list(&list), "the choice can be kept");
+    GetPrivateProfileStringA("mods", "folders", "", kept, sizeof(kept), ini);
+    check(strcmp(kept, "season97") == 0, "as the names that the game reads");
+    for (i = 0; i < 9; i++) {
+        snprintf(list.entries[i].name, sizeof(list.entries[i].name), "mod%d", i);
+        list.entries[i].is_active = 1;
+    }
+    list.count = 9;
+    check(!save_mod_list(&list), "more mods than the game reads are refused");
+    remove("mods\\season97\\DEFAULTS.GCF");
+    WritePrivateProfileStringA("mods", "folders", NULL, ini);
+    RemoveDirectoryA("mods\\sounds");
+    RemoveDirectoryA("mods\\season97");
+    RemoveDirectoryA("mods\\a,b");
+    RemoveDirectoryA("mods");
+    SetCurrentDirectoryA(back);
+    RemoveDirectoryA(base);
+}
+
 /* The race waits at the pit board of the watched car, unless the new interface shows the board beside the race. */
 static void check_pit_board(void)
 {
@@ -1285,6 +1336,7 @@ static void check_functions(void)
     check_image_loading();
     check_text_field();
     check_pit_board();
+    check_mod_list();
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */

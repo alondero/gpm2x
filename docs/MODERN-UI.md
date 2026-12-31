@@ -29,6 +29,8 @@ So a screen never repeats a rule: it reads records and presses the buttons of th
 
 `view.c` gives the inside of the main window to the stage (`view_set_stage`).
 
+The options and the list of mods (`screens/settings.c`) are an own window of the interface, opened with `stage_show`. Messages, questions and the dialogs of Windows are still drawn by `src/platform/card.c` and its users; `card_look()` gives them the colours of the interface, and `stage_start` its letters, while `modern_ui` is on.
+
 ## Writing a screen
 
 1. Find the page: `src/game/functions/draw_<name>_page.c`, the `show_...` that adds its controls, and its handler `<name>_page_action`. The order in which `show_...` adds controls gives their places, from 0; `print` in a tour lists them. The icon bar adds controls as well.

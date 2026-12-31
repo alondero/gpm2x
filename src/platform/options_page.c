@@ -12,6 +12,8 @@
 #define BUTTON_CLOSE IDCANCEL
 #define ROWS ((OPTION_COUNT + 1) / 2)
 
+void (*options_window)(void);
+
 static int is_open;
 static HFONT font;
 
@@ -106,6 +108,10 @@ void show_options_page(int owner)
     SIZE size;
     MSG message;
 
+    if (!is_open && options_window != NULL && option(OPTION_MODERN_UI)) {
+        options_window();
+        return;
+    }
     if (is_open || show_settings_page((HWND)owner)) {
         return;
     }

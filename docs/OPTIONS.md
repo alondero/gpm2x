@@ -60,6 +60,8 @@ The game's own keys on the track stay: Enter, Left and Right, Space, P, O, W, =,
 
 ## Mods
 
+In the modern interface, **Mods** on the front page, or the last tab of the options, lists the folders, turns them on and off and changes their order, from the next start. At most eight can be on.
+
 A mod is a folder in `mods` of the game folder. Its files take the place of those with the same name and subfolder:
 
 ```

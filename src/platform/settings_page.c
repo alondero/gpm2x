@@ -124,7 +124,7 @@ static int lay_out(int percent, int is_drawn)
         SetRect(&title, card_scaled(x + 6, percent), card_scaled(y[column], percent), card_scaled(x + inner, percent),
                 card_scaled(y[column] + ROW, percent));
         if (is_drawn) {
-            card_draw_line(picture.dc, sections[s].title, &title, card_scaled(12, percent), FW_BOLD, GOLD, DT_LEFT);
+            card_draw_line(picture.dc, sections[s].title, &title, card_scaled(12, percent), FW_BOLD, TITLE_COLOUR, DT_LEFT);
         }
         y[column] += ROW;
         for (i = 0; i < OPTION_COUNT; i++) {
@@ -171,7 +171,7 @@ static void refresh(HWND page)
     SetRect(&area, 0, 0, width, height);
     card_fill_framed(&picture, &area, 0, max(1, percent / 100), CARD_COLOUR, EDGE_COLOUR);
     SetRect(&area, card_scaled(22, percent), card_scaled(8, percent), width, card_scaled(TOP - 4, percent));
-    card_draw_line(picture.dc, "Options", &area, card_scaled(18, percent), FW_BOLD, GOLD, DT_LEFT);
+    card_draw_line(picture.dc, "Options", &area, card_scaled(18, percent), FW_BOLD, TITLE_COLOUR, DT_LEFT);
     lay_out(percent, 1);
     SetRect(&close_button, width - card_scaled(100, percent), height - card_scaled(33, percent), width - card_scaled(16, percent),
             height - card_scaled(10, percent));

@@ -3,6 +3,7 @@
 
 #include "art.h"
 #include "game.h"
+#include "settings_screen.h"
 #include "stage.h"
 
 #include "../../platform/mods.h"
@@ -27,6 +28,12 @@ static void open_options(int unused)
 {
     (void)unused;
     show_options_page(main_window);
+}
+
+static void open_mods(int unused)
+{
+    (void)unused;
+    show_mods_window();
 }
 
 static void leave(int unused)
@@ -92,8 +99,11 @@ static void front(struct area area)
     if (ui_button(cut_left(&foot, 88), BUTTON_QUIET, ICON_LOG_OUT, "Quit")) {
         stage_call(leave, 0);
     }
-    text_in(foot, FONT_BODY, 13, theme.soft, ALIGN_RIGHT,
-            mod_count() == 0 ? "No mods installed" : form("%d mod%s active", mod_count(), mod_count() == 1 ? "" : "s"));
+    cut_left(&foot, 8);
+    if (ui_button(cut_left(&foot, 150), BUTTON_QUIET, ICON_PACKAGE,
+                  mod_count() == 0 ? "Mods" : form("%d mod%s active", mod_count(), mod_count() == 1 ? "" : "s"))) {
+        stage_call(open_mods, 0);
+    }
 }
 
 /* Steps ------------------------------------------------------------------------------------------------------------- */

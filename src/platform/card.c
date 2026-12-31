@@ -8,6 +8,27 @@
 #include "options.h"
 #include "view.h"
 
+static const struct card_look classic = {0x141B27, 0x3A4A62, 0xFFDE3C, 0x12161C, 0xFFDE3C, 0xF8FAFC, 0xAEB9C8, 0x0C111A, 0x2A374A};
+static struct card_look modern = {0x191D24, 0x2C323D, 0xE10600, 0xFFFFFF, 0xF3F4F6, 0xF3F4F6, 0xA4ACB9, 0x0D0F13, 0x272C36};
+static const char *plain_font, *bold_font;
+
+const struct card_look *card_look(void)
+{
+    return option(OPTION_MODERN_UI) ? &modern : &classic;
+}
+
+void card_set_accent(DWORD accent, DWORD text)
+{
+    modern.gold = accent & 0xFFFFFF;
+    modern.dark = text & 0xFFFFFF;
+}
+
+void card_set_fonts(const char *plain, const char *bold)
+{
+    plain_font = plain;
+    bold_font = bold;
+}
+
 /* Drawing --------------------------------------------------------------------------------------------------------- */
 
 void card_free_picture(struct picture *picture)
@@ -97,6 +118,12 @@ void card_fill_framed(struct picture *picture, const RECT *area, double radius, 
 
 HFONT card_make_font(int height, int weight)
 {
+    const char *own = weight >= FW_SEMIBOLD ? bold_font : plain_font;
+
+    if (option(OPTION_MODERN_UI) && own != NULL) {
+        return CreateFontA(-max(height, 8), 0, 0, 0, FW_DONTCARE, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_TT_PRECIS,
+                           CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, own);
+    }
     return CreateFontA(-max(height, 8), 0, 0, 0, weight, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_TT_PRECIS,
                        CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, hud_font_face());
 }

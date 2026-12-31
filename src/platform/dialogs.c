@@ -283,7 +283,7 @@ static void paint_dialog(HWND dialog, HDC dc, const struct skin *skin)
     SetRect(&place, card_scaled(10, percent), card_scaled(6, percent), area.right - card_scaled(10, percent),
             card_scaled(TITLE_HEIGHT, percent));
     GetWindowTextA(dialog, title, sizeof(title));
-    card_draw_line(picture.dc, title, &place, card_scaled(13, percent), FW_BOLD, GOLD, DT_LEFT);
+    card_draw_line(picture.dc, title, &place, card_scaled(13, percent), FW_BOLD, TITLE_COLOUR, DT_LEFT);
     for (part = GetWindow(dialog, GW_CHILD); part != NULL; part = GetWindow(part, GW_HWNDNEXT)) {
         if (has_field(part) && (GetWindowLongA(part, GWL_STYLE) & WS_VISIBLE) != 0) {
             GetWindowRect(part, &place);

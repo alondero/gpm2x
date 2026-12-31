@@ -6,6 +6,8 @@
 
 #include "options.h"
 
+extern void (*options_window)(void); /* the new interface has its own; NULL without it */
+
 void show_options_page(int owner);
 void apply_option(enum option which); /* what has to happen now that an option has changed */
 

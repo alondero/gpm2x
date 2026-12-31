@@ -4,10 +4,13 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "../platform/card.h"
 #include "../platform/options.h"
+#include "../platform/options_page.h"
 #include "../platform/view.h"
 #include "art.h"
 #include "game.h"
+#include "screens/settings_screen.h"
 #include "stage.h"
 
 #define FRAME_TIMER 0x7001 /* the timers of the game have small numbers */
@@ -380,6 +383,7 @@ static void begin(void)
     ui_resize(client.right, client.bottom, (float)option(OPTION_UI_SCALE));
     if (player_team >= 0 && player_team < PLAYED_TEAMS && race_index >= 0) {
         theme_set_accent(team_colour(player_team));
+        card_set_accent(theme.accent, theme.on_accent);
     }
     look_for_changes();
 }
@@ -496,5 +500,13 @@ static const struct view_stage view_stage = {stage_is_on, paint, message, touche
 
 void stage_start(void)
 {
+    DWORD count;
+    int i;
+
     view_set_stage(&view_stage);
+    options_window = show_settings_window;
+    for (i = 0; i < UI_FONT_FILES; i++) { /* for messages and dialogs, which GDI draws */
+        AddFontMemResourceEx((void *)ui_font_files[i].bytes, (DWORD)ui_font_files[i].size, NULL, &count);
+    }
+    card_set_fonts("Barlow", "Barlow SemiBold");
 }

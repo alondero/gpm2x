@@ -9,6 +9,7 @@
 
 #include "../src/ui/game.h"
 #include "../src/ui/stage.h"
+#include "../src/ui/screens/settings_screen.h"
 
 #define KEY_TAB 9
 #define KEY_ENTER 13
@@ -191,6 +192,34 @@ static void check_screens(const char *with)
     check(rand() == expected, name);
 }
 
+/* The window of the options, which is no page of the game. */
+static int tab;
+
+static void one_tab(void)
+{
+    settings_draw_for_test(tab);
+}
+
+static void check_settings(void)
+{
+    static const int sizes[][3] = {{1280, 720, 100}, {1024, 768, 100}, {1920, 1080, 100}, {3840, 2160, 100}, {1280, 720, 115}};
+    int size, i, cut = 0;
+
+    for (tab = 0; tab < 5; tab++) {
+        for (size = 0; size < (int)(sizeof(sizes) / sizeof(sizes[0])); size++) {
+            ui_forget();
+            ui_resize(sizes[size][0], sizes[size][1], (float)sizes[size][2]);
+            ui_draw(pixels, sizes[size][0], sizes[size][1], one_tab);
+            for (i = 0; i < canvas_cut_texts(); i++) {
+                cut++;
+                printf("  tab %d, %dx%d at %d%%: \"%s\" does not fit\n", tab, sizes[size][0], sizes[size][1], sizes[size][2],
+                       canvas_cut_text(i));
+            }
+        }
+    }
+    check(cut == 0, "the options fit into every window");
+}
+
 int main(void)
 {
     int i;
@@ -199,6 +228,7 @@ int main(void)
     pixels = malloc(MOST_PIXELS * 4);
     new_game(12345);
     check_parts();
+    check_settings();
     check_screens("a new game");
     for (i = 0; i < PLAYED_TEAMS; i++) {
         memcpy(team_names + i * 20, "Wwwwwwwwwwwwwwwwwww", 20);
