@@ -1075,7 +1075,8 @@ static int write_test_pcx(const char *path, int width, int rows, unsigned char i
 /* The pictures of the game from common-format files in images\\ and mods (docs/IMAGES.md). */
 static void check_image_loading(void)
 {
-    unsigned char palette[768], png[4 * 3 * 4], block[0x1000], sheet[2 * 0x400], raw[0x200], one = 0;
+    unsigned char palette[768], marker_palette[768], png[4 * 3 * 4], block[0x1000], sheet[2 * 0x400], raw[0x200], one = 0;
+    unsigned char marker_pixels[4] = {0x70, 0x70, 0x70, 0x70};
     unsigned char *framebuffer_copy = calloc(480, 640), *saved_copy = calloc(480, 640);
     char before[MAX_PATH], old_ini[MAX_PATH], base[MAX_PATH], ini[MAX_PATH], path[512];
     DWORD old_length;
@@ -1137,6 +1138,19 @@ static void check_image_loading(void)
     check(framebuffer_copy[640 + 2] == 10 && framebuffer_copy[640 + 5] == 10,
           "with the pixels of the PCX");
     set_option(OPTION_IMAGE_FILES, 1);
+
+    memset(marker_palette, 0, sizeof(marker_palette));
+    marker_palette[10 * 3] = marker_palette[0x70 * 3] = 0; /* black, as for the pit entry of a track */
+    marker_palette[10 * 3 + 1] = marker_palette[0x70 * 3 + 1] = 0;
+    marker_palette[10 * 3 + 2] = marker_palette[0x70 * 3 + 2] = 0;
+    marker_palette[255 * 3] = marker_palette[255 * 3 + 1] = marker_palette[255 * 3 + 2] = 255;
+    check(write_test_pcx("marker.pcx", 2, 2, 0x70, marker_palette), "a track picture with a pit entry can be made");
+    check(write_png_indexed("images\\marker.png", 2, 2, marker_pixels, marker_palette),
+          "and its indexed PNG in images");
+    memset(framebuffer_copy, 0, 480 * 640);
+    same(load_page_picture("marker.pcx", 0, 0, 0, 0, 0x10), 1, "the track picture is loaded from its PNG");
+    check(framebuffer_copy[0] == 0x70 && framebuffer_copy[641] == 0x70,
+          "with the pit entry marker at its own palette index");
 
     check(write_test_pcx("news\\df0.pcx", 4, 3, 10, palette), "a driver portrait PCX can be made");
     check(write_png_rgba("images\\news\\df0.png", 4, 3, png), "and its PNG in images\\news");
@@ -1204,6 +1218,8 @@ static void check_image_loading(void)
           "with the header and compressed rows of the PNG");
 
     DeleteFileA("testpic.pcx");
+    DeleteFileA("marker.pcx");
+    DeleteFileA("images\\marker.png");
     DeleteFileA("rawtest.pcx");
     DeleteFileA("images\\rawtest.png");
     DeleteFileA("images\\testpic.png");
