@@ -35,7 +35,8 @@ void draw_developer_page(), draw_track_edit_page(), draw_grid_editor_page();
 
 static const struct screen *const lists[] = {start_screens, home_screens, people_screens, driver_screens, talk_screens,
                                              money_screens, car_screens, factory_screens, testing_screens, race_screens, result_screens,
-                                             history_screens, weekend_screens, office_screens, sponsor_screens, supplier_screens, mail_screens};
+                                             history_screens, weekend_screens, office_screens, sponsor_screens, supplier_screens, mail_screens,
+                                             livery_screens};
 
 static struct request {
     enum { NOTHING, PRESS, CALL, TEXT } kind;
@@ -347,6 +348,11 @@ static void do_wish(void)
         }
     }
     is_dirty = 1;
+}
+
+void stage_do_wishes(void)
+{
+    do_wish();
 }
 
 /* The picture ------------------------------------------------------------------------------------------------------ */

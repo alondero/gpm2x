@@ -93,6 +93,7 @@ void ui_empty(struct area area, enum ui_icon icon, const char *title, const char
 
 /* A list that is longer than its room. Lays the content out in the area it returns, then ui_scroll_end. */
 struct area ui_scroll(struct area area, float content_height);
+void ui_scroll_top(struct area area);                  /* the list in this area begins again at its top */
 void ui_scroll_end(void);
 int ui_in_sight(struct area area);                  /* rows outside need not be drawn */
 

@@ -27,7 +27,9 @@ Seen in Wine on Linux on 2026-12-28, with `modern_messages`: the question before
 
 Seen in Wine on Linux on 2026-12-31, with `modern_ui`, the default: the new interface from the front page through the pages of the team, a whole race weekend, testing, and the pages after a race (`tests/tours/`); the pages of 1996 with `modern_ui=0` and with `original=1`. Still pictures of 1996 inside the new interface: the editor for a game of one's own (teams, drivers, engines, calendar, points), the pages that set up a network game, and the TV coverage list.
 
-**Not tried yet**: the new interface on Windows, a driver signed or a facility sold in it and then checked in the records,  gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game other than the one of a pit stop, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
+Seen on Windows 11 on 2026-12-31: the livery editor in the new interface, from the grid of a new game, in windows of 1920 by 1080, 1280 by 720, 1024 by 768 and 2560 by 1080, the 1280 by 720 and the 2560 by 1080 also at 115% (`tests/tours/livery.txt`, `tests/ui_test.c`).
+
+**Not tried yet**: the new interface on Windows beyond the livery editor, a driver signed or a facility sold in it and then checked in the records,  gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game other than the one of a pit stop, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
 
 ## Next
 

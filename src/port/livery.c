@@ -1543,6 +1543,54 @@ const unsigned char *livery_view(int view, int livery, int heading, int *width, 
     return NULL;
 }
 
+/* What livery_picture_drawn marks, as colours: a pixel of paint takes the colour of its group, as bright or as dark as
+ * it was; every other pixel stays as the palette has it; a byte of 0 is see-through. */
+int livery_view_pixels(int view, int livery, int heading, unsigned int *out, int *width, int *height)
+{
+    const unsigned char *picture, *mask;
+    unsigned int table[256], groups[GROUPS][256];
+    int w = 0, h = 0, design, scene, at;
+
+    *width = *height = 0;
+    if ((picture = livery_view(view, livery, heading, &w, &h, &mask)) == NULL) {
+        return 0;
+    }
+    *width = w;
+    *height = h;
+    if (out == NULL) {
+        return 1;
+    }
+    design = choices[livery].design;
+    scene = view == LIVERY_VIEW_FRONT; /* the helmet stands in front of other things, as a scene does */
+    if (design >= 0) {
+        for (at = 0; at < livery_designs[design].groups && at < GROUPS; at++) {
+            design_table(livery, at, groups[at]);
+        }
+    }
+    else {
+        build_table(livery, scene, table);
+    }
+    for (at = 0; at < w * h; at++) {
+        int byte = picture[at], group = mask != NULL ? mask[at] : 0;
+        unsigned int colour = paint_colour(palette[byte][0], palette[byte][1], palette[byte][2]);
+
+        if (byte == 0) {
+            out[at] = 0;
+            continue;
+        }
+        if (design >= 0) {
+            if (group > 0 && group <= GROUPS) {
+                colour = groups[group - 1][byte];
+            }
+        }
+        else if (mask == NULL || group != 0) {
+            colour = table[byte];
+        }
+        out[at] = 0xFF000000 | colour;
+    }
+    return 1;
+}
+
 static void build_scene(struct scene *s)
 {
     unsigned char **family;

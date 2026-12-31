@@ -84,8 +84,8 @@ void restart_timers(void);
 #define PRESET_Y 348
 #define PRESET_W 232
 #define PRESET_H 19
-#define PRESETS_PER_PAGE 5
-#define PRESET_PAGES ((LIVERY_PRESETS + PRESETS_PER_PAGE - 1) / PRESETS_PER_PAGE)
+#define LIVERY_EDITOR_PRESETS_PER_PAGE 5
+#define PRESET_PAGES ((LIVERY_PRESETS + LIVERY_EDITOR_PRESETS_PER_PAGE - 1) / LIVERY_EDITOR_PRESETS_PER_PAGE)
 #define PAGE_PREV_X 196
 #define PAGE_NEXT_X 220
 #define PAGE_Y 324
@@ -104,7 +104,7 @@ void restart_timers(void);
 #define LAYOUT_PREV_X 258
 #define LAYOUT_NEXT_X 282
 #define LAYOUT_Y 340
-#define LAYOUT_LABEL_W (PAL_X - 6 - TOP_X) /* the room for the name of the layout, left of the palette */
+#define LAYOUT_LABEL_W (LIVERY_EDITOR_PALETTE_X - 6 - TOP_X) /* the room for the name of the layout, left of the palette */
 
 #define CHIP_X 366
 #define CHIP_Y 256
@@ -113,36 +113,11 @@ void restart_timers(void);
 #define CHIP_STEP 26
 #define SWATCH_X 576
 #define SWATCH_W 46
-#define PAL_X 366
-#define PAL_Y 278
-#define PAL_CELL 5
-#define SQ_X 452
-#define SQ_Y 278
-#define SQ_N 64
-#define HUE_X 520
-#define HUE_W 16
 #define INFO_X 542
 #define BUTTON_Y 366
 #define OK_X 556
 #define CANCEL_X 490
 #define FOOT_Y 398
-
-/* What a control stands for. */
-#define V_OK 1
-#define V_CANCEL 2
-#define V_RESET 3
-#define V_EXPORT 4
-#define V_IMPORT 5
-#define V_LAYOUT_PREV 6
-#define V_LAYOUT_NEXT 7
-#define V_PAGE_PREV 8
-#define V_PAGE_NEXT 9
-#define V_TEAM 0x100
-#define V_GROUP 0x200
-#define V_PRESET 0x300
-#define V_PALETTE 0x400
-#define V_SQUARE 0x401
-#define V_HUE 0x402
 
 #define BLACK 0x0a
 #define WHITE 0x0b
@@ -161,10 +136,10 @@ static int chip_control[LIVERY_GROUPS];
 static int chip_context[LIVERY_GROUPS];
 static int swatch_context;
 static int palette_context;
-static int square_context[SQ_N]; /* one for every value, the saturation going down the column */
+static int square_context[LIVERY_EDITOR_SQUARE_N]; /* one for every value, the saturation going down the column */
 static int hue_context;
-static unsigned char square_rows[SQ_N];
-static unsigned char hue_rows[SQ_N];
+static unsigned char square_rows[LIVERY_EDITOR_SQUARE_N];
+static unsigned char hue_rows[LIVERY_EDITOR_SQUARE_N];
 static unsigned char half_top[TOP_W * TOP_H];
 static unsigned char half_mask[TOP_W * TOP_H];
 
@@ -271,15 +246,15 @@ static void set_square_tables(void)
     int col, row, r, g, b;
 
     flat_table(table, 0, 0, 0);
-    for (col = 0; col < SQ_N; col++) {
-        for (row = 0; row < SQ_N; row++) {
-            hsv_to_rgb((double)hue, (row + 0.5) / SQ_N, (col + 0.5) / SQ_N, &r, &g, &b);
+    for (col = 0; col < LIVERY_EDITOR_SQUARE_N; col++) {
+        for (row = 0; row < LIVERY_EDITOR_SQUARE_N; row++) {
+            hsv_to_rgb((double)hue, (row + 0.5) / LIVERY_EDITOR_SQUARE_N, (col + 0.5) / LIVERY_EDITOR_SQUARE_N, &r, &g, &b);
             table[square_rows[row]] = paint_colour(r, g, b);
         }
         paint_context_set(square_context[col], table);
     }
-    for (row = 0; row < SQ_N; row++) {
-        hsv_to_rgb((row + 0.5) * 360.0 / SQ_N, 1.0, 1.0, &r, &g, &b);
+    for (row = 0; row < LIVERY_EDITOR_SQUARE_N; row++) {
+        hsv_to_rgb((row + 0.5) * 360.0 / LIVERY_EDITOR_SQUARE_N, 1.0, 1.0, &r, &g, &b);
         table[hue_rows[row]] = paint_colour(r, g, b);
     }
     paint_context_set(hue_context, table);
@@ -295,7 +270,7 @@ static void close_contexts(void)
         }
         chip_context[i] = 0;
     }
-    for (i = 0; i < SQ_N; i++) {
+    for (i = 0; i < LIVERY_EDITOR_SQUARE_N; i++) {
         if (square_context[i] != 0) {
             paint_context_close(square_context[i]);
         }
@@ -321,7 +296,7 @@ static int open_contexts(void)
     memset(chip_context, 0, sizeof(chip_context));
     memset(square_context, 0, sizeof(square_context));
     swatch_context = palette_context = hue_context = 0;
-    for (i = 0; i < SQ_N; i++) {
+    for (i = 0; i < LIVERY_EDITOR_SQUARE_N; i++) {
         square_rows[i] = (unsigned char)(i + 1);
         hue_rows[i] = (unsigned char)(i + 1);
     }
@@ -336,7 +311,7 @@ static int open_contexts(void)
     for (i = 0; i < LIVERY_GROUPS; i++) {
         chip_context[i] = paint_context_open(table);
     }
-    for (i = 0; i < SQ_N; i++) {
+    for (i = 0; i < LIVERY_EDITOR_SQUARE_N; i++) {
         square_context[i] = paint_context_open(table);
     }
     if (palette_context == 0 || swatch_context == 0 || hue_context == 0) {
@@ -345,7 +320,7 @@ static int open_contexts(void)
     for (i = 0; i < LIVERY_GROUPS; i++) {
         wanted |= chip_context[i] == 0;
     }
-    for (i = 0; i < SQ_N; i++) {
+    for (i = 0; i < LIVERY_EDITOR_SQUARE_N; i++) {
         wanted |= square_context[i] == 0;
     }
     return !wanted;
@@ -495,8 +470,8 @@ static void draw_presets(void)
     snprintf(text, sizeof(text), "%d/%d", preset_page + 1, PRESET_PAGES);
     text_colour = WHITE;
     draw_text((unsigned char *)text, PAGE_PREV_X - 6 - text_width(text, 0), PRESET_Y - 22, 0);
-    for (j = 0; j < PRESETS_PER_PAGE; j++) {
-        int preset = preset_page * PRESETS_PER_PAGE + j;
+    for (j = 0; j < LIVERY_EDITOR_PRESETS_PER_PAGE; j++) {
+        int preset = preset_page * LIVERY_EDITOR_PRESETS_PER_PAGE + j;
         if (preset < LIVERY_PRESETS) {
             snprintf(text, sizeof(text), "%d %s", livery_preset_year(preset), livery_preset_name(preset));
             draw_text((unsigned char *)text, PRESET_X + 4, PRESET_Y + j * PRESET_H + 1, 0);
@@ -568,22 +543,22 @@ static void draw_picker(void)
         rgb_to_hsv(r, gg, b, &h, &s, &v);
         text_colour = WHITE;
         snprintf(text, sizeof(text), "R %d", r);
-        draw_text((unsigned char *)text, INFO_X, PAL_Y + 2, 0);
+        draw_text((unsigned char *)text, INFO_X, LIVERY_EDITOR_PALETTE_Y + 2, 0);
         snprintf(text, sizeof(text), "G %d", gg);
-        draw_text((unsigned char *)text, INFO_X, PAL_Y + 18, 0);
+        draw_text((unsigned char *)text, INFO_X, LIVERY_EDITOR_PALETTE_Y + 18, 0);
         snprintf(text, sizeof(text), "B %d", b);
-        draw_text((unsigned char *)text, INFO_X, PAL_Y + 34, 0);
+        draw_text((unsigned char *)text, INFO_X, LIVERY_EDITOR_PALETTE_Y + 34, 0);
         snprintf(text, sizeof(text), "Paint %d of %d", group + 1, count);
         draw_text((unsigned char *)text, SIDE_X, FOOT_Y + 2, 0);
         snprintf(text, sizeof(text), "%d%% of the car", livery_group_share(layout(), group) / 10);
         draw_text((unsigned char *)text, SIDE_X, FOOT_Y + 18, 0);
         marker = (v > 0.75 && s < 0.3) ? BLACK : WHITE;
         {
-            int mx = SQ_X + (int)(s * SQ_N), my = SQ_Y + (int)((1.0 - v) * SQ_N);
-            if (mx < SQ_X + 2) mx = SQ_X + 2;
-            if (mx > SQ_X + SQ_N - 3) mx = SQ_X + SQ_N - 3;
-            if (my < SQ_Y + 2) my = SQ_Y + 2;
-            if (my > SQ_Y + SQ_N - 3) my = SQ_Y + SQ_N - 3;
+            int mx = LIVERY_EDITOR_SQUARE_X + (int)(s * LIVERY_EDITOR_SQUARE_N), my = LIVERY_EDITOR_SQUARE_Y + (int)((1.0 - v) * LIVERY_EDITOR_SQUARE_N);
+            if (mx < LIVERY_EDITOR_SQUARE_X + 2) mx = LIVERY_EDITOR_SQUARE_X + 2;
+            if (mx > LIVERY_EDITOR_SQUARE_X + LIVERY_EDITOR_SQUARE_N - 3) mx = LIVERY_EDITOR_SQUARE_X + LIVERY_EDITOR_SQUARE_N - 3;
+            if (my < LIVERY_EDITOR_SQUARE_Y + 2) my = LIVERY_EDITOR_SQUARE_Y + 2;
+            if (my > LIVERY_EDITOR_SQUARE_Y + LIVERY_EDITOR_SQUARE_N - 3) my = LIVERY_EDITOR_SQUARE_Y + LIVERY_EDITOR_SQUARE_N - 3;
             draw_line(mx - 2, my, mx + 3, my, marker);
             draw_line(mx, my - 2, mx, my + 3, marker);
         }
@@ -591,35 +566,35 @@ static void draw_picker(void)
 
     /* The 256 colours of the pictures of the game. */
     for (i = 1; i < 256; i++) {
-        int x = PAL_X + (i % 16) * PAL_CELL, y = PAL_Y + (i / 16) * PAL_CELL;
-        put_byte(x, y, PAL_CELL, PAL_CELL, (unsigned char)i);
-        paint_fill(screen, x, y, PAL_CELL, PAL_CELL, palette_context, (unsigned char)i);
+        int x = LIVERY_EDITOR_PALETTE_X + (i % 16) * LIVERY_EDITOR_PALETTE_CELL, y = LIVERY_EDITOR_PALETTE_Y + (i / 16) * LIVERY_EDITOR_PALETTE_CELL;
+        put_byte(x, y, LIVERY_EDITOR_PALETTE_CELL, LIVERY_EDITOR_PALETTE_CELL, (unsigned char)i);
+        paint_fill(screen, x, y, LIVERY_EDITOR_PALETTE_CELL, LIVERY_EDITOR_PALETTE_CELL, palette_context, (unsigned char)i);
     }
 
     /* Any colour: the square of saturation and value for the hue that is chosen, and the hues. */
-    for (i = 0; i < SQ_N; i++) {
-        paint_drawn(screen, SQ_X + i, SQ_Y, 1, SQ_N, square_context[i], square_rows, 1, NULL, 1, 0);
-        paint_fill(screen, HUE_X, SQ_Y + i, HUE_W, 1, hue_context, hue_rows[i]);
+    for (i = 0; i < LIVERY_EDITOR_SQUARE_N; i++) {
+        paint_drawn(screen, LIVERY_EDITOR_SQUARE_X + i, LIVERY_EDITOR_SQUARE_Y, 1, LIVERY_EDITOR_SQUARE_N, square_context[i], square_rows, 1, NULL, 1, 0);
+        paint_fill(screen, LIVERY_EDITOR_HUE_X, LIVERY_EDITOR_SQUARE_Y + i, LIVERY_EDITOR_HUE_W, 1, hue_context, hue_rows[i]);
     }
     {
-        int my = SQ_Y + hue * SQ_N / 360;
-        draw_line(HUE_X - 3, my, HUE_X, my, WHITE);
-        draw_line(HUE_X + HUE_W, my, HUE_X + HUE_W + 3, my, WHITE);
+        int my = LIVERY_EDITOR_SQUARE_Y + hue * LIVERY_EDITOR_SQUARE_N / 360;
+        draw_line(LIVERY_EDITOR_HUE_X - 3, my, LIVERY_EDITOR_HUE_X, my, WHITE);
+        draw_line(LIVERY_EDITOR_HUE_X + LIVERY_EDITOR_HUE_W, my, LIVERY_EDITOR_HUE_X + LIVERY_EDITOR_HUE_W + 3, my, WHITE);
     }
 }
 
 static void draw_boxes(void)
 {
     fill_area(TEAM_X, TEAM_Y, TEAM_W, TEAMS * ROW_H, BLACK);
-    fill_area(PRESET_X, PRESET_Y, PRESET_W, PRESETS_PER_PAGE * PRESET_H, BLACK);
+    fill_area(PRESET_X, PRESET_Y, PRESET_W, LIVERY_EDITOR_PRESETS_PER_PAGE * PRESET_H, BLACK);
     fill_area(TOP_X - 2, TOP_Y - 2, TOP_W + 4, TOP_H + 4, BLACK);
     fill_area(SIDE_X - 2, SIDE_Y - 2, 256 + 4, 60 + 4, BLACK);
     fill_area(HELMET_X - 2, HELMET_Y - 2, 128 + 4, 128 + 4, BLACK);
     fill_area(SPRITE_X - 2, SPRITE_Y - 2, 128 + 4, 128 + 4, BLACK);
-    fill_area(PAL_X - 2, PAL_Y - 2, 16 * PAL_CELL + 4, 16 * PAL_CELL + 4, BLACK);
+    fill_area(LIVERY_EDITOR_PALETTE_X - 2, LIVERY_EDITOR_PALETTE_Y - 2, 16 * LIVERY_EDITOR_PALETTE_CELL + 4, 16 * LIVERY_EDITOR_PALETTE_CELL + 4, BLACK);
 }
 
-static void draw_livery_editor(void)
+void draw_livery_editor(void)
 {
     int control;
 
@@ -679,11 +654,11 @@ static void pick_palette(void)
     int col, row, index, r, g, b, h = hue;
     double s, v;
 
-    if (mouse_x < PAL_X || mouse_y < PAL_Y) {
+    if (mouse_x < LIVERY_EDITOR_PALETTE_X || mouse_y < LIVERY_EDITOR_PALETTE_Y) {
         return;
     }
-    col = (mouse_x - PAL_X) / PAL_CELL;
-    row = (mouse_y - PAL_Y) / PAL_CELL;
+    col = (mouse_x - LIVERY_EDITOR_PALETTE_X) / LIVERY_EDITOR_PALETTE_CELL;
+    row = (mouse_y - LIVERY_EDITOR_PALETTE_Y) / LIVERY_EDITOR_PALETTE_CELL;
     if (col > 15) {
         col = 15;
     }
@@ -703,35 +678,35 @@ static void pick_palette(void)
 
 static void pick_square(void)
 {
-    int dx = mouse_x - SQ_X, dy = mouse_y - SQ_Y, r, g, b;
+    int dx = mouse_x - LIVERY_EDITOR_SQUARE_X, dy = mouse_y - LIVERY_EDITOR_SQUARE_Y, r, g, b;
 
     if (dx < 0) {
         dx = 0;
     }
-    if (dx > SQ_N - 1) {
-        dx = SQ_N - 1;
+    if (dx > LIVERY_EDITOR_SQUARE_N - 1) {
+        dx = LIVERY_EDITOR_SQUARE_N - 1;
     }
     if (dy < 0) {
         dy = 0;
     }
-    if (dy > SQ_N - 1) {
-        dy = SQ_N - 1;
+    if (dy > LIVERY_EDITOR_SQUARE_N - 1) {
+        dy = LIVERY_EDITOR_SQUARE_N - 1;
     }
-    hsv_to_rgb((double)hue, (dx + 0.5) / SQ_N, 1.0 - (dy + 0.5) / SQ_N, &r, &g, &b);
+    hsv_to_rgb((double)hue, (dx + 0.5) / LIVERY_EDITOR_SQUARE_N, 1.0 - (dy + 0.5) / LIVERY_EDITOR_SQUARE_N, &r, &g, &b);
     livery_set_colour(layout(), group, r, g, b);
 }
 
 static void pick_hue(void)
 {
-    int dy = mouse_y - SQ_Y;
+    int dy = mouse_y - LIVERY_EDITOR_SQUARE_Y;
 
     if (dy < 0) {
         dy = 0;
     }
-    if (dy > SQ_N - 1) {
-        dy = SQ_N - 1;
+    if (dy > LIVERY_EDITOR_SQUARE_N - 1) {
+        dy = LIVERY_EDITOR_SQUARE_N - 1;
     }
-    hue = (int)((dy + 0.5) * 360.0 / SQ_N);
+    hue = (int)((dy + 0.5) * 360.0 / LIVERY_EDITOR_SQUARE_N);
     if (hue > 359) {
         hue = 359;
     }
@@ -842,62 +817,82 @@ static void livery_editor_action(void)
     }
     value = panel_controls[panel_control].value;
     switch (value) {
-    case V_OK:
+    case LIVERY_EDITOR_OK:
         finish(1);
         return;
-    case V_CANCEL:
+    case LIVERY_EDITOR_CANCEL:
         finish(0);
         return;
-    case V_RESET:
+    case LIVERY_EDITOR_RESET:
         livery_reset(layout());
         break;
-    case V_EXPORT:
+    case LIVERY_EDITOR_EXPORT:
         export_livery();
         break;
-    case V_IMPORT:
+    case LIVERY_EDITOR_IMPORT:
         import_livery();
         break;
-    case V_LAYOUT_PREV:
+    case LIVERY_EDITOR_LAYOUT_PREV:
         choose_layout((chosen_layout() + LIVERY_LAYOUTS - 1) % LIVERY_LAYOUTS);
         break;
-    case V_LAYOUT_NEXT:
+    case LIVERY_EDITOR_LAYOUT_NEXT:
         choose_layout((chosen_layout() + 1) % LIVERY_LAYOUTS);
         break;
-    case V_PAGE_PREV:
+    case LIVERY_EDITOR_PAGE_PREV:
         preset_page = (preset_page + PRESET_PAGES - 1) % PRESET_PAGES;
         break;
-    case V_PAGE_NEXT:
+    case LIVERY_EDITOR_PAGE_NEXT:
         preset_page = (preset_page + 1) % PRESET_PAGES;
         break;
-    case V_PALETTE:
+    case LIVERY_EDITOR_PALETTE:
         pick_palette();
         break;
-    case V_SQUARE:
+    case LIVERY_EDITOR_SQUARE:
         if (panel_event == 5 || (panel_flags & 2) != 0) {
             pick_square();
         }
         break;
-    case V_HUE:
+    case LIVERY_EDITOR_HUE:
         if (panel_event == 5 || (panel_flags & 2) != 0) {
             pick_hue();
         }
         break;
     default:
-        if (value >= V_TEAM && value < V_TEAM + TEAMS) {
-            team = value - V_TEAM;
+        if (value >= LIVERY_EDITOR_TEAM && value < LIVERY_EDITOR_TEAM + TEAMS) {
+            team = value - LIVERY_EDITOR_TEAM;
             group = 0;
         }
-        else if (value >= V_GROUP && value < V_GROUP + LIVERY_GROUPS) {
-            group = value - V_GROUP;
+        else if (value >= LIVERY_EDITOR_GROUP && value < LIVERY_EDITOR_GROUP + LIVERY_GROUPS) {
+            group = value - LIVERY_EDITOR_GROUP;
         }
-        else if (value >= V_PRESET && value < V_PRESET + PRESETS_PER_PAGE) {
-            if (preset_page * PRESETS_PER_PAGE + value - V_PRESET < LIVERY_PRESETS) {
-                apply_preset(preset_page * PRESETS_PER_PAGE + value - V_PRESET);
+        else if (value >= LIVERY_EDITOR_PRESET && value < LIVERY_EDITOR_PRESET + LIVERY_EDITOR_PRESETS_PER_PAGE) {
+            if (preset_page * LIVERY_EDITOR_PRESETS_PER_PAGE + value - LIVERY_EDITOR_PRESET < LIVERY_PRESETS) {
+                apply_preset(preset_page * LIVERY_EDITOR_PRESETS_PER_PAGE + value - LIVERY_EDITOR_PRESET);
             }
         }
         break;
     }
     draw_livery_editor();
+}
+
+int livery_editor_team(void)
+{
+    return team;
+}
+
+int livery_editor_group(void)
+{
+    return group;
+}
+
+int livery_editor_preset_page(void)
+{
+    return preset_page;
+}
+
+int livery_editor_hue(void)
+{
+    return hue;
 }
 
 int livery_editor_open(void)
@@ -927,29 +922,29 @@ int livery_editor_open(void)
     load_file("abort.edy", control_pictures, 0x3de0);
     open_panel("Livery Editor", 0x260, 0x1a0, 1, draw_livery_editor, livery_editor_action);
     panel_flags |= 0x20;
-    add_panel_control(V_OK, "", OK_X - PX, FOOT_Y - PY, 2, 0x400d, 1, 1, 0);
-    add_panel_control(V_CANCEL, "", CANCEL_X - PX, FOOT_Y - PY, 2, 0x401b, 1, 3, 0);
-    add_panel_control(V_RESET, "Reset", SIDE_X - PX, BUTTON_Y - PY, 2, 'r', 1, 0, 0);
-    add_panel_control(V_EXPORT, "Export", SIDE_X + 70 - PX, BUTTON_Y - PY, 2, 'e', 1, 0, 0);
-    add_panel_control(V_IMPORT, "Import", SIDE_X + 140 - PX, BUTTON_Y - PY, 2, 'i', 1, 0, 0);
-    add_panel_control(V_LAYOUT_PREV, "", LAYOUT_PREV_X - PX, LAYOUT_Y - PY, 0, 0, 0, 0, 0x10);
-    add_panel_control(V_LAYOUT_NEXT, "", LAYOUT_NEXT_X - PX, LAYOUT_Y - PY, 0, 0, 0, 0, 8);
-    add_panel_control(V_PAGE_PREV, "", PAGE_PREV_X - PX, PAGE_Y - PY, 0, 0, 0, 0, 0x10);
-    add_panel_control(V_PAGE_NEXT, "", PAGE_NEXT_X - PX, PAGE_Y - PY, 0, 0, 0, 0, 8);
+    add_panel_control(LIVERY_EDITOR_OK, "", OK_X - PX, FOOT_Y - PY, 2, 0x400d, 1, 1, 0);
+    add_panel_control(LIVERY_EDITOR_CANCEL, "", CANCEL_X - PX, FOOT_Y - PY, 2, 0x401b, 1, 3, 0);
+    add_panel_control(LIVERY_EDITOR_RESET, "Reset", SIDE_X - PX, BUTTON_Y - PY, 2, 'r', 1, 0, 0);
+    add_panel_control(LIVERY_EDITOR_EXPORT, "Export", SIDE_X + 70 - PX, BUTTON_Y - PY, 2, 'e', 1, 0, 0);
+    add_panel_control(LIVERY_EDITOR_IMPORT, "Import", SIDE_X + 140 - PX, BUTTON_Y - PY, 2, 'i', 1, 0, 0);
+    add_panel_control(LIVERY_EDITOR_LAYOUT_PREV, "", LAYOUT_PREV_X - PX, LAYOUT_Y - PY, 0, 0, 0, 0, 0x10);
+    add_panel_control(LIVERY_EDITOR_LAYOUT_NEXT, "", LAYOUT_NEXT_X - PX, LAYOUT_Y - PY, 0, 0, 0, 0, 8);
+    add_panel_control(LIVERY_EDITOR_PAGE_PREV, "", PAGE_PREV_X - PX, PAGE_Y - PY, 0, 0, 0, 0, 0x10);
+    add_panel_control(LIVERY_EDITOR_PAGE_NEXT, "", PAGE_NEXT_X - PX, PAGE_Y - PY, 0, 0, 0, 0, 8);
     for (i = 0; i < TEAMS; i++) {
-        add_panel_area(V_TEAM + i, TEAM_X, TEAM_Y + i * ROW_H, TEAM_X + TEAM_W, TEAM_Y + (i + 1) * ROW_H);
+        add_panel_area(LIVERY_EDITOR_TEAM + i, TEAM_X, TEAM_Y + i * ROW_H, TEAM_X + TEAM_W, TEAM_Y + (i + 1) * ROW_H);
     }
     for (i = 0; i < LIVERY_GROUPS; i++) {
         chip_control[i] = panel_control_count;
-        add_panel_area(V_GROUP + i, CHIP_X + i * CHIP_STEP, CHIP_Y, CHIP_X + i * CHIP_STEP + CHIP_W, CHIP_Y + CHIP_H);
+        add_panel_area(LIVERY_EDITOR_GROUP + i, CHIP_X + i * CHIP_STEP, CHIP_Y, CHIP_X + i * CHIP_STEP + CHIP_W, CHIP_Y + CHIP_H);
     }
-    for (i = 0; i < PRESETS_PER_PAGE; i++) {
-        add_panel_area(V_PRESET + i, PRESET_X, PRESET_Y + i * PRESET_H, PRESET_X + PRESET_W,
+    for (i = 0; i < LIVERY_EDITOR_PRESETS_PER_PAGE; i++) {
+        add_panel_area(LIVERY_EDITOR_PRESET + i, PRESET_X, PRESET_Y + i * PRESET_H, PRESET_X + PRESET_W,
                        PRESET_Y + (i + 1) * PRESET_H);
     }
-    add_panel_area(V_PALETTE, PAL_X, PAL_Y, PAL_X + 16 * PAL_CELL, PAL_Y + 16 * PAL_CELL);
-    add_panel_press_hotspot(V_SQUARE, SQ_X - PX, SQ_Y - PY, SQ_N, SQ_N);
-    add_panel_press_hotspot(V_HUE, HUE_X - PX, SQ_Y - PY, HUE_W, SQ_N);
+    add_panel_area(LIVERY_EDITOR_PALETTE, LIVERY_EDITOR_PALETTE_X, LIVERY_EDITOR_PALETTE_Y, LIVERY_EDITOR_PALETTE_X + 16 * LIVERY_EDITOR_PALETTE_CELL, LIVERY_EDITOR_PALETTE_Y + 16 * LIVERY_EDITOR_PALETTE_CELL);
+    add_panel_press_hotspot(LIVERY_EDITOR_SQUARE, LIVERY_EDITOR_SQUARE_X - PX, LIVERY_EDITOR_SQUARE_Y - PY, LIVERY_EDITOR_SQUARE_N, LIVERY_EDITOR_SQUARE_N);
+    add_panel_press_hotspot(LIVERY_EDITOR_HUE, LIVERY_EDITOR_HUE_X - PX, LIVERY_EDITOR_SQUARE_Y - PY, LIVERY_EDITOR_HUE_W, LIVERY_EDITOR_SQUARE_N);
     show_panel(0);
     return 1;
 }

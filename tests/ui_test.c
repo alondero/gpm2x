@@ -10,6 +10,10 @@
 #include "../src/ui/game.h"
 #include "../src/ui/stage.h"
 #include "../src/ui/screens/settings_screen.h"
+#include "../src/platform/options.h"
+#include "../src/platform/paint.h"
+#include "../src/port/livery.h"
+#include "../src/port/livery_editor.h"
 #include "../src/port/talk.h"
 
 #define KEY_TAB 9
@@ -20,6 +24,11 @@ extern char game_settings[], game_settings_end[], game_settings_at_start[];
 extern char currency_choice[], currency_choice_end[], currency_choice_at_start[];
 extern int page_draw, panel_draw, page_handler, panel_handler;
 extern int letter_y;
+extern unsigned int framebuffer;
+extern int saved_screen;
+extern unsigned int page_button_pictures;
+extern char game_folder[];
+extern char short_team_names[][10];
 void draw_driver_letter(int letter_number, unsigned int amount, unsigned int races);
 void draw_staff_letter(int letter_number, unsigned int amount, unsigned int races);
 void allocate_race(void);
@@ -30,7 +39,8 @@ void reset_game_data(void);
 
 static const struct screen *const lists[] = {start_screens, home_screens, people_screens, driver_screens, talk_screens,
                                              money_screens, car_screens, factory_screens, testing_screens, race_screens, result_screens,
-                                             history_screens, weekend_screens, office_screens, sponsor_screens, supplier_screens, mail_screens};
+                                             history_screens, weekend_screens, office_screens, sponsor_screens, supplier_screens, mail_screens,
+                                             livery_screens};
 static unsigned int *pixels;
 static int failures;
 
@@ -171,6 +181,9 @@ static void check_parts(void)
     ui_mouse_wheel(-1, some_parts);
     ui_draw(pixels, 1360, 765, some_parts);
     check(scrolled_to > 0, "the wheel scrolls the list under the mouse");
+    ui_scroll_top(area_of(300, 10, 200, 100));
+    ui_draw(pixels, 1360, 765, some_parts);
+    check(scrolled_to == 0, "and the list can be put back at its top");
     ui_forget();
     pressed = 0;
     ui_key_down(KEY_TAB, 0, some_parts);
@@ -310,6 +323,205 @@ static void check_talks(void)
     check(first >= 2 && !lines[0].is_answer && lines[first - 1].is_answer, "talks with somebody else begin anew");
 }
 
+/* The livery editor ------------------------------------------------------------------------------------------------ */
+
+/* With the pictures of the player's game and without a window: the screen of the modern interface presses the panel's
+ * own controls, and the panel does what it always did. The places are those of a window of 1360 by 765. */
+static void livery_screen(void)
+{
+    livery_screens[0].draw(area_of(0, 0, ui.width, ui.height));
+}
+
+static void livery_click(float x, float y)
+{
+    ui_mouse_move((int)x, (int)y, livery_screen);
+    ui_mouse_down(livery_screen);
+    ui_mouse_up(livery_screen);
+    stage_do_wishes();
+}
+
+/* What the panel makes of a place in its square: dx and dy are pixels from the upper left corner of the square of
+ * 1996, which is 64 by 64. */
+static void square_colour(int hue, int dx, int dy, int *rgb)
+{
+    double sector = hue / 60.0, part = sector - (int)sector;
+    double saturation = (dx + 0.5) / 64, value = 1 - (dy + 0.5) / 64;
+    double low = value * (1 - saturation), middle = value * (1 - saturation * part);
+    double high = value * (1 - saturation * (1 - part)), red, green, blue;
+
+    switch ((int)sector % 6) {
+    case 0:
+        red = value; green = high; blue = low;
+        break;
+    case 1:
+        red = middle; green = value; blue = low;
+        break;
+    case 2:
+        red = low; green = value; blue = high;
+        break;
+    case 3:
+        red = low; green = middle; blue = value;
+        break;
+    case 4:
+        red = high; green = low; blue = value;
+        break;
+    default:
+        red = value; green = low; blue = middle;
+        break;
+    }
+    rgb[0] = (int)(red * 255 + 0.5);
+    rgb[1] = (int)(green * 255 + 0.5);
+    rgb[2] = (int)(blue * 255 + 0.5);
+}
+
+/* Has every group of a livery the colour it comes with? */
+static int is_as_it_comes(int livery)
+{
+    int group, red, green, blue, was_red, was_green, was_blue;
+
+    for (group = 0; group < livery_group_count(livery); group++) {
+        if (!livery_group_colour(livery, group, &red, &green, &blue)
+            || !livery_group_original(livery, group, &was_red, &was_green, &was_blue) || red != was_red || green != was_green
+            || blue != was_blue) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static unsigned int *kept;
+
+static int differences(struct area region)
+{
+    int x, y, count = 0;
+
+    for (y = (int)region.y; y < (int)(region.y + region.h); y++) {
+        for (x = (int)region.x; x < (int)(region.x + region.w); x++) {
+            count += pixels[y * 1360 + x] != kept[y * 1360 + x];
+        }
+    }
+    return count;
+}
+
+static void check_livery(void)
+{
+    static const char ini[] = ".\\ui_test_livery.ini";
+    static const int sizes[][3] = {{1280, 720, 100}, {1024, 768, 100}, {1920, 1080, 100},
+                                   {2560, 1080, 100}, {3840, 2160, 100}, {1280, 720, 115}};
+    const char *folder = getenv("GPM2_FOLDER");
+    struct area car = area_of(756, 136, 224, 513); /* where the car from above is drawn */
+    char environment[300];
+    unsigned char *bits;
+    unsigned int before;
+    int rgb[3], red, green, blue, i, size, cut = 0;
+
+    if (folder == NULL || folder[0] == 0 || strlen(folder) >= 260) {
+        printf("skipped: GPM2_FOLDER must name the folder of the game, whose pictures the liveries are made from\n");
+        return;
+    }
+    snprintf(environment, sizeof(environment), "GPM2X_INI=%s", ini);
+    _putenv(environment);
+    load_options();
+    strcpy(game_folder, folder);
+    bits = calloc(PAINT_HEIGHT, PAINT_WIDTH);
+    framebuffer = (int)bits;
+    saved_screen = (int)calloc(PAINT_HEIGHT, PAINT_WIDTH);
+    kept = malloc(1360 * 765 * sizeof(*kept));
+    page_button_pictures = (unsigned int)calloc(0x20000, 1); /* what lock_buffers gives the game */
+    if (bits == NULL || saved_screen == 0 || kept == NULL || page_button_pictures == 0) {
+        check(0, "the livery test has memory");
+        return;
+    }
+    paint_open(bits);
+    set_option(OPTION_LIVERY_EDITOR, 1);
+    page_context = 0; /* nothing goes back to a page of teams when the editor closes */
+    for (i = 0; i < PLAYED_TEAMS; i++) { /* the names of the teams, which the test has not loaded */
+        memset(team_names + i * 20, 0, 20); /* as the game keeps them: a name and an end */
+        memcpy(team_names + i * 20, short_team_names[i], strlen(short_team_names[i]));
+    }
+    ui_forget();
+    ui_resize(1360, 765, 100);
+    check(livery_editor_open() == 1 && ui_mode == 10, "the livery editor opens on its panel");
+
+    before = whole_game();
+    ui_draw(pixels, 1360, 765, livery_screen);
+    check(whole_game() == before, "looking at it changes nothing of the game");
+    memcpy(kept, pixels, 1360 * 765 * sizeof(*kept));
+    livery_click(150, 180); /* the second team */
+    livery_click(400, 150); /* the second group of its paint */
+    livery_click(592, 345); /* the middle of the square */
+    square_colour(livery_editor_hue(), 32, 32, rgb);
+    if (livery_editor_team() != 1 || livery_editor_group() != 1
+        || !livery_group_colour(teams[1].livery, 1, &red, &green, &blue) || red != rgb[0] || green != rgb[1]
+        || blue != rgb[2]) {
+        printf("  team %d, group %d, colour %d,%d,%d instead of %d,%d,%d\n", livery_editor_team(), livery_editor_group(),
+               red, green, blue, rgb[0], rgb[1], rgb[2]);
+    }
+    check(livery_editor_team() == 1 && livery_editor_group() == 1
+              && livery_group_colour(teams[1].livery, 1, &red, &green, &blue) && red == rgb[0] && green == rgb[1]
+              && blue == rgb[2],
+          "a click on a team, on a group of paint and in the square paints what the panel says");
+    ui_draw(pixels, 1360, 765, livery_screen);
+    check(differences(car) > 500, "and the car is drawn in the new colour");
+    livery_click(690, 345); /* the middle of the hues */
+    check(livery_editor_hue() == 182, "a click on the hues turns them");
+    livery_click(1100, 511); /* the third livery of the list */
+    check(livery_layout(teams[1].livery) == livery_preset_layout(2), "a click on a livery of a season gives the team its layout");
+
+    ui_mouse_move(1100, 500, livery_screen);
+    ui_mouse_wheel(-3, livery_screen);
+    livery_click(1077, 408); /* the tab Layouts, whose list begins at its top */
+    ui_mouse_move(1100, 500, livery_screen);
+    ui_mouse_wheel(-5, livery_screen);
+    livery_click(1100, 563); /* the first layout that is not of 1996 */
+    check(livery_layout(teams[1].livery) == LIVERY_COUNT, "a click on a layout far down the list gives the team that layout");
+    livery_click(360, 150); /* the first group of its paint */
+    livery_click(560, 312);
+    check(livery_editor_group() == 0 && !is_as_it_comes(teams[1].livery), "which takes a colour of its own");
+    livery_click(396, 573); /* Reset */
+    check(is_as_it_comes(teams[1].livery), "Reset puts the colours of the layout back");
+
+    for (i = 0; i < 2; i++) {
+        for (size = 0; size < (int)(sizeof(sizes) / sizeof(sizes[0])); size++) {
+            ui_forget();
+            ui_resize(sizes[size][0], sizes[size][1], (float)sizes[size][2]);
+            ui_draw(pixels, sizes[size][0], sizes[size][1], livery_screen);
+            for (red = 0; red < canvas_cut_texts(); red++) {
+                if (canvas_cut_text(red)[0] == 0) {
+                    continue; /* a text of the player's files */
+                }
+                cut++;
+                printf("  %dx%d at %d%%: \"%s\" does not fit\n", sizes[size][0], sizes[size][1], sizes[size][2],
+                       canvas_cut_text(red));
+            }
+        }
+        ui_resize(1360, 765, 100);
+        livery_click(1018, 408); /* the other tab */
+    }
+    check(cut == 0, "every text of the livery editor fits into every window");
+
+    livery_click(1208, 705); /* Done */
+    check(ui_mode != 10 && livery_layout(teams[1].livery) == LIVERY_COUNT, "Done keeps the livery and closes the editor");
+    check(livery_editor_open() == 1 && livery_editor_team() == 0, "the editor opens again with the first team");
+    livery_click(592, 345);
+    check(!is_as_it_comes(teams[0].livery), "whose paint can be changed");
+    livery_click(1037, 705); /* Cancel */
+    check(ui_mode != 10 && is_as_it_comes(teams[0].livery) && livery_layout(teams[0].livery) == 0,
+          "Cancel puts everything back");
+
+    livery_close();
+    paint_close(bits);
+    free(bits);
+    free((void *)saved_screen);
+    free((void *)page_button_pictures);
+    free(kept);
+    framebuffer = 0;
+    saved_screen = 0;
+    page_button_pictures = 0;
+    _putenv("GPM2X_INI=");
+    remove(ini);
+}
+
 int main(void)
 {
     int i;
@@ -328,6 +540,7 @@ int main(void)
     teams[player_team].cash = -1234567890;
     race_index = 15;
     check_screens("long names and debts");
+    check_livery();
     printf("%d failures\n", failures);
     return failures != 0;
 }

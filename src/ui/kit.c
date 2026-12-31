@@ -859,6 +859,19 @@ struct area ui_scroll(struct area area, float content_height)
     return area_of(area.x, area.y - scroll->offset, area.w - (scroll->most > 0 ? 18 : 0), content_height);
 }
 
+/* The list in this area, when there is one, begins again at its top. */
+void ui_scroll_top(struct area area)
+{
+    unsigned int name = name_of(area) ^ 0x5C011u;
+    int i;
+
+    for (i = 0; i < SCROLLS; i++) {
+        if (scrolls[i].name == name) {
+            scrolls[i].offset = 0;
+        }
+    }
+}
+
 void ui_scroll_end(void)
 {
     scroll_depth--;

@@ -1,6 +1,6 @@
 # Livery editor
 
-With `game.livery_editor=1`, the default, **Select Car Colours** on the page of a new game opens the livery editor. The panel of 1996, which swaps the 13 liveries between the teams, is shown instead when the option is off or the pictures of the game cannot be read.
+With `game.livery_editor=1`, the default, **Select Car Colours** on the page of a new game opens the livery editor. With the modern interface on, it is a screen of the new interface, described below; with `display.modern_ui=0` it is the panel in the style of 1996. The panel of 1996, which swaps the 13 liveries between the teams, is shown instead when the option is off or the pictures of the game cannot be read.
 
 ## The editor
 
@@ -63,6 +63,18 @@ A design is a shape of paint that the pictures of 1996 do not have. It is drawn 
 
 A design shows in every picture of the car: from above and from the side, on the track in its 16 headings, on the helmet, on the suit of the driver, in the pictures of the race messages and the news, and in their films. A scene shows the car small and at an angle, where no part can be told from another; there a design gives each group of 1996 one of its own groups.
 
+## In the modern interface
+
+With `display.modern_ui=1`, the default, the editor is a screen of the new interface (`src/ui/screens/livery.c`) in place of the panel in the style of 1996. It shows the same records in three cards:
+
+- **Teams** at the left: the 13 teams, each with its car as the track shows it, and a mark when it has colours of its own.
+- **Paint** in the middle: the groups of paint of the layout as chips, the 256 colours of the game's pictures, the square and the strip of hues for any colour, the numbers of the colour chosen, and Reset, Export and Import.
+- The car of the chosen team at the right, in true colour: from above, from the side, the helmet, and its 16 headings on the track. Below them are two tabs. **Liveries** lists the 40 liveries of the seasons since 1996, **Layouts** the 13 layouts of 1996 and the 15 designs, with the one the team drives marked.
+
+**Done** keeps the liveries and **Cancel** puts back what was there when the editor opened. R, E and I are the keys for Reset, Export and Import, Enter for Done and Esc for Cancel.
+
+A livery or a layout is chosen as in 1996: the panel's page of liveries is turned to the one that holds the livery and its row is pressed, and the panel's arrows for the layout are pressed as often as the chosen layout is away. Stepping over a layout of 1996 on the way exchanges liveries between the teams, as the arrows of the panel do.
+
 ## In the game
 
 The liveries of all 13 teams show wherever the game draws a car of a team:
@@ -102,5 +114,7 @@ The paint of a picture is found from the pictures of the player's own game, with
 A design is rules, not pictures. Each of them says in a few rules which group a point of the paint belongs to, by where it lies on the car: `u` runs along the car, from 0 at the rear wing to 1 at the nose tip, and `w` across it, from 0 at the spine to 1 at the outer edge, which in the side view is from the top of the car to the floor. livery.c takes the frame of every picture from its own paint, so that a design holds for any pictures of the game, and gives every group a context of its own: each colour of the palette takes the colour of its group, as bright or as dark as it was beside the colour of 1996 it belongs to. The frames of the sprites of the track come from the way their 16 headings look, which the course of a track gives as 90 degrees plus 22.5 degrees a heading.
 
 The films of the race messages have a palette of their own. `src/port/livery.c` decodes the film of the race message beside the same film with another livery on the car, as the game does, and marks the pixels that differ in colour. Each colour of the film's palette belongs to the group whose colour of 1996 is nearest and is shown as bright or as dark as it was beside it. A film that shows no livery of the player is played as it is, and so is one whose frames gpm2x does not decode to the picture the game drew.
+
+The screen of the modern interface is another view of the panel and keeps no rule of its own: it reads which team, layout, group and hue the panel has, and presses the panel's controls, the colours at the places of the screen of 1996 where the panel looks for the mouse. Its pictures come from `livery_view_pixels`, every pixel of 1996 a whole number of pixels of the window. `tests/ui_test.c` drives the screen without a window, and `tests/tours/livery.txt` goes through it in the game.
 
 `tests/game_test.c livery` checks the pictures, the scenes and the films against the drawing of the game itself, and `tests/platform_test.c` the paint layer.
