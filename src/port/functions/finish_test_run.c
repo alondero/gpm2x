@@ -6,13 +6,9 @@
 #define WIN32_LEAN_AND_MEAN
 #define atoi atoi_hidden
 #define rand rand_hidden
-#define strcpy strcpy_hidden
-#define strrchr strrchr_hidden
 #include <windows.h>
 #undef atoi
 #undef rand
-#undef strcpy
-#undef strrchr
 #include "window.h"
 #include "control.h"
 #include "result.h"
@@ -20,6 +16,7 @@
 #include "chassis.h"
 #include "driver.h"
 #include "team.h"
+#include "../setup_names.h"
 
 extern int testing_car;
 extern int test_seat;
@@ -38,19 +35,14 @@ int show_test_report_page();
 int set_cursor(int cursor_id);
 int atoi();
 int rand();
-int strcpy();
-int strrchr();
-char *strncat(char *to, const char *from, unsigned int most);
 
 void finish_test_run(int was_completed)
 {
     int this_flag;
     int the_counter;
-    char this_text[200];
     unsigned int training_area;
     struct test_run *test;
     struct test_remark *out_3;
-    char *the_cache;
     int driver_a;
     struct run_time *this_rowptr;
 
@@ -67,22 +59,7 @@ void finish_test_run(int was_completed)
     out_3 = test->remarks;
     test->driver = cars[testing_car].driver;
     driver_a = test->driver;
-    strcpy(this_text, (char *)(teams[(int)player_team].setup_name[test_seat]));
-    test->setup_name[0] = 0;
-    the_cache = strrchr(this_text, 0x5c);
-    if (the_cache == (char *)0x0) {
-        the_cache = strrchr(this_text, 0x3a);
-        if (the_cache == (char *)0x0) {
-            strncat(test->setup_name, this_text, sizeof(test->setup_name) - 1);
-        }
-    }
-    if (the_cache != (char *)0x0) {
-        strncat(test->setup_name, the_cache + 1, sizeof(test->setup_name) - 1);
-    }
-    the_cache = strrchr(test->setup_name, 0x2e);
-    if (the_cache != (char *)0x0) {
-        *the_cache = 0;
-    }
+    name_of_test_setup(test->setup_name, sizeof(test->setup_name), player_team, test_seat);
     test->time.minutes = last_lap_times[testing_car].time[MINUTES];
     test->time.seconds = last_lap_times[testing_car].time[SECONDS];
     test->time.fraction = last_lap_times[testing_car].time[FRACTION];

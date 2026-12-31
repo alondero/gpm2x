@@ -24,6 +24,7 @@ struct mod_list {
 };
 
 void find_mod_list(struct mod_list *list);
+const char *mod_list_problem(const struct mod_list *list); /* why it cannot be kept, or NULL */
 int save_mod_list(const struct mod_list *list); /* for the next start; 0 when gpm2x.ini cannot be written */
 
 /* What _lopen in the files of the game becomes (compat.h). */

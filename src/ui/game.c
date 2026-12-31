@@ -71,7 +71,9 @@ static const char *currency(void)
 
 const char *money(int amount)
 {
-    return form("%s%s%s", amount < 0 ? "-" : "", currency(), grouped(amount < 0 ? -amount : amount));
+    const char *digits = grouped(amount); /* with the sign, which belongs in front of the currency */
+
+    return form("%s%s%s", amount < 0 ? "-" : "", currency(), amount < 0 ? digits + 1 : digits);
 }
 
 const char *short_money(int amount)

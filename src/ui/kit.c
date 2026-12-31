@@ -9,6 +9,7 @@
 #define ROUND 6.0f
 #define PARTS 600
 #define EASES 256
+#define SCROLLS_INSIDE 4 /* in each other */
 #define SCROLLS 48
 #define TIP_AFTER 450
 #define HOLD_BEFORE 380
@@ -56,8 +57,11 @@ static struct scroll {
 static struct {
     struct scroll *scroll;
     struct area area;
-} scrolling[4];
+} scrolling[SCROLLS_INSIDE];
 static int scroll_depth;
+
+/* The list that is being laid out, or the last one there was room for. */
+#define innermost scrolling[(scroll_depth < SCROLLS_INSIDE ? scroll_depth : SCROLLS_INSIDE) - 1]
 
 /* Colours --------------------------------------------------------------------------------------------------------- */
 
@@ -96,7 +100,7 @@ static int is_inside(struct area area, float x, float y)
 /* A part of a list keeps its name while the list rolls. */
 static unsigned int name_of(struct area area)
 {
-    float shift = scroll_depth > 0 ? scrolling[scroll_depth - 1].scroll->offset : 0;
+    float shift = scroll_depth > 0 ? innermost.scroll->offset : 0;
     unsigned int name = mixed(2166136261u, (unsigned int)(int)(area.x * 2 + 0.5f));
 
     name = mixed(name, (unsigned int)(int)floorf((area.y + shift) * 2 + 0.5f));
@@ -108,7 +112,7 @@ static unsigned int name_of(struct area area)
 static int is_reachable(struct area area)
 {
     return is_inside(area, ui.mouse_x, ui.mouse_y)
-           && (scroll_depth == 0 || is_inside(scrolling[scroll_depth - 1].area, ui.mouse_x, ui.mouse_y));
+           && (scroll_depth == 0 || is_inside(innermost.area, ui.mouse_x, ui.mouse_y));
 }
 
 static unsigned int add_part(struct area area, int takes_focus)
@@ -829,9 +833,9 @@ struct area ui_scroll(struct area area, float content_height)
     }
     scroll->name = name;
     scroll->most = max(0.0f, content_height - area.h);
-    if (scroll->most > 0) {
+    if (scroll->most > 0 && area.h > 0) {
         struct area track = area_of(area.x + area.w - 8, area.y, 8, area.h);
-        float part = max(32.0f, area.h * area.h / content_height), y;
+        float part = max(min(32.0f, area.h / 2), area.h * area.h / content_height), y;
 
         if (ui.is_input && state.wheel != 0 && is_reachable(area)) {
             scroll->offset -= state.wheel * 60;
@@ -847,11 +851,11 @@ struct area ui_scroll(struct area area, float content_height)
         scroll->offset = 0;
     }
     clip_push(area);
-    scrolling[scroll_depth].scroll = scroll;
-    scrolling[scroll_depth].area = area;
-    if (scroll_depth + 1 < (int)(sizeof(scrolling) / sizeof(scrolling[0]))) {
-        scroll_depth++;
+    if (scroll_depth < SCROLLS_INSIDE) {
+        scrolling[scroll_depth].scroll = scroll;
+        scrolling[scroll_depth].area = area;
     }
+    scroll_depth++; /* also past the room, for ui_scroll_end */
     return area_of(area.x, area.y - scroll->offset, area.w - (scroll->most > 0 ? 18 : 0), content_height);
 }
 
@@ -863,9 +867,7 @@ void ui_scroll_end(void)
 
 int ui_in_sight(struct area area)
 {
-    const struct area *room = &scrolling[scroll_depth > 0 ? scroll_depth - 1 : 0].area;
-
-    return scroll_depth == 0 || (area.y + area.h > room->y && area.y < room->y + room->h);
+    return scroll_depth == 0 || (area.y + area.h > innermost.area.y && area.y < innermost.area.y + innermost.area.h);
 }
 
 /* In front of the page -------------------------------------------------------------------------------------------- */

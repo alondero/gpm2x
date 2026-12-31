@@ -363,9 +363,14 @@ static RECT in_pixels(struct area area)
 
 void stage_game_picture(struct area area, struct area part)
 {
-    float scale = min(area.w / part.w, area.h / part.h);
-    struct area shown = centred(area, part.w * scale, part.h * scale);
+    float scale;
+    struct area shown;
 
+    if (area.w <= 0 || area.h <= 0 || part.w <= 0 || part.h <= 0) {
+        return;
+    }
+    scale = min(area.w / part.w, area.h / part.h);
+    shown = centred(area, part.w * scale, part.h * scale);
     game_part = in_pixels(shown);
     game_place = in_pixels(area_of(shown.x - part.x * scale, shown.y - part.y * scale, 640 * scale, 460 * scale));
     if (canvas_is_drawing() && show_game != NULL) {

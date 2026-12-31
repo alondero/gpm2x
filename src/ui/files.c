@@ -1,6 +1,5 @@
 /* See files.h. */
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 
@@ -8,9 +7,20 @@
 
 extern char game_folder[];
 
-static int by_name(const void *a, const void *b)
+/* Not with qsort: src/platform/runtime.c has the one of 1994, and with the declaration of <stdlib.h> the program does not
+ * link with Visual C++. */
+static void sort_names(struct file_list *list)
 {
-    return _stricmp(a, b);
+    char next[FILE_NAME_ROOM];
+    int i, k;
+
+    for (i = 1; i < list->count; i++) {
+        memcpy(next, list->names[i], sizeof(next));
+        for (k = i; k > 0 && _stricmp(list->names[k - 1], next) > 0; k--) {
+            memcpy(list->names[k], list->names[k - 1], sizeof(next));
+        }
+        memcpy(list->names[k], next, sizeof(next));
+    }
 }
 
 int saved_file_path(const char *name, const char *extension, char *path, int size)
@@ -39,7 +49,7 @@ void list_saved_files(const char *extension, struct file_list *list)
         }
     } while (FindNextFileA(search, &found));
     FindClose(search);
-    qsort(list->names, list->count, sizeof(list->names[0]), by_name);
+    sort_names(list);
 }
 
 int is_file_name(const char *name)

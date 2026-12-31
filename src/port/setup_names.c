@@ -26,6 +26,21 @@ void copy_setup_name(int team, int from_seat, int to_seat)
     to[sizeof(teams[0].setup_name[0]) - 1] = 0;
 }
 
+void name_of_test_setup(char *to, int room, int team, int seat)
+{
+    char path[sizeof(teams[0].setup_name[0])];
+    const char *name;
+    char *dot;
+
+    snprintf(path, sizeof(path), "%.*s", (int)sizeof(path) - 1, teams[team].setup_name[seat]);
+    name = strrchr(path, '\\') != NULL ? strrchr(path, '\\') : strrchr(path, ':');
+    snprintf(to, room, "%s", name != NULL ? name + 1 : path);
+    dot = strrchr(to, '.');
+    if (dot != NULL) {
+        *dot = 0;
+    }
+}
+
 int own_dialog_name(const char *text)
 {
     static char name[DIALOG_NAME];

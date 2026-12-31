@@ -14,14 +14,15 @@
 #include "mods.h"
 #include "options.h"
 
-#define MOST_MODS 8
+#define MOST_MODS 8      /* mod_list_problem names the number */
+#define NAMES_SIZE 500   /* of all together in gpm2x.ini */
 
 static char folders[MOST_MODS][MAX_PATH];
 static int count;
 
 void find_mods(void)
 {
-    char names[500], base[MAX_PATH], *name, *end;
+    char names[NAMES_SIZE], base[MAX_PATH], *name, *end;
 
     count = 0;
     if (option(OPTION_ORIGINAL)) {
@@ -122,7 +123,7 @@ static struct mod_entry *add_entry(struct mod_list *list, const char *name)
 
 void find_mod_list(struct mod_list *list)
 {
-    char names[500], *name, *end;
+    char names[NAMES_SIZE], *name, *end;
     WIN32_FIND_DATAA found;
     HANDLE search;
 
@@ -150,22 +151,40 @@ void find_mod_list(struct mod_list *list)
     }
 }
 
-int save_mod_list(const struct mod_list *list)
+static int join_names(const struct mod_list *list, char *names, int size)
 {
-    char names[500] = "";
+    int i, length = 0;
+
+    names[0] = 0;
+    for (i = 0; i < list->count; i++) {
+        if (list->entries[i].is_active) {
+            length += snprintf(names + length, size - length, "%s%s", length > 0 ? "," : "", list->entries[i].name);
+            if (length >= size) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+const char *mod_list_problem(const struct mod_list *list)
+{
+    char names[NAMES_SIZE];
     int i, active = 0;
 
     for (i = 0; i < list->count; i++) {
-        size_t length = strlen(names);
-
-        if (!list->entries[i].is_active) {
-            continue;
-        }
-        if (++active > MOST_MODS
-            || snprintf(names + length, sizeof(names) - length, "%s%s", length ? "," : "", list->entries[i].name)
-                   >= (int)(sizeof(names) - length)) {
-            return 0; /* more than the game reads */
-        }
+        active += list->entries[i].is_active;
     }
-    return WritePrivateProfileStringA("mods", "folders", names, settings_file()) != 0;
+    if (active > MOST_MODS) {
+        return "At most eight mods can be on. Turn another one off first.";
+    }
+    return join_names(list, names, sizeof(names)) ? NULL : "The names of these mods are too long together.";
+}
+
+int save_mod_list(const struct mod_list *list)
+{
+    char names[NAMES_SIZE];
+
+    return mod_list_problem(list) == NULL && join_names(list, names, sizeof(names))
+           && WritePrivateProfileStringA("mods", "folders", names, settings_file()) != 0;
 }

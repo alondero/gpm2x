@@ -199,9 +199,15 @@ static struct box both(struct box one, struct box other)
     return one;
 }
 
+/* The last one there was room for; clip_pop counts the others too. */
+static const struct box *clip_now(void)
+{
+    return &canvas.clips[canvas.clip < CLIPS ? canvas.clip : CLIPS - 1];
+}
+
 static struct box clipped(struct box box)
 {
-    return both(box, canvas.clips[canvas.clip]);
+    return both(box, *clip_now());
 }
 
 void clip_push(struct area area)
@@ -994,7 +1000,7 @@ static void draw_letters(enum font font, float size, float x, int base, colour o
 {
     int size4 = (int)(size * canvas.scale * 4 + 0.5f), i, px, py;
     float scale = stbtt_ScaleForMappingEmToPixels(face_of(font), size * canvas.scale), place = x * canvas.scale;
-    struct box clip = canvas.clips[canvas.clip];
+    struct box clip = *clip_now();
 
     if (canvas.pixels == NULL) {
         return;

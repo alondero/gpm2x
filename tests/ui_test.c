@@ -83,6 +83,55 @@ static void click(float x, float y)
     ui_mouse_up(some_parts);
 }
 
+/* What no page does today: lists in lists, clips in clips, and a list lower than the handle of its bar. */
+static float low_offset;
+static int after_lists;
+
+static void odd_parts(void)
+{
+    struct area list = ui_scroll(area_of(300, 300, 200, 24), 100);
+    int i;
+
+    low_offset = 300 - list.y;
+    ui_scroll_end();
+    for (i = 0; i < 7; i++) {
+        ui_scroll(area_of(300, 10, 200, 100), 50);
+    }
+    for (i = 0; i < 7; i++) {
+        ui_scroll_end();
+    }
+    after_lists += ui_button(area_of(10, 10, 100, 40), BUTTON_MAIN, ICON_NONE, "After");
+    for (i = 0; i < 40; i++) {
+        clip_push(area_of(600, 300, 50, 50));
+    }
+    fill(area_of(600, 300, 100, 100), 0xFF00FF00);
+    for (i = 0; i < 40; i++) {
+        clip_pop();
+    }
+    fill(area_of(700, 300, 20, 20), 0xFF0000FF);
+}
+
+static void check_odd_parts(void)
+{
+    ui_forget();
+    ui_resize(1360, 765, 100);
+    ui_draw(pixels, 1360, 765, odd_parts);
+    check((pixels[320 * 1360 + 620] & 0xFFFFFF) == 0x00FF00 && (pixels[320 * 1360 + 680] & 0xFFFFFF) != 0x00FF00,
+          "more clips than there is room for keep the last one");
+    check((pixels[310 * 1360 + 710] & 0xFFFFFF) == 0x0000FF, "and leave none behind");
+    ui_mouse_move(50, 30, odd_parts);
+    ui_mouse_down(odd_parts);
+    ui_mouse_up(odd_parts);
+    check(after_lists == 1, "a button works after more lists in each other than there is room for");
+    ui_mouse_move(496, 322, odd_parts);
+    ui_mouse_down(odd_parts);
+    ui_mouse_up(odd_parts);
+    ui_draw(pixels, 1360, 765, odd_parts);
+    check(low_offset > 60 && low_offset <= 76, "the bar of a very low list goes to its end");
+    check(strcmp(money(-1234567), "-$1,234,567") == 0 && strcmp(money(1000), "$1,000") == 0, "money has its sign in front");
+    check(strcmp(money(-2147483647 - 1), "-$2,147,483,648") == 0, "and so has the lowest number");
+}
+
 static void check_parts(void)
 {
     ui_resize(1360, 765, 100);
@@ -269,6 +318,7 @@ int main(void)
     pixels = malloc(MOST_PIXELS * 4);
     new_game(12345);
     check_parts();
+    check_odd_parts();
     check_settings();
     check_screens("a new game");
     check_talks();

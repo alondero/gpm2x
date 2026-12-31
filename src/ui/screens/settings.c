@@ -117,12 +117,16 @@ static void option_line(struct area area, enum option which, const char *text)
 /* Mods -------------------------------------------------------------------------------------------------------------- */
 
 static struct mod_list mods;
+static const char *refusal; /* why the last change of them did not happen */
 
 static void keep_mods(int unused)
 {
     (void)unused;
+    refusal = mod_list_problem(&mods);
     if (save_mod_list(&mods)) {
         needs_restart = 1;
+    } else if (refusal == NULL) {
+        refusal = "This cannot be kept: gpm2x.ini cannot be written.";
     }
     find_mod_list(&mods); /* what the file says now */
 }
@@ -140,8 +144,8 @@ static void mod_lines(struct area area)
     int i, active = 0;
     struct area list;
 
-    text_in(cut_top(&area, 24), FONT_BODY, 14, theme.soft, ALIGN_LEFT,
-            "Each folder in mods is one. When two have the same file, the upper one counts.");
+    text_in(cut_top(&area, 24), refusal != NULL ? FONT_BODY_MEDIUM : FONT_BODY, 14, refusal != NULL ? theme.warn : theme.soft, ALIGN_LEFT,
+            refusal != NULL ? refusal : "Each folder in mods is one. When two have the same file, the upper one counts.");
     cut_top(&area, 10);
     if (mods.count == 0) {
         ui_empty(area, ICON_PACKAGE, "No mods installed", "Put a folder with its files into the folder mods beside the game.");
@@ -233,6 +237,7 @@ static void settings_window(void)
 
 void show_settings_window(void)
 {
+    refusal = NULL;
     find_mod_list(&mods);
     stage_show(settings_window);
 }

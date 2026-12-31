@@ -27,6 +27,7 @@
 #include "../src/platform/hud.h"
 #include "../src/platform/messages.h"
 #include "../src/platform/mods.h"
+#include "../src/port/setup_names.h"
 #include "../src/platform/options.h"
 #include "../src/platform/paint.h"
 #include "../src/platform/view.h"
@@ -1270,6 +1271,9 @@ static void check_mod_list(void)
     }
     list.count = 9;
     check(!save_mod_list(&list), "more mods than the game reads are refused");
+    check(mod_list_problem(&list) != NULL && strstr(mod_list_problem(&list), "eight") != NULL, "and the player hears why");
+    list.count = 8;
+    check(mod_list_problem(&list) == NULL, "eight are no problem");
     remove("mods\\season97\\DEFAULTS.GCF");
     WritePrivateProfileStringA("mods", "folders", NULL, ini);
     RemoveDirectoryA("mods\\sounds");
@@ -1429,6 +1433,22 @@ static void check_setup_names(void)
     same(chassis[own][1].front_wing, 44, "with its wings");
     check(strlen(names[1]) == 65 && names[1][0] == 'x', "and as much of the name as fits");
     memcpy(chassis[own], kept, sizeof(kept));
+
+    /* The line of a test report has ten bytes for the name. */
+    memset(path, '!', sizeof(path));
+    strcpy(names[2], "C:\\GPM2\\SaveGame\\monza.csu");
+    name_of_test_setup(path, 10, own, 2);
+    check(strcmp(path, "monza") == 0, "a test report has the name of the file only");
+    strcpy(names[2], "D:long-name-of-a-file.csu");
+    name_of_test_setup(path, 10, own, 2);
+    check(strcmp(path, "long-name") == 0 && path[10] == '!', "cut to its room");
+    memset(names, 'x', 3 * 66);
+    memset(names[1], '\\', 66);
+    memset(names[2], 'y', 65);
+    names[2][65] = 0;
+    name_of_test_setup(path, 10, own, 0);
+    check(strcmp(path, "xxxxxxxxx") == 0, "and a name without an end does not run on into the next car's");
+    memset(names, 0, 3 * 66);
 }
 
 static void check_save(void)

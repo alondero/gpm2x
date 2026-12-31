@@ -124,23 +124,22 @@ static int rank_of(int car)
 
 static int order[CARS], in_order;
 
-static int compare_ranks(const void *a, const void *b)
-{
-    int first = rank_of(*(const int *)a), second = rank_of(*(const int *)b);
-
-    return first < second ? -1 : first > second;
-}
-
+/* Not with qsort: see sort_names in ../files.c. */
 static void find_order(void)
 {
-    int car;
+    int ranks[CARS], car, rank, k;
 
     for (car = 0, in_order = 0; car < CARS; car++) {
         if (takes_part(car)) {
-            order[in_order++] = car;
+            rank = rank_of(car);
+            for (k = in_order++; k > 0 && ranks[k - 1] > rank; k--) {
+                ranks[k] = ranks[k - 1];
+                order[k] = order[k - 1];
+            }
+            ranks[k] = rank;
+            order[k] = car;
         }
     }
-    qsort(order, in_order, sizeof(order[0]), compare_ranks);
 }
 
 static int place_of_car(int car)
