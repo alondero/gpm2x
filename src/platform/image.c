@@ -895,13 +895,23 @@ static int load_indexed_png(const unsigned char *file, int size, int width, int 
             pixels[at] = 0;
             continue;
         }
-        if (index != 255 && (index < 10 || index > 244)) {
+        if (index >= palette_entries || (index != 255 && (index < 10 || index > 244))) {
             free(pixels);
             return 0;
         }
-        if (index >= palette_entries || png_palette[index * 3] != palette[index * 3]
-            || png_palette[index * 3 + 1] != palette[index * 3 + 1]
-            || png_palette[index * 3 + 2] != palette[index * 3 + 2]) {
+        if (index == 255) {
+            int white = png_palette[index * 3] == 255 && png_palette[index * 3 + 1] == 255
+                        && png_palette[index * 3 + 2] == 255;
+            int matches = png_palette[index * 3] == palette[index * 3]
+                          && png_palette[index * 3 + 1] == palette[index * 3 + 1]
+                          && png_palette[index * 3 + 2] == palette[index * 3 + 2];
+            if (!white && !matches) {
+                free(pixels);
+                return 0;
+            }
+        } else if (png_palette[index * 3] != palette[index * 3]
+                   || png_palette[index * 3 + 1] != palette[index * 3 + 1]
+                   || png_palette[index * 3 + 2] != palette[index * 3 + 2]) {
             free(pixels);
             return 0;
         }

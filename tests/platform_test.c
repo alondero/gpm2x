@@ -1234,7 +1234,8 @@ static void check_image_files(void)
         255, 255, 0, 255, 0, 255, 255, 255, 255, 0, 255, 255, 128, 128, 128, 255};
     static const unsigned char close_rgba[2 * 4] = {100, 100, 100, 255, 101, 100, 100, 255};
     unsigned char palette[768], palette2[768], close_palette[768], raw_palette[768], dup_palette[768];
-    unsigned char indexed[4] = {0, 10, 10, 0}, dup_indexed[4] = {10, 11, 11, 10};
+    unsigned char nonwhite_palette[768];
+    unsigned char indexed[4] = {0, 10, 10, 0}, dup_indexed[4] = {10, 11, 11, 10}, white_indexed[4] = {10, 11, 255, 10};
     unsigned char red[4] = {200, 50, 60, 255}, clear[4] = {1, 2, 3, 0};
     unsigned char block[0x1000], sheet[2 * 0x400];
     struct image_pixels image;
@@ -1283,6 +1284,10 @@ static void check_image_files(void)
     dup_palette[10 * 3 + 2] = dup_palette[11 * 3 + 2] = 0;
     dup_palette[255 * 3] = dup_palette[255 * 3 + 1] = dup_palette[255 * 3 + 2] = 255;
     check(write_png_indexed("dup.png", 2, 2, dup_indexed, dup_palette), "an indexed PNG with repeated colours can be made");
+    memcpy(nonwhite_palette, dup_palette, sizeof(nonwhite_palette));
+    nonwhite_palette[255 * 3] = nonwhite_palette[255 * 3 + 1] = nonwhite_palette[255 * 3 + 2] = 0;
+    check(write_png_indexed("dup255.png", 2, 2, white_indexed, dup_palette),
+          "an indexed PNG with white index 255 can be made");
     check(write_png_indexed("indexed.png", 2, 2, indexed, palette2), "an indexed PNG picture can be made");
     check(write_png_rgba("red.png", 1, 1, red) && write_png_rgba("clear.png", 1, 1, clear),
           "small PNG pictures can be made");
@@ -1325,6 +1330,17 @@ static void check_image_files(void)
               "and repeated colours keep the indices of the picture");
     } else {
         check(0, "an indexed PNG with repeated colours is read");
+    }
+    image_free(&image);
+
+    check(image_load("dup255.png", 0, 0, nonwhite_palette, &image),
+          "an indexed PNG with a white index 255 is read against a non-white PCX entry");
+    if (image.pixels != NULL) {
+        check(image.width == 2 && image.height == 2 && image.pixels[0] == 10 && image.pixels[1] == 11
+                  && image.pixels[2] == 255 && image.pixels[3] == 10,
+              "and keeps its indices including white index 255");
+    } else {
+        check(0, "an indexed PNG with a white index 255 is read against a non-white PCX entry");
     }
     image_free(&image);
 
@@ -1436,6 +1452,7 @@ static void check_image_files(void)
     DeleteFileA("fixture.png");
     DeleteFileA("close.png");
     DeleteFileA("dup.png");
+    DeleteFileA("dup255.png");
     DeleteFileA("indexed.png");
     DeleteFileA("red.png");
     DeleteFileA("clear.png");
