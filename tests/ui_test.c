@@ -25,7 +25,8 @@ void set_part_scores(void);
 void reset_game_data(void);
 
 static const struct screen *const lists[] = {start_screens, home_screens, people_screens, money_screens, car_screens,
-                                             race_screens, result_screens, weekend_screens, office_screens};
+                                             factory_screens, testing_screens, race_screens, result_screens, weekend_screens,
+                                             office_screens};
 static unsigned int *pixels;
 static int failures;
 
@@ -49,8 +50,8 @@ static void new_game(int seed)
 
 /* Parts ------------------------------------------------------------------------------------------------------------- */
 
-static int pressed, dimmed_pressed, changed, held;
-static float level = 0.25f, scrolled_to;
+static int pressed, dimmed_pressed, changed, held, set;
+static float level = 0.25f, scrolled_to, wanted, set_to;
 static char typed[12];
 
 static void some_parts(void)
@@ -61,6 +62,11 @@ static void some_parts(void)
     dimmed_pressed += ui_button_if(0, area_of(10, 60, 100, 40), BUTTON_PLAIN, ICON_NONE, "Two");
     changed += ui_text_field(area_of(10, 110, 200, 30), typed, sizeof(typed));
     held += ui_slider(area_of(10, 160, 200, 30), &level);
+    wanted = 0.1f;
+    if (ui_set_slider(area_of(10, 210, 200, 30), &wanted)) {
+        set++;
+        set_to = wanted;
+    }
     list = ui_scroll(area_of(300, 10, 200, 100), 1000);
     scrolled_to = 10 - list.y;
     ui_scroll_end();
@@ -101,6 +107,13 @@ static void check_parts(void)
     ui_mouse_down(some_parts);
     ui_mouse_up(some_parts);
     check(held > 0 && level > 0.45f && level < 0.55f, "a slider goes where it is clicked");
+    ui_mouse_move(110, 225, some_parts);
+    ui_mouse_down(some_parts);
+    ui_mouse_move(160, 300, some_parts);
+    check(set == 0 && wanted > 0.7f, "a slider that is set at the end shows where it is");
+    ui_mouse_up(some_parts);
+    ui_mouse_move(170, 225, some_parts);
+    check(set == 1 && set_to > 0.7f && set_to < 0.8f, "and is set once, when it is let go");
     ui_mouse_move(400, 50, some_parts);
     ui_mouse_wheel(-1, some_parts);
     ui_draw(pixels, 1360, 765, some_parts);
@@ -162,7 +175,7 @@ static void check_screens(const char *with)
     before = whole_game();
     for (list = 0; list < (int)(sizeof(lists) / sizeof(lists[0])); list++) {
         for (shown = lists[list]; shown->game_page != NULL; shown++) {
-            ui_screen *draw = shown->kind == SCREEN_PAGE || shown->kind == SCREEN_EVENT ? one_screen : whole_screen;
+            ui_screen *draw = shown->kind == SCREEN_WHOLE || shown->kind == SCREEN_PANEL ? whole_screen : one_screen;
 
             page_draw = shown->kind == SCREEN_PANEL ? 0 : (int)shown->game_page;
             panel_draw = shown->kind == SCREEN_PANEL ? (int)shown->game_page : 0;

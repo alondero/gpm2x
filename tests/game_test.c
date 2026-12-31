@@ -67,6 +67,8 @@ extern int drive_before_save, drive_before_load;
 extern char debug_kind_names[11][20], media_folder[], grouped_text[], currency_glyph, text_colour;
 extern char target_weather, weather_now, car_incident[], ui_mode;
 extern unsigned char session_type, season_number;
+extern int page_choice_1, page_choice_2;
+extern short player_team;
 extern short track_points, track_path[], track_path_y[], first_finisher, laps_to_run, car_count, focus_car, race_index;
 extern int page_draw, panel_draw, pit_board_car;
 int pit_board_is_wanted(int car), show_pit_board_panel(int car), draw_pit_board_panel(), close_panel();
@@ -149,6 +151,10 @@ int team_in_position(int position);
 int write_game(int file);
 int write_game_data(int file);
 int save_or_load(int mode, char *name);
+int write_save_file(int name, int mode, int show_errors);
+int read_save_file(int name, int mode, int show_errors);
+unsigned int copy_car_plans(int team, int seat, int other_team, int other_seat);
+int ask_save_name(int handle, int name, int short_name);
 void play_wave_file(unsigned int unused_flag, const char *name);
 void draw_picture(int picture, int x, int y, int width, int height, unsigned char *pictures);
 void draw_font_letter(char colour, char font, int width, int height);
@@ -1381,6 +1387,50 @@ static void check_save_of_race(void)
     free(saved);
 }
 
+/* A path of today is longer than the 65 letters that a set-up's name has room for: issue #38. */
+static void check_setup_names(void)
+{
+    char folder[MAX_PATH], path[MAX_PATH], name[MAX_PATH];
+    char (*names)[66];
+    static struct chassis kept[3];
+    int own, i;
+
+    new_game(9);
+    own = player_team;
+    names = teams[own].setup_name;
+    page_choice_1 = own;
+    page_choice_2 = 0;
+    session_type = 0;
+    GetTempPathA(sizeof(folder), folder);
+    snprintf(path, sizeof(path), "%sgpm2x_test_of_long_names", folder);
+    CreateDirectoryA(path, NULL);
+    snprintf(name, sizeof(name), "%s\\%s", path, "a set-up with a name that is as long as names can be since Windows 95.csu");
+    check(strlen(name) > 80, "the path is a long one");
+
+    for (i = 0; i < 3; i++) {
+        strcpy(names[i], "???");
+    }
+    same(write_save_file((int)name, 0x100, 0), 0, "a set-up is saved under a long name");
+    check(strcmp(names[1], "???") == 0, "and the name of the next car stays");
+    check(strlen(names[0]) < 66 && strncmp(names[0], "a set-up with", 13) == 0, "the name of the file is kept, not its folder");
+    strcpy(names[0], "???");
+    same(read_save_file((int)name, 0x200, 0), 0, "the set-up is loaded");
+    check(strcmp(names[1], "???") == 0 && strlen(names[0]) < 66, "which leaves the next car's name alone too");
+    DeleteFileA(name);
+    RemoveDirectoryA(path);
+
+    /* What a game saved by the original can have: one name that runs on into the next. */
+    memset(names[0], 'x', 70);
+    names[0][70] = 0;
+    memcpy(kept, chassis[own], sizeof(kept));
+    teams[own].mechanics.available = 1000;
+    chassis[own][0].front_wing = 44;
+    same(copy_car_plans(own, 0, own, 1), 1, "a set-up with such a name is copied to the next car");
+    same(chassis[own][1].front_wing, 44, "with its wings");
+    check(strlen(names[1]) == 65 && names[1][0] == 'x', "and as much of the name as fits");
+    memcpy(chassis[own], kept, sizeof(kept));
+}
+
 static void check_save(void)
 {
     static const char name[] = "game_test.gps";
@@ -1448,6 +1498,7 @@ static void check_save(void)
     }
 
     check_save_of_race();
+    check_setup_names();
 }
 
 /* Whole games from a seed --------------------------------------------------------------------------------------- */

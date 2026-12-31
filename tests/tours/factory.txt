@@ -1,0 +1,26 @@
+# From the front page to the desk of the default team, then all places of the navigation.
+wait 800
+front
+wait 700
+press 2
+wait 300
+press 0
+wait 300
+press 0
+wait 500
+press 31
+go 21
+wait 300
+shot design
+go 20
+wait 300
+shot research
+go 7
+wait 300
+shot parts
+go 6
+wait 300
+shot facilities
+go 22
+wait 300
+shot acquire
