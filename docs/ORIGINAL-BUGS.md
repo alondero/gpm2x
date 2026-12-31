@@ -25,3 +25,10 @@ Each one is in the source that gpm2-decomp proved exact. "Handled" means that th
 | `send_staff_change` | three callers leave out its last value, which is sent to the other players | open, matters for network games |
 | `add_race_time`, `add_result` | leave 10 bytes of each result row unset, so leftovers from the stack end up in saved games | kept: `tests/game_test.c` leaves these bytes out of its digest |
 | `save_or_load` | changes to the drive numbers `drive_before_save` and `drive_before_load`, which nothing ever sets | handled: the replacement changes to a drive only if it is from 1 to 26; the original's C runtime only failed that call, but today's runtime ends the game |
+| `write_save_file`, `read_save_file` | copy the path of a set-up into 66 bytes, so one that is longer runs on into the name of the next car | fixed: `keep_setup_name` keeps the name of the file when the path does not fit |
+| `copy_car_plans` | copies such a name over itself, which never ends: copying a set-up to another car crashed the game | fixed: copies the 66 bytes of a name |
+| `copy_car_plans` | asks whether the mechanics have time for the change, but does not take it from them | kept |
+| `setup_change_work` | counts the change of the rear wing where it means the front wing, and counts a smaller angle as time won | kept |
+| `ask_save_name`, `ask_open_name` | give the dialog 23 letters of a filter as the place for a path of up to 260 | fixed: a room of its own |
+| `finish_test_run` | copies the name of a set-up into 10 bytes, over the lap time and the remarks of the test | fixed: cuts it |
+| `finish_test_run` | can write six remarks where four fit, over `was_completed` | kept: the bytes behind it are unused |
