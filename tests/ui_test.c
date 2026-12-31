@@ -26,7 +26,7 @@ void reset_game_data(void);
 
 static const struct screen *const lists[] = {start_screens, home_screens, people_screens, money_screens, car_screens,
                                              factory_screens, testing_screens, race_screens, result_screens, weekend_screens,
-                                             office_screens};
+                                             office_screens, sponsor_screens, supplier_screens, mail_screens};
 static unsigned int *pixels;
 static int failures;
 

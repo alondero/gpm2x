@@ -77,6 +77,7 @@ int is_in_championship(int team);
 int teams_by_position(int *order);   /* of the constructors; returns how many */
 int drivers_by_position(int *order);
 int chief_of(int job, int team);      /* 0 designer, 1 engineer, 2 mechanic, 3 commercial manager; index in the table, or -1 */
+const char *chief_text(int job, int team);  /* the name, or a dash */
 int season_driver(int team, int seat);   /* index in drivers, or -1 */
 colour livery_colour(int livery);
 colour team_colour(int team);

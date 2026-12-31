@@ -228,6 +228,17 @@ int chief_of(int job, int team)
     return -1;
 }
 
+const char *chief_text(int job, int team)
+{
+    static const char *const names[] = {designer_names, engineer_names, mechanic_names, commercial_manager_names};
+    int chief = chief_of(job, team);
+
+    if (chief < 0) {
+        return "\x97";
+    }
+    return trimmed(names[job] + (job == 3 ? commercial_managers[chief].id : ((const struct chief *const[]){designers, engineers, mechanics})[job][chief].id) * 0x14);
+}
+
 const char *weather_text(int weather)
 {
     static const char *const names[] = {"Sunny", "Cloudy", "Light rain", "Rain", "Storm"};

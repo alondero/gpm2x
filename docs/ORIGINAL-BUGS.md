@@ -32,3 +32,4 @@ Each one is in the source that gpm2-decomp proved exact. "Handled" means that th
 | `ask_save_name`, `ask_open_name` | give the dialog 23 letters of a filter as the place for a path of up to 260 | fixed: a room of its own |
 | `finish_test_run` | copies the name of a set-up into 10 bytes, over the lap time and the remarks of the test | fixed: cuts it |
 | `finish_test_run` | can write six remarks where four fit, over `was_completed` | kept: the bytes behind it are unused |
+| `draw_sponsorship_revenue_panel` | divides by the highest income of the next 16 races, so the game ends when a team without sponsors and merchandise opens it | fixed: shows an empty chart |
