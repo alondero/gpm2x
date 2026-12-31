@@ -10,6 +10,7 @@
 #include "coverage.h"
 #include "game.h"
 #include "lap.h"
+#include "race_parts.h"
 #include "result.h"
 #include "stage.h"
 #include "trackmap.h"
@@ -39,7 +40,7 @@ struct lap_time gap_between_cars(int car, int other_car);
 void set_race_buttons(int redraw);
 extern unsigned char tv_report;
 extern int shown_tv_event;
-void draw_race_page(), draw_tv_report_panel();
+void draw_two_cars_page(), draw_race_page(), draw_tv_report_panel();
 
 /* What is known of a car -------------------------------------------------------------------------------------------- */
 
@@ -642,16 +643,33 @@ static void speed_trace(struct area area)
     }
 }
 
+/* A tab about one car: the one looked at, or the player's when it has to be one of theirs. */
+static int tab_car(struct area *head, int only_own)
+{
+    int car = looked_at >= 0 && (!only_own || is_player(cars[looked_at].team)) ? looked_at : focus_car;
+
+    if (car >= 0 && car < CARS && cars[car].driver >= 0) {
+        text_in(cut_right(head, 230), FONT_BODY_BOLD, 14, theme.text, ALIGN_RIGHT, driver_text(cars[car].driver));
+        return car;
+    }
+    return -1;
+}
+
+static int shown; /* a tab below the map */
+
 static void below_map(struct area area)
 {
-    static const char *const names[] = {"Messages", "Lap chart", "Speed"};
-    static int shown;
+    static const char *const names[] = {"Messages", "Lap chart", "Speed", "Lap times", "Condition"};
+    struct area head;
+    int car;
     int clicked;
 
     fill(area, theme.panel);
     fill(area_of(area.x, area.y, area.w, 1), theme.line);
     area = inset(area, 18, 8);
-    clicked = ui_tabs(cut_top(&area, 34), names, 3, shown);
+    head = cut_top(&area, 34);
+    car = shown >= 3 ? tab_car(&head, shown == 4) : -1;
+    clicked = ui_tabs(head, names, 5, shown);
     if (clicked >= 0) {
         shown = clicked;
     }
@@ -660,8 +678,14 @@ static void below_map(struct area area)
         messages(area);
     } else if (shown == 1) {
         lap_chart(area);
-    } else {
+    } else if (shown == 2) {
         speed_trace(area);
+    } else if (car < 0) {
+        ui_empty(area, ICON_TIMER, "No car chosen", "Click one in the list or on the map.");
+    } else if (shown == 3) {
+        lap_times_of(area, car);
+    } else {
+        condition_of(area, car);
     }
 }
 
@@ -842,7 +866,9 @@ static void race(struct area area)
     low = cut_bottom(&middle, middle.h * 0.3f < 196 ? 196 : middle.h * 0.3f);
     below_map(low);
     map(middle);
-    pit_board(low);
+    if (shown == 0) { /* where the messages leave room */
+        pit_board(low);
+    }
 }
 
 /* A film from the track, or the weather when it turns. The race waits, and goes on when it ends or at a click. */
@@ -888,4 +914,11 @@ static void report(struct area area)
     text_in(line, FONT_BODY, 13.5f, theme.faint, ALIGN_RIGHT, "Click to go on");
 }
 
-const struct screen race_screens[] = {{draw_race_page, SCREEN_WHOLE, race}, {draw_tv_report_panel, SCREEN_PANEL, report}, {0}};
+/* The page for both cars of a team: the race above has them side by side. */
+static void two_cars(struct area area)
+{
+    fill(area, theme.back);
+    stage_press_value(1); /* back to the race */
+}
+
+const struct screen race_screens[] = {{draw_two_cars_page, SCREEN_WHOLE, two_cars}, {draw_race_page, SCREEN_WHOLE, race}, {draw_tv_report_panel, SCREEN_PANEL, report}, {0}};

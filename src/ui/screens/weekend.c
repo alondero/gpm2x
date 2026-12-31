@@ -3,6 +3,7 @@
 
 #include "art.h"
 #include "game.h"
+#include "race_parts.h"
 #include "result.h"
 #include "stage.h"
 #include "trackmap.h"
@@ -32,7 +33,7 @@ int laps_to_next_stop(int car);
 void retirement_reason(int incident, int text);
 struct finisher slowest_allowed_time(void);
 
-void draw_race_announcement_page(), draw_banned_teams_page(), draw_transport_page(), draw_start_lights_page(),
+void draw_race_announcement_page(), draw_lap_times_page(), draw_banned_teams_page(), draw_transport_page(), draw_start_lights_page(),
     draw_live_results_page(), draw_race_list_page(), draw_session_times_page(), draw_qualifying_times_page(),
     draw_failed_to_qualify_page(), draw_pit_stops_page(), draw_pit_repair_panel(), draw_driver_orders_panel(),
     draw_weather_report_panel(), draw_drivers_podium_page(), draw_teams_podium_page(), draw_scrutineering_page();
@@ -402,11 +403,28 @@ static int race_rank(int car)
            + time->time[FRACTION] / 10;
 }
 
+static void car_page(struct area area, int car, void (*show)(struct area area, int car))
+{
+    area = over_photo("im0013_3.pcx", 0.16f);
+    page_head(&area, session_track.country, form("%d  %s", car_number(car), driver_text(cars[car].driver)), trimmed(session_track.name));
+    page_foot(&area, 0, NULL, 1, "Back");
+    show(area, car);
+}
+
+static void lap_times_page(struct area area)
+{
+    car_page(area, page_choice_1, lap_times_of);
+}
+
 static void race_list(struct area area)
 {
     int order[CARS], count = 0, car, i, k;
     const char *title = page_choice_1 == 9 ? "Fastest pit stops" : page_choice_1 == 1 ? "Who is still running" : "Race order";
 
+    if (page_choice_1 == 6 && focus_car >= 0) {
+        car_page(area, focus_car, condition_of);
+        return;
+    }
     if (page_choice_1 != 0 && page_choice_1 != 1 && page_choice_1 != 9) {
         fill(area, theme.back);
         stage_game_picture(area, area_of(0, 0, 640, 460));
@@ -781,6 +799,7 @@ const struct screen weekend_screens[] = {
     {draw_start_lights_page, SCREEN_WHOLE, lights},
     {draw_live_results_page, SCREEN_WHOLE, starting_grid},
     {draw_race_list_page, SCREEN_WHOLE, race_list},
+    {draw_lap_times_page, SCREEN_WHOLE, lap_times_page},
     {draw_session_times_page, SCREEN_WHOLE, session_times},
     {draw_qualifying_times_page, SCREEN_WHOLE, session_times},
     {draw_failed_to_qualify_page, SCREEN_WHOLE, failed},
