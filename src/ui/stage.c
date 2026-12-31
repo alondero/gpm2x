@@ -30,7 +30,8 @@ void activate_window(int window);
 void draw_developer_page(), draw_track_edit_page(), draw_grid_editor_page();
 
 static const struct screen *const lists[] = {start_screens, home_screens, people_screens, money_screens, car_screens,
-                                             race_screens, result_screens, weekend_screens, office_screens};
+                                             factory_screens, testing_screens, race_screens, result_screens, weekend_screens,
+                                             office_screens};
 
 static struct {
     enum { NOTHING, PRESS, CALL, TEXT } kind;
@@ -303,7 +304,9 @@ static void page(const struct screen *screen)
 
     fill(area, theme.back);
     if (screen != NULL && screen->kind != SCREEN_WHOLE) {
-        area = screen->kind == SCREEN_EVENT ? shell_event_frame(screen) : shell_frame(screen);
+        int is_event = screen->kind == SCREEN_EVENT || (screen->kind == SCREEN_EITHER && !page_has_icon_bar);
+
+        area = is_event ? shell_event_frame(screen) : shell_frame(screen);
         screen->draw(area);
     } else if (screen != NULL) {
         screen->draw(area);

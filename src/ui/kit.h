@@ -74,6 +74,7 @@ int ui_switch(struct area area, const char *label, int is_on);
 int ui_tabs(struct area area, const char *const *labels, int count, int chosen); /* the one clicked, else -1 */
 int ui_segments(struct area area, const char *const *labels, int count, int chosen); /* the same, for a choice in a card */
 int ui_slider(struct area area, float *value);      /* 0 to 1; 1 while it is dragged */
+int ui_set_slider(struct area area, float *value);  /* 1 once, when it is let go; until then value is only what to show */
 int ui_text_field(struct area area, char *text, int size); /* 1 when the text has changed */
 int ui_row(struct area area, int number, int is_chosen, int is_button); /* the surface of a line of a list */
 

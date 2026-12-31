@@ -16,7 +16,8 @@ enum screen_kind {
     SCREEN_PAGE,  /* beside the navigation */
     SCREEN_EVENT, /* on its own, below a title: the game shows one after the other and the player goes on */
     SCREEN_WHOLE, /* draws the whole window */
-    SCREEN_PANEL  /* a card in front of the page that opened it */
+    SCREEN_PANEL, /* a card in front of the page that opened it */
+    SCREEN_EITHER /* SCREEN_PAGE when the page has the icon bar, else SCREEN_EVENT: a page that the pits have too */
 };
 
 struct screen {
@@ -29,7 +30,7 @@ struct screen {
 
 /* Every file in screens/ has a list, ended by one without game_page; stage.c knows them. */
 extern const struct screen start_screens[], home_screens[], people_screens[], money_screens[], car_screens[],
-    race_screens[], result_screens[], weekend_screens[], office_screens[];
+    factory_screens[], testing_screens[], race_screens[], result_screens[], weekend_screens[], office_screens[];
 
 /* What a screen can ask for. It happens after the screen has been laid out, and one thing at a time. */
 void stage_press(int control);                /* the button with this place in page_controls or panel_controls */

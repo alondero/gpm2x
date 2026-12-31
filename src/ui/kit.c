@@ -37,6 +37,8 @@ static struct {
     unsigned int order[PARTS];    /* of the parts, for Tab */
     int count;
     int caret;
+    unsigned int moved;           /* the slider that will be set when it is let go */
+    float moved_to;
     char tip[200];
     struct area tip_at;
 } state;
@@ -293,9 +295,9 @@ void ui_mouse_up(ui_screen *screen)
 
     look(screen);
     state.held = 0;
-    if (held != 0 && held == state.hot) {
-        state.used = held;
-        look(screen);
+    if (held != 0) {
+        state.used = held == state.hot ? held : 0;
+        look(screen); /* also when it is not used: ui_set_slider waits for the end */
     }
 }
 
@@ -353,7 +355,7 @@ void ui_letter(int letter, ui_screen *screen)
 
 void ui_forget(void)
 {
-    state.hot = state.held = state.focus = state.used = state.field = 0;
+    state.hot = state.held = state.focus = state.used = state.field = state.moved = 0;
     state.hot_since = ui.now;
     memset(scrolls, 0, sizeof(scrolls));
 }
@@ -593,6 +595,27 @@ int ui_slider(struct area area, float *value)
         fill_circle(at, track.y + 3, ui_is_hot() || state.last == state.held ? 9.0f : 8.0f, 0xFFFFFFFF);
     }
     return is_dragged;
+}
+
+int ui_set_slider(struct area area, float *value)
+{
+    float now = *value;
+    int is_mine = state.moved != 0 && state.moved == name_of(area), is_dragged;
+
+    if (is_mine) {
+        now = state.moved_to;
+    }
+    is_dragged = ui_slider(area, &now);
+    if (is_dragged) {
+        state.moved = name_of(area);
+        state.moved_to = now;
+    } else if (is_mine && ui.is_input) {
+        state.moved = 0;
+        *value = now;
+        return 1;
+    }
+    *value = now;
+    return 0;
 }
 
 int ui_text_field(struct area area, char *text, int size)
