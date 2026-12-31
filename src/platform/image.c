@@ -739,6 +739,190 @@ int image_is_picture_file(const char *path)
     return ok;
 }
 
+static unsigned int png_u32(const unsigned char *at)
+{
+    return ((unsigned int)at[0] << 24) | ((unsigned int)at[1] << 16) | ((unsigned int)at[2] << 8) | at[3];
+}
+
+static int png_paeth(int left, int up, int upper_left)
+{
+    int distance = left + up - upper_left;
+    int to_left = abs(distance - left), to_up = abs(distance - up), to_corner = abs(distance - upper_left);
+
+    if (to_left <= to_up && to_left <= to_corner) {
+        return left;
+    }
+    return to_up <= to_corner ? up : upper_left;
+}
+
+/* An indexed PNG whose palette is the same as the one of the game keeps its indices, also where two entries have the
+ * same colour. Image programs and stb_image turn the pixels into colours, which cannot tell such entries apart. */
+static int load_indexed_png(const unsigned char *file, int size, int width, int height, const unsigned char *palette,
+                            struct image_pixels *out)
+{
+    static const unsigned char signature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    unsigned char png_palette[768], transparency[256];
+    unsigned char *idat = NULL, *inflated = NULL, *pixels = NULL, *above = NULL;
+    int palette_entries = 0, transparency_entries = 0, idat_length = 0, inflated_length = 0;
+    int png_width = 0, png_height = 0, pos, at, x, y, row_length;
+    int depth = 0, colour_type = -1, compression = -1, filter = -1, interlace = -1;
+
+    if (size < 8 || memcmp(file, signature, 8) != 0) {
+        return 0;
+    }
+    memset(png_palette, 0, sizeof(png_palette));
+    memset(transparency, 255, sizeof(transparency));
+    for (pos = 8; pos + 12 <= size;) {
+        unsigned int length = png_u32(file + pos);
+        const unsigned char *kind = file + pos + 4, *data = file + pos + 8;
+
+        if (length > (unsigned int)(size - pos - 12)) {
+            return 0;
+        }
+        if (memcmp(kind, "IHDR", 4) == 0) {
+            if (length < 13) {
+                return 0;
+            }
+            png_width = (int)png_u32(data);
+            png_height = (int)png_u32(data + 4);
+            depth = data[8];
+            colour_type = data[9];
+            compression = data[10];
+            filter = data[11];
+            interlace = data[12];
+        } else if (memcmp(kind, "PLTE", 4) == 0) {
+            if (length > sizeof(png_palette) || length % 3 != 0) {
+                return 0;
+            }
+            memcpy(png_palette, data, length);
+            palette_entries = (int)(length / 3);
+        } else if (memcmp(kind, "tRNS", 4) == 0) {
+            if (length > sizeof(transparency)) {
+                return 0;
+            }
+            memcpy(transparency, data, length);
+            transparency_entries = (int)length;
+        } else if (memcmp(kind, "IDAT", 4) == 0) {
+            if ((unsigned int)idat_length + length > 64u * 1024u * 1024u) {
+                return 0;
+            }
+            idat_length += (int)length;
+        } else if (memcmp(kind, "IEND", 4) == 0) {
+            break;
+        }
+        pos += 12 + (int)length;
+    }
+    if (png_width <= 0 || png_height <= 0 || png_width > 8192 || png_height > 8192
+        || (long long)png_width * png_height > 64ll * 1024 * 1024
+        || depth != 8 || colour_type != 3 || compression != 0 || filter != 0 || interlace != 0
+        || palette_entries <= 0 || idat_length <= 0) {
+        return 0;
+    }
+    if (width > 0 && height > 0 && (width != png_width || height != png_height)) {
+        return 0; /* scaling needs the colours */
+    }
+    idat = (unsigned char *)malloc((size_t)idat_length);
+    if (idat == NULL) {
+        return 0;
+    }
+    at = 0;
+    for (pos = 8; pos + 12 <= size;) {
+        unsigned int length = png_u32(file + pos);
+        const unsigned char *kind = file + pos + 4, *data = file + pos + 8;
+
+        if (length > (unsigned int)(size - pos - 12)) {
+            free(idat);
+            return 0;
+        }
+        if (memcmp(kind, "IDAT", 4) == 0) {
+            memcpy(idat + at, data, length);
+            at += (int)length;
+        } else if (memcmp(kind, "IEND", 4) == 0) {
+            break;
+        }
+        pos += 12 + (int)length;
+    }
+    inflated = (unsigned char *)stbi_zlib_decode_malloc((const char *)idat, idat_length, &inflated_length);
+    free(idat);
+    row_length = png_width + 1;
+    if (inflated == NULL || (long long)inflated_length < (long long)row_length * png_height) {
+        free(inflated);
+        return 0;
+    }
+    pixels = (unsigned char *)malloc((size_t)png_width * png_height);
+    above = (unsigned char *)calloc((size_t)png_width, 1);
+    if (pixels == NULL || above == NULL) {
+        free(inflated);
+        free(pixels);
+        free(above);
+        return 0;
+    }
+    for (y = 0; y < png_height; y++) {
+        const unsigned char *from = inflated + (size_t)y * row_length;
+        unsigned char *row = pixels + (size_t)y * png_width;
+        int kind = from[0];
+
+        if (kind < 0 || kind > 4) {
+            free(inflated);
+            free(pixels);
+            free(above);
+            return 0;
+        }
+        for (x = 0; x < png_width; x++) {
+            int left = x > 0 ? row[x - 1] : 0, up = above[x], corner = x > 0 ? above[x - 1] : 0;
+            int value = from[1 + x];
+
+            if (kind == 1) {
+                value += left;
+            } else if (kind == 2) {
+                value += up;
+            } else if (kind == 3) {
+                value += (left + up) / 2;
+            } else if (kind == 4) {
+                value += png_paeth(left, up, corner);
+            }
+            row[x] = (unsigned char)value;
+        }
+        memcpy(above, row, (size_t)png_width);
+    }
+    free(inflated);
+    free(above);
+    for (at = 0; at < png_width * png_height; at++) {
+        int index = pixels[at];
+        int alpha = index < transparency_entries ? transparency[index] : 255;
+
+        if (alpha < 128) {
+            pixels[at] = 0;
+            continue;
+        }
+        if (index >= palette_entries || (index != 255 && (index < 10 || index > 244))) {
+            free(pixels);
+            return 0;
+        }
+        if (index == 255) {
+            int white = png_palette[index * 3] == 255 && png_palette[index * 3 + 1] == 255
+                        && png_palette[index * 3 + 2] == 255;
+            int matches = png_palette[index * 3] == palette[index * 3]
+                          && png_palette[index * 3 + 1] == palette[index * 3 + 1]
+                          && png_palette[index * 3 + 2] == palette[index * 3 + 2];
+            if (!white && !matches) {
+                free(pixels);
+                return 0;
+            }
+        } else if (png_palette[index * 3] != palette[index * 3]
+                   || png_palette[index * 3 + 1] != palette[index * 3 + 1]
+                   || png_palette[index * 3 + 2] != palette[index * 3 + 2]) {
+            free(pixels);
+            return 0;
+        }
+    }
+    out->width = png_width;
+    out->height = png_height;
+    out->pixels = pixels;
+    memcpy(out->palette, palette, sizeof(out->palette));
+    return 1;
+}
+
 int image_load(const char *path, int width, int height, const unsigned char *palette, struct image_pixels *out)
 {
     FILE *file;
@@ -769,6 +953,10 @@ int image_load(const char *path, int width, int height, const unsigned char *pal
         return 0;
     }
     fclose(file);
+    if (palette != NULL && load_indexed_png(file_data, (int)file_size, width, height, palette, out)) {
+        free(file_data);
+        return 1;
+    }
     rgba = stbi_load_from_memory(file_data, (int)file_size, &image_width, &image_height, &channels, 4);
     free(file_data);
     if (rgba == NULL || image_width <= 0 || image_height <= 0) {

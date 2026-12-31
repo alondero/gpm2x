@@ -59,8 +59,9 @@ The game draws with a palette of 256 colours: indices 10 to 244 belong to the pi
 operations that skip it, and index 255 is white. A common-format picture is mapped to those indices:
 
 - if the original PCX is there, its size and palette are used; the image is resized to the size of the PCX and each
-  opaque pixel takes the nearest colour of that palette. This is why an exported PNG of the game's own art comes back
-  pixel for pixel when loaded;
+  opaque pixel takes the nearest colour of that palette. An indexed PNG whose palette matches the PCX keeps its
+  palette indices, also where several entries share a colour, such as the black markers of the track pictures. This is
+  why an exported PNG of the game's own art comes back pixel for pixel when loaded;
 - if the PCX is not there, the picture keeps its own size and, when the picture sets the palette, an adaptive palette
   is made from its colours (indices 10 to 244, and 255 white);
 - pixels with alpha below 128 become index 0 (see-through); the others are opaque;
