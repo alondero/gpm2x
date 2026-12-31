@@ -1,0 +1,84 @@
+# The livery editor, from the grid of a new game.
+wait 1500
+front
+wait 1500
+press 2
+wait 400
+press 4
+wait 300
+press 0
+wait 500
+press 5
+wait 300
+press 0
+wait 1500
+press 33
+wait 1500
+shot livery
+
+# Another team, another group of paint, the square and the hues.
+click 180 180
+wait 300
+shot team
+click 400 150
+wait 300
+click 592 345
+wait 300
+shot square
+click 691 345
+wait 300
+click 560 300
+wait 300
+shot hue
+click 390 368
+wait 300
+shot palette
+
+# A livery of a season since 1996, then a layout of its own.
+click 1131 479
+wait 400
+shot preset
+click 1109 407
+wait 300
+move 1131 500
+wheel -5
+wait 300
+shot layouts
+click 1131 563
+wait 400
+shot layout
+
+# A colour of its own, which Reset with its key takes away; then a livery from far down the list.
+click 560 300
+wait 300
+shot painted
+key 82
+wait 400
+shot reset
+click 1024 407
+wait 300
+move 1131 500
+wheel -12
+wait 300
+click 1131 495
+wait 400
+shot far
+
+# Cancel puts everything back, Done keeps it.
+click 1037 705
+wait 800
+press 33
+wait 1200
+click 180 180
+wait 300
+shot cancelled
+click 1131 479
+wait 400
+click 1208 705
+wait 800
+press 33
+wait 1200
+click 180 180
+wait 300
+shot done
+quit

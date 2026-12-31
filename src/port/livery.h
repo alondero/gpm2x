@@ -91,6 +91,10 @@ int livery_apply_preset(int livery, int preset); /* how many groups took a colou
 /* A picture of a livery and where its paint is, for the editor: the mask is 1 where the colour belongs to a group of
  * the layout of 1996, and with a design it is the group + 1 of every pixel of paint, 0 for the rest. */
 const unsigned char *livery_view(int view, int livery, int heading, int *width, int *height, const unsigned char **mask);
+/* The picture of a view in the colours that the livery is shown in, for the modern interface: out takes width by height
+ * pixels of 0xAARRGGBB, 0 where the picture is see-through. out may be NULL to ask for the size only. 1 when there is
+ * such a view, and then *width and *height say how large it is. */
+int livery_view_pixels(int view, int livery, int heading, unsigned int *out, int *width, int *height);
 /* The paint mask of a scene, which is made when it is first asked for. */
 const unsigned char *livery_scene_mask(enum livery_family family, int *width, int *height);
 /* The picture of a scene as livery.c reads it, which the caller frees. */
