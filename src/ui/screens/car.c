@@ -151,19 +151,22 @@ static void car_facts(struct area area, int team, int seat)
     int weight = chassis[team][seat].weight, over = weight - rules.minimum_weight, average = average_condition(team, seat);
     int is_legal = car_is_legal(team, seat, &problems);
 
+    struct area work = cut_right(&area, area.w * 0.32f);
+
+    cut_right(&area, 16);
     if (page_context == BLUEPRINTS) {
-        ui_stat(column(area, 0, 4, 16), "Weight", "Unknown", "They do not tell", theme.soft);
+        ui_stat(column(area, 0, 3, 12), "Weight", "Unknown", "They do not tell", theme.soft);
     } else {
-        ui_stat(column(area, 0, 4, 16), "Weight", form("%d kg", weight),
-                over < 0 ? form("%d kg too light", -over) : over == 0 ? "At the minimum" : form("%d kg over minimum", over),
+        ui_stat(column(area, 0, 3, 12), "Weight", form("%d kg", weight),
+                over < 0 ? form("%d kg too light", -over) : over == 0 ? "At the minimum" : form("%d kg over", over),
                 over < 0 ? theme.bad : over > 100 ? theme.warn : 0);
     }
-    ui_stat(column(area, 1, 4, 16), "Condition", form("%d%%", average), "Average of all parts", condition_colour(average));
-    ui_stat(column(area, 2, 4, 16), "Rules", is_legal ? "Legal" : "Illegal",
+    ui_stat(column(area, 1, 3, 12), "Condition", form("%d%%", average), "On average", condition_colour(average));
+    ui_stat(column(area, 2, 3, 12), "Rules", is_legal ? "Legal" : "Illegal",
             is_legal ? "Allowed to race" : (problems & 0x10000000) != 0 ? "Too light: add ballast"
             : (problems & 0x1FF) != 0 ? "Banned driver aid" : "Banned part", is_legal ? theme.good : theme.bad);
     if (team == player_team && page_context != BLUEPRINTS) {
-        mechanics_meter(column(area, 3, 4, 16), page_draw == (int)draw_externals_page || page_draw == (int)draw_internals_page
+        mechanics_meter(work, page_draw == (int)draw_externals_page || page_draw == (int)draw_internals_page
                         ? 15 : -1);
     }
 }
