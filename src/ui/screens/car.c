@@ -52,8 +52,14 @@ static void use_panel_control(int control)
 static int tool(struct area *bar, int control, enum button_kind kind, enum ui_icon icon, const char *label, const char *tip)
 {
     float width = text_wide(FONT_BODY_BOLD, 16, label) + 54;
-    struct area area = cut_right(bar, width);
-    int clicked = ui_button_if(stage_can(control), area, kind, icon, label);
+    struct area area;
+    int clicked;
+
+    if (!page_has_icon_bar && !stage_can(control)) {
+        return 0; /* the pits never have it */
+    }
+    area = cut_right(bar, width);
+    clicked = ui_button_if(stage_can(control), area, kind, icon, label);
 
     if (tip != NULL) {
         ui_tip(tip);
@@ -98,7 +104,7 @@ static int control_of(int component, int is_body)
 
 static void part_row(struct area line, int team, int seat, int component, int number, int control)
 {
-    int part = fitted_number(team, seat, component), condition = chassis[team][seat].condition[component], better;
+    int part = fitted_number(team, seat, component), condition = chassis[team][seat].condition[component], better, is_ahead;
     int can_press = stage_can(control) && team == player_team;
     struct area name, level;
 
@@ -124,6 +130,7 @@ static void part_row(struct area line, int team, int seat, int component, int nu
         ui_rating(area_of(level.x, level.y + line.h / 2 - 4, level.w - 24, 8), (value + 19) / 20, 5);
     }
     better = team == player_team ? better_place(team, seat, component) : -1;
+    is_ahead = team != player_team && fitted_level(team, seat, component) > fitted_level(player_team, seat, component);
     name = area_of(line.x, line.y + line.h / 2 - 19, line.w - 4, 38);
     if (is_component_banned(team, seat, component)) {
         draw_icon_in(ICON_TRIANGLE_ALERT, cut_right(&name, 26), 18, theme.bad);
@@ -131,9 +138,10 @@ static void part_row(struct area line, int team, int seat, int component, int nu
         draw_icon_in(ICON_ARROW_UP, cut_right(&name, 26), 18, theme.good);
     }
     text_in(cut_top(&name, 20), FONT_BODY_BOLD, 14.5f, theme.text, ALIGN_LEFT, component_text(component));
-    text_in(name, FONT_BODY, 13, is_component_banned(team, seat, component) ? theme.bad : better >= 0 ? theme.good : theme.soft,
+    text_in(name, FONT_BODY, 13, is_component_banned(team, seat, component) ? theme.bad : better >= 0 ? theme.good
+            : is_ahead ? theme.warn : theme.soft,
             ALIGN_LEFT, is_component_banned(team, seat, component) ? "Against the rules"
-            : better >= 0 ? "Better one in stock" : part_text(component, part));
+            : better >= 0 ? "Better one in stock" : is_ahead ? "Better than yours" : part_text(component, part));
 }
 
 /* The four numbers under the car. */
@@ -152,7 +160,7 @@ static void car_facts(struct area area, int team, int seat)
     }
     ui_stat(column(area, 1, 4, 16), "Condition", form("%d%%", average), "Average of all parts", condition_colour(average));
     ui_stat(column(area, 2, 4, 16), "Rules", is_legal ? "Legal" : "Illegal",
-            is_legal ? "Passes scrutineering" : (problems & 0x10000000) != 0 ? "Too light: add ballast"
+            is_legal ? "Allowed to race" : (problems & 0x10000000) != 0 ? "Too light: add ballast"
             : (problems & 0x1FF) != 0 ? "Banned driver aid" : "Banned part", is_legal ? theme.good : theme.bad);
     if (team == player_team && page_context != BLUEPRINTS) {
         mechanics_meter(column(area, 3, 4, 16), page_draw == (int)draw_externals_page || page_draw == (int)draw_internals_page
@@ -174,6 +182,21 @@ static void no_car(struct area area, int team, int seat, int control)
     }
 }
 
+static void view_own_team(int unused)
+{
+    int team, row = 0;
+
+    (void)unused;
+    for (team = 0; team < player_team; team++) {
+        row += teams[team].control != 2;
+    }
+    use_control(1);
+    if (ui_mode == 10) {
+        page_choice_1 = row;
+        use_panel_control(0);
+    }
+}
+
 static void parts_page(struct area area, int is_body)
 {
     int team = looked_at_team(), seat = looked_at_seat(), count = is_body ? (int)sizeof(body_components)
@@ -186,7 +209,13 @@ static void parts_page(struct area area, int is_body)
     bar = cut_top(&area, 40);
     cut_top(&area, 16);
     car_choice(cut_left(&bar, 300), 4);
-    if (page_context != BLUEPRINTS) {
+    if (page_context != BLUEPRINTS && team != player_team) {
+        if (ui_button(cut_right(&bar, 150), BUTTON_MAIN, ICON_ARROW_LEFT, "Back to yours")) {
+            stage_call(view_own_team, 0);
+        }
+        cut_right(&bar, 8);
+        tool(&bar, 1, BUTTON_PLAIN, ICON_EYE, "Other teams", "Compare with the cars of the others");
+    } else if (page_context != BLUEPRINTS) {
         tool(&bar, 16, BUTTON_MAIN, ICON_PACKAGE, "Refit", "Renew what is worn, or fit the best, lightest or cheapest parts at once");
         if (is_body) {
             tool(&bar, 14, BUTTON_PLAIN, ICON_WIND, "Wind tunnel", "Tries the angles of the wings. Takes 50 hours of the mechanics.");
@@ -499,6 +528,10 @@ static void acquire(struct area whole)
 
     (void)whole;
     foot = cut_bottom(&inside, 44);
+    cut_bottom(&inside, 16);
+    while (count < 40 && stage_can(count + 2) && panel_controls[count + 2].value >= 0 && panel_controls[count + 2].value < 28) {
+        count++;
+    }
     text_in(cut_top(&inside, 22), FONT_BODY, 14, theme.soft, ALIGN_LEFT,
             is_deal ? form("%s may want money, or one of your designs in return.", team_text(team))
             : form("Cheap, but %s may notice, and then the FIA fines you.", team_text(team)));
@@ -521,22 +554,14 @@ static void acquire(struct area whole)
     text_in(area_of(line.x, line.y, line.w - 150, line.h), FONT_BODY_MEDIUM, 12.5f, theme.soft, ALIGN_RIGHT, "Yours");
     text_in(area_of(line.x, line.y, line.w - 14, line.h), FONT_BODY_MEDIUM, 12.5f, theme.soft, ALIGN_RIGHT,
             is_deal ? "Swap, or" : "Costs");
-    list = ui_scroll(inside, 9 * 38.0f);
-    for (i = 0; i < 40; i++) {
-        int is_aid, theirs, ours, cost, c;
+    list = ui_scroll(inside, count * 38.0f);
+    for (i = 0; i < count; i++) {
+        int is_aid, theirs, ours, cost, c = panel_controls[i + 2].value;
 
-        if (!stage_can(i + 2)) {
-            break;
-        }
-        c = panel_controls[i + 2].value;
-        if (c < 0 || c >= 28) {
-            break;
-        }
-        line = area_of(list.x, list.y + count * 38, list.w, 36);
-        if (ui_row(line, count, c == component, 1) && !is_offer) {
+        line = area_of(list.x, list.y + i * 38, list.w, 36);
+        if (ui_row(line, i, c == component, 1) && !is_offer) {
             stage_press(i + 2);
         }
-        count++;
         is_aid = c >= COMPONENTS;
         if (is_aid) {
             theirs = teams[team].line_progress[c - COMPONENTS];
@@ -874,7 +899,7 @@ static void spring(struct area area, const struct chassis *car, int which, const
     int value = car->suspension[which] > 4 ? 4 : car->suspension[which], i, can = stage_can(34 + which) && page_context != BLUEPRINTS;
     struct area head = cut_top(&area, 22);
 
-    ui_label(cut_left(&head, 80), name);
+    ui_label(cut_left(&head, 66), name);
     text_in(head, FONT_BODY_BOLD, 14, theme.text, ALIGN_RIGHT, stiffness[value]);
     cut_top(&area, 4);
     for (i = 0; i < 5; i++) {
@@ -897,7 +922,7 @@ static void suspension(struct area area, const struct chassis *car)
     struct area corner, inside = ui_card_with(area, "Suspension", &corner), left, right, middle;
 
     tested_chip(corner, 5);
-    left = cut_left(&inside, (inside.w - 180) / 2);
+    left = cut_left(&inside, (inside.w - (inside.w > 420 ? 180 : 130)) / 2);
     right = cut_right(&inside, left.w);
     middle = inset(inside, 14, 0);
     car_shape(middle, blend(theme.panel, theme.soft, 0.35f));
@@ -997,6 +1022,8 @@ static void ballast(struct area area, const struct chassis *car)
     if (page_context != BLUEPRINTS) {
         number_in(line, FONT_BODY_BOLD, 14, over < 0 ? theme.bad : theme.text, ALIGN_RIGHT,
                   over < 0 ? form("%d kg, %d too light", car->weight, -over) : form("%d kg, %d over", car->weight, over));
+    } else {
+        text_in(line, FONT_BODY_BOLD, 14, theme.soft, ALIGN_RIGHT, "Unknown");
     }
     cut_top(&inside, 8);
     line = cut_top(&inside, 32);
