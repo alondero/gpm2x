@@ -62,14 +62,24 @@ static int loaded;
 const char *settings_file(void)
 {
     static char name[MAX_PATH];
-    char *end;
+    char given[MAX_PATH], *end;
+    DWORD length;
 
-    if (name[0] == 0 && GetEnvironmentVariableA("GPM2X_INI", name, sizeof(name)) == 0) {
-        GetModuleFileNameA(NULL, name, sizeof(name));
-        end = strrchr(name, '\\');
-        end = end ? end + 1 : name;
-        snprintf(end, sizeof(name) - (end - name), "gpm2x.ini");
+    if (name[0] != 0) {
+        return name;
     }
+    /* Windows would look for a name without a folder in its own folder, so it gets the current one here. */
+    length = GetEnvironmentVariableA("GPM2X_INI", given, sizeof(given));
+    if (length > 0 && length < sizeof(given)) {
+        length = GetFullPathNameA(given, sizeof(name), name, NULL);
+        if (length > 0 && length < sizeof(name)) {
+            return name;
+        }
+    }
+    GetModuleFileNameA(NULL, name, sizeof(name));
+    end = strrchr(name, '\\');
+    end = end ? end + 1 : name;
+    snprintf(end, sizeof(name) - (end - name), "gpm2x.ini");
     return name;
 }
 

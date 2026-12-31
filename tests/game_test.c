@@ -686,6 +686,8 @@ static void check_stars(void)
     check(cream_pixels(1) > 60, "a rating in a drop-down button shows stars, not the letters of another font");
     set_option(OPTION_MODERN_ICONS, 0);
     check(cream_pixels(0) > 60, "also without the drawn icons, since the panels would hide the pixels");
+    /* Windows takes a name without a folder for a file in its own folder, where a player may not write. */
+    check(GetFileAttributesA("stars.ini") != INVALID_FILE_ATTRIBUTES, "a GPM2X_INI without a folder is in the current one");
     remove("stars.ini");
 }
 
