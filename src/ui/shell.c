@@ -19,7 +19,7 @@ int next_player_team(void);
 int count_human_teams(void);
 void start_time_limit(void);
 void show_options_page(void *owner);
-extern int main_window;
+extern int main_window, active_control, page_handler;
 
 /* A place has pages beside each other, as tabs. The number is what icon_bar_choice takes; -1 is the first page. */
 struct place {
@@ -70,17 +70,47 @@ static int page_now(const struct screen *screen)
     return icon != 0 ? icon : opened;
 }
 
+/* Some pages tidy up when they are left: the insurance writes a letter, the sponsors move their offers. An icon of the
+ * icon bar makes them do it, so one stands in for the place that the player goes to. */
+#define NO_PLACE 43 /* a number that icon_bar_choice does nothing for */
+
+static int leave_page(int icon)
+{
+    int i, kept;
+
+    if (current_window != 0 || ui_mode != 11 || !page_has_icon_bar) {
+        return 0;
+    }
+    for (i = (int)control_count - 1; i > 0 && page_controls[i].value <= 200; i--) {
+    }
+    if (i <= 0) {
+        return 0;
+    }
+    kept = page_controls[i].value;
+    page_controls[i].value = 100 + icon;
+    active_control = i;
+    ((void (*)(void))page_handler)();
+    if (icon == NO_PLACE) {
+        page_controls[i].value = kept;
+        active_control = 9999;
+    }
+    return 1;
+}
+
 static void go_home(int unused)
 {
     (void)unused;
     opened = -1;
+    leave_page(NO_PLACE);
     show_main_page();
 }
 
 static void go_to(int icon)
 {
     opened = icon;
-    icon_bar_choice(icon);
+    if (!leave_page(icon)) {
+        icon_bar_choice(icon);
+    }
 }
 
 static void go(int icon)
@@ -287,4 +317,14 @@ struct area shell_event_frame(const struct screen *screen)
     area = inset(area, 40, 0);
     cut_bottom(&area, 32);
     return area;
+}
+
+void shell_continue(struct area *area, int control)
+{
+    struct area foot = cut_bottom(area, 46);
+
+    cut_bottom(area, 20);
+    if (ui_button_if(stage_can(control), cut_right(&foot, 220), BUTTON_MAIN, ICON_CHEVRON_RIGHT, "Continue") || ui_key(0x0D)) {
+        stage_press(control);
+    }
 }

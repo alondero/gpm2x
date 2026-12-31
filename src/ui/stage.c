@@ -14,6 +14,7 @@
 #define FRAME_TIME 15
 #define NONE 9999
 
+#define EVENT_ARRIVE 1
 #define EVENT_RELEASE 4
 #define EVENT_PRESS 5
 
@@ -30,16 +31,20 @@ void activate_window(int window);
 void draw_developer_page(), draw_track_edit_page(), draw_grid_editor_page();
 
 static const struct screen *const lists[] = {start_screens, home_screens, people_screens, money_screens, car_screens,
-                                             race_screens, result_screens, weekend_screens, office_screens};
+                                             race_screens, result_screens, weekend_screens, office_screens, sponsor_screens,
+                                             supplier_screens, mail_screens};
 
-static struct {
+static struct request {
     enum { NOTHING, PRESS, CALL, TEXT } kind;
     int control;
     int x, y;
+    int arrives;              /* the mouse comes to the control before it is pressed */
     void (*function)(int);
     int value;
     char text[50];
-} wish;
+} wishes[80]; /* enough to go through the letters of the inbox */
+static int wish_count; /* before the one that the next request is written to */
+#define wish wishes[wish_count]
 
 static ui_screen *own_window;
 static int is_dirty = 1, is_painting, has_timer;
@@ -142,8 +147,9 @@ const char *stage_field(int control)
 
 void stage_press_point(int control, int x, int y)
 {
-    if (stage_can(control)) {
+    if (wish_count > 0 || stage_can(control)) {
         wish.kind = PRESS;
+        wish.arrives = 0;
         wish.control = control;
         wish.x = x;
         wish.y = y;
@@ -155,7 +161,7 @@ void stage_press_at(int control, float part)
     int count;
     const struct control *all = controls(&count);
 
-    if (stage_can(control)) {
+    if (wish_count > 0 || stage_can(control)) {
         stage_press_point(control, all[control].left + (int)((all[control].right - all[control].left) * part + 0.5f),
                           (all[control].top + all[control].bottom) / 2);
     }
@@ -164,6 +170,22 @@ void stage_press_at(int control, float part)
 void stage_press(int control)
 {
     stage_press_at(control, 0.5f);
+}
+
+void stage_point_and_press(int control)
+{
+    if (stage_can(control)) {
+        stage_press(control);
+        wish.arrives = 1;
+    }
+}
+
+void stage_then(void)
+{
+    if (wish.kind != NOTHING && wish_count + 1 < (int)(sizeof(wishes) / sizeof(wishes[0]))) {
+        wish_count++;
+        wish.kind = NOTHING;
+    }
 }
 
 void stage_press_value(int value)
@@ -192,7 +214,7 @@ void stage_show(ui_screen *screen)
 }
 
 /* What page_mouse_down and page_mouse_up do between them, without the place of the mouse. */
-static void press_control(int control, int x, int y)
+static void press_control(int control, int x, int y, int arrives)
 {
     int is_panel, type;
     const struct control *pressed;
@@ -214,6 +236,10 @@ static void press_control(int control, int x, int y)
     mouse_x = x;
     mouse_y = y;
     *(is_panel ? &panel_control : &active_control) = control;
+    if (arrives) {
+        *(is_panel ? &panel_event : &page_event) = EVENT_ARRIVE;
+        handler();
+    }
     if (type == 9 || type == 10) {
         *(is_panel ? &panel_event : &page_event) = EVENT_PRESS;
         *(is_panel ? &panel_flags : &page_flags) |= 1;
@@ -247,18 +273,23 @@ static void type_text(int control, const char *text)
 
 static void do_wish(void)
 {
-    int kind = wish.kind;
+    struct request all[sizeof(wishes) / sizeof(wishes[0])];
+    int i, count = wish_count + 1;
 
-    wish.kind = NOTHING;
-    if (kind == PRESS) {
-        press_control(wish.control, wish.x, wish.y);
-    } else if (kind == CALL) {
-        wish.function(wish.value);
-    } else if (kind == TEXT) {
-        type_text(wish.control, wish.text);
-    }
-    if (kind != NOTHING) {
-        is_dirty = 1;
+    memcpy(all, wishes, sizeof(all)); /* a message box of the game can lead back to here */
+    memset(wishes, 0, sizeof(wishes));
+    wish_count = 0;
+    for (i = 0; i < count; i++) {
+        if (all[i].kind == PRESS) {
+            press_control(all[i].control, all[i].x, all[i].y, all[i].arrives);
+        } else if (all[i].kind == CALL) {
+            all[i].function(all[i].value);
+        } else if (all[i].kind == TEXT) {
+            type_text(all[i].control, all[i].text);
+        }
+        if (all[i].kind != NOTHING) {
+            is_dirty = 1;
+        }
     }
 }
 
@@ -303,7 +334,8 @@ static void page(const struct screen *screen)
 
     fill(area, theme.back);
     if (screen != NULL && screen->kind != SCREEN_WHOLE) {
-        area = screen->kind == SCREEN_EVENT ? shell_event_frame(screen) : shell_frame(screen);
+        /* Between two races the game shows some of the pages of the desk one after the other, without its icons. */
+        area = screen->kind == SCREEN_EVENT || !page_has_icon_bar ? shell_event_frame(screen) : shell_frame(screen);
         screen->draw(area);
     } else if (screen != NULL) {
         screen->draw(area);

@@ -2541,6 +2541,9 @@ static int movie_test_play(struct movie_test *film, const struct movie_test_case
     return wrong;
 }
 
+extern short player_team;
+void draw_sponsorship_revenue_panel(void);
+
 static void check_livery(void)
 {
     static const char ini[] = ".\\game_test_livery.ini", text[] = "game_test_livery.txt", save[] = "game_test_livery.gps";
@@ -3458,6 +3461,12 @@ static void check_livery(void)
              "and takes no livery away from what is drawn there");
         cars[0].x = 100;
     }
+
+    /* A page of the desk, while there is something to draw on. */
+    memset(teams[player_team].sponsor, 0xFF, sizeof(teams[player_team].sponsor));
+    memset(teams[player_team].goods_state, 0xFF, sizeof(teams[player_team].goods_state));
+    draw_sponsorship_revenue_panel(); /* divided by the highest income */
+    check(1, "the sponsors' reports open for a team without any income to come");
 
     livery_close();
     paint_close(bits);

@@ -25,3 +25,4 @@ Each one is in the source that gpm2-decomp proved exact. "Handled" means that th
 | `send_staff_change` | three callers leave out its last value, which is sent to the other players | open, matters for network games |
 | `add_race_time`, `add_result` | leave 10 bytes of each result row unset, so leftovers from the stack end up in saved games | kept: `tests/game_test.c` leaves these bytes out of its digest |
 | `save_or_load` | changes to the drive numbers `drive_before_save` and `drive_before_load`, which nothing ever sets | handled: the replacement changes to a drive only if it is from 1 to 26; the original's C runtime only failed that call, but today's runtime ends the game |
+| `draw_sponsorship_revenue_panel` | divides by the highest income of the next 16 races, so the game ends when a team without sponsors and merchandise opens it | fixed: shows an empty chart |

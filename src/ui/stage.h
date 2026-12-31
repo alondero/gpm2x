@@ -29,13 +29,16 @@ struct screen {
 
 /* Every file in screens/ has a list, ended by one without game_page; stage.c knows them. */
 extern const struct screen start_screens[], home_screens[], people_screens[], money_screens[], car_screens[],
-    race_screens[], result_screens[], weekend_screens[], office_screens[];
+    race_screens[], result_screens[], weekend_screens[], office_screens[], sponsor_screens[], supplier_screens[],
+    mail_screens[];
 
 /* What a screen can ask for. It happens after the screen has been laid out, and one thing at a time. */
 void stage_press(int control);                /* the button with this place in page_controls or panel_controls */
 void stage_press_value(int value);            /* the button that stands for this */
 void stage_press_at(int control, float part); /* a place on it, from its left edge (0) to its right (1) */
 void stage_press_point(int control, int x, int y); /* a place of the original's screen, for buttons that ask where the mouse is */
+void stage_point_and_press(int control);      /* for buttons that take their number when the mouse arrives on them */
+void stage_then(void);                        /* the next request is done after the last one, not in its place */
 void stage_call(void (*function)(int), int value);
 void stage_text(int control, const char *text); /* typed into a text field of the page */
 int stage_control(int value);                 /* the place of the button that stands for this, or -1 */
@@ -56,6 +59,7 @@ const struct screen *stage_screen(void);  /* of the page that is open, or NULL *
 /* shell.c */
 struct area shell_frame(const struct screen *screen); /* navigation and title; returns the room for the page */
 struct area shell_event_frame(const struct screen *screen);
+void shell_continue(struct area *area, int control);  /* takes the foot of an event for the button that goes on */
 void shell_game_menu(void);
 
 #endif
