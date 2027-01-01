@@ -29,7 +29,7 @@ Seen in Wine on Linux on 2026-12-31, with `modern_ui`, the default: the new inte
 
 Seen on Windows 11 on 2026-12-31: the livery editor in the new interface, from the grid of a new game, in windows of 1920 by 1080, 1280 by 720, 1024 by 768 and 2560 by 1080, the 1280 by 720 and the 2560 by 1080 also at 115% (`tests/tours/livery.txt`, `tests/ui_test.c`).
 
-**Not tried yet**: the new interface on Windows beyond the livery editor, a driver signed or a facility sold in it and then checked in the records,  gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game other than the one of a pit stop, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
+**Not tried yet**: the new interface on Windows beyond the livery editor, a driver signed or a facility sold in it and then checked in the records, gpm2x with these options on Windows, anything one can hear, a network race to its end or over the internet, films later in the game other than the one of a pit stop, the end of a season on the pages (`tests/game_test.c` plays seasons without them), and a saved game that goes to the original and back.
 
 ## Next
 
@@ -41,7 +41,7 @@ Seen on Windows 11 on 2026-12-31: the livery editor in the new interface, from t
 6. **Mods**: they can be chosen and ordered in the options; next a format with a description of each (#37), and texts from files.
 7. **The modern career** (`docs/MODERN.md`, issue #14). The records, the saves and the network protocol are there. Next, longer careers and history (#8) take over the season. Still open: the pages of a network game use the protocol of 1996, not `src/modern/session.c`.
 8. **The new interface** (`docs/MODERN-UI.md`, issue #38): the pages that are still pictures of 1996, and help of its own in place of WinHelp.
-9. **Other systems and 64 bits.** Addresses have to leave the `int` variables first. Then the platform layer can move to a library such as SDL.
+9. **Other systems and 64 bits (native Linux, macOS, Android).** Addresses have to leave the `int` variables first (in `gpm2-decomp`), and `src/game/variables.asm` needs a portable C layout so 64-bit x86 and ARM64 builds work. Then the platform layer in `src/platform/` can move to a cross-platform library such as SDL (`src/modern/` is already portable 64-bit C99 with no Windows dependencies).
 
 ## Kinds of mistakes to expect
 
@@ -57,7 +57,3 @@ Each of these was found once while the port learned to start. The exact C is rig
 | equal entries in a sort | `qsort` | `tests/platform_test.c` |
 | an answer of Windows that changed | 20 fixed colours | `tests/platform_test.c`, `tests/functions_test.c` |
 | variables with a starting value that are used past their end | none seen yet | open: their distance is not kept, only that of the empty ones |
-
-## Before this repository becomes public
-
-`src/game/data/` holds values of the original game and `src/game/functions/` is its reconstructed source. Both repositories are private. Decide about the licence first, together with gpm2-decomp.

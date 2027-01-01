@@ -39,6 +39,11 @@ BOOL WINAPI view_GetClientRect(HWND window, RECT *area);
 BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int source_x, int source_y, int source_width,
                int source_height);
 
+/* The bitmap of a page (create_memory_dc) is this wide, as the inside of the window was in 1996. The window here has two
+ * columns more, which no page draws. view_clear_beside_page makes them black again after something wider, a film. */
+#define VIEW_PAGE_WIDTH 638
+void view_clear_beside_page(HDC target);
+
 /* The arithmetic, for tests. */
 void view_fit(int width, int height, const RECT *client, RECT *shown);
 int view_to_game(int place, int start, int length, int game_length);

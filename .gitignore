@@ -1,5 +1,7 @@
 # Built files
 build/
+dist/
+stage/
 *.log
 __pycache__/
 
@@ -8,13 +10,27 @@ GPM2/
 *.exe
 *.EXE
 *.res
+*.RES
 *.wtd
 *.WTD
 *.wav
 *.WAV
+*.pcx
+*.PCX
+*.edy
+*.EDY
+*.gps
+*.GPS
+*.flc
+*.FLC
+*.fnt
+*.FNT
+*.smk
+*.SMK
 
-# Settings of one computer
+# Settings and local tooling of one computer
 gpm2x.ini
 CLAUDE.local.md
 .claude/*
 !.claude/skills/
+.agents/

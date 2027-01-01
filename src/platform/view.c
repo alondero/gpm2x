@@ -915,15 +915,31 @@ void view_repaint(HWND window)
     }
 }
 
+/* Brings a part of the copy to the window. */
+static void show_copy(struct view *view, HDC target, int x, int y, int width, int height)
+{
+    if (is_staged(view)) {
+        stage->touched();
+        return;
+    }
+    if (hud_any_modern_option() && present_hd(view, target, x, y, width, height)) {
+        return;
+    }
+    if (view->scaled) {
+        show_part(view, target, x, y, width, height);
+    } else {
+        draw(target, x, y, width, height, view->copy, x, y, width, height);
+    }
+}
+
 BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int source_x, int source_y, int source_width,
                int source_height)
 {
     struct view *view = find_view(WindowFromDC(target));
-    int modern = hud_any_modern_option();
     /* A livery of the player's own has colours that the palette does not: they go into the copy. */
     const unsigned char *painted = paint_any() > 0 ? painted_source(source) : NULL;
 
-    if (view == NULL || (!view->scaled && !modern && painted == NULL) || !make_copy(view, target)) {
+    if (view == NULL || (!view->scaled && !hud_any_modern_option() && painted == NULL) || !make_copy(view, target)) {
         return draw(target, x, y, width, height, source, source_x, source_y, source_width, source_height);
     }
     draw(view->copy, x, y, width, height, source, source_x, source_y, source_width, source_height);
@@ -931,19 +947,18 @@ BOOL view_blit(HDC target, int x, int y, int width, int height, HDC source, int 
         paint_present(painted, view->copy_bits, view->width, view->height, x, y, width, height, source_x, source_y,
                       source_width, source_height);
     }
-    if (is_staged(view)) {
-        stage->touched();
-        return TRUE;
-    }
-    if (modern && present_hd(view, target, x, y, width, height)) {
-        return TRUE;
-    }
-    if (view->scaled) {
-        show_part(view, target, x, y, width, height);
-    } else {
-        draw(target, x, y, width, height, view->copy, x, y, width, height);
-    }
+    show_copy(view, target, x, y, width, height);
     return TRUE;
+}
+
+void view_clear_beside_page(HDC target)
+{
+    struct view *view = find_view(WindowFromDC(target));
+
+    if (view != NULL && view->copy != NULL && view->width > VIEW_PAGE_WIDTH) {
+        PatBlt(view->copy, VIEW_PAGE_WIDTH, 0, view->width - VIEW_PAGE_WIDTH, view->height, BLACKNESS);
+        show_copy(view, target, VIEW_PAGE_WIDTH, 0, view->width - VIEW_PAGE_WIDTH, view->height);
+    }
 }
 
 DWORD view_test_present_pixel(HWND window, int x, int y)
