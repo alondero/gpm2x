@@ -108,6 +108,7 @@ static struct choice choices[COUNT];
 enum { MAP_TOP, MAP_SCARS, MAP_SUIT, MAP_SIDE, MAP_SPRITE_A, MAP_SPRITE_B, MAP_FRONT, MAP_COUNT };
 
 static unsigned char *maps[LIVERY_DESIGNS][MAP_COUNT];
+static unsigned char *maps_of_livery[LIVERY_DESIGNS][MAP_COUNT][COUNT]; /* the maps that differ from livery to livery */
 static int shares[LIVERY_DESIGNS][GROUPS]; /* parts per thousand of the paint of the car from above */
 static int shares_known[LIVERY_DESIGNS];
 
@@ -122,7 +123,9 @@ static struct trial trials[256]; /* a layout can have many groups before the sma
 static unsigned char palette[256][3];
 static unsigned char family_palette[768];
 static unsigned char *tops[COUNT], *sides[COUNT], *fronts[COUNT], *sprites[2];
-static unsigned char *mask_top, *mask_scars, *mask_suit, *mask_side, *mask_front, *mask_sprite[2];
+static unsigned char *mask_top, *mask_scars, *mask_suit, *mask_front;
+static unsigned char *mask_side[COUNT];      /* the paint of the car from the side, without the wheel of each livery */
+static unsigned char *mask_sprite[2][COUNT]; /* the paint of the cars on the track, without the tyres of each livery */
 static unsigned char *decoded;
 static int active;
 
@@ -352,6 +355,257 @@ static void clean_mask(unsigned char **pictures, int width, int height, unsigned
         }
         mask[at] = (unsigned char)(varying && !(dark && range <= SAME));
     }
+}
+
+/* The colours of the tyre of the game: the rubber of the tyre, and the mark of its maker in yellow. The teams drew
+ * their wheels in these colours in every livery, so they tell the wheel from the paint of the car. */
+static const unsigned char tyre_rubber[][3] = {
+    { 11, 15, 15 }, { 27, 51, 47 }, { 27, 63, 63 }, { 27, 75, 79 },
+    { 55, 83, 79 }, { 67, 99, 91 }, { 83, 115, 107 }
+};
+static const unsigned char tyre_mark[][3] = {
+    { 255, 219, 0 }, { 207, 115, 47 }
+};
+
+#define RUBBERS ((int)(sizeof(tyre_rubber) / sizeof(tyre_rubber[0])))
+#define MARKS ((int)(sizeof(tyre_mark) / sizeof(tyre_mark[0])))
+#define RIM_LEAST 40 /* the least pixels of the rim of a wheel */
+#define TYRE 4        /* how thick the tyre is around the rim of a wheel, in pixels */
+
+/* Which colours of the palette are the rubber of the tyre, and which are the mark of its maker. */
+static void find_tyre(unsigned char *rubber, unsigned char *mark)
+{
+    int index, k;
+
+    memset(rubber, 0, 256);
+    memset(mark, 0, 256);
+    for (index = 0; index < 256; index++) {
+        for (k = 0; k < RUBBERS; k++) {
+            if (memcmp(palette[index], tyre_rubber[k], 3) == 0) {
+                rubber[index] = 1;
+            }
+        }
+        for (k = 0; k < MARKS; k++) {
+            if (memcmp(palette[index], tyre_mark[k], 3) == 0) {
+                mark[index] = 1;
+            }
+        }
+    }
+}
+
+/* The pixels that can be reached from the seeds without leaving the places that may be crossed. They are left in
+ * the queue, and how many there are is returned. */
+static int flood(int *queue, unsigned char *seen, int width, int height, const int *seeds, int count,
+                 const unsigned char *pass)
+{
+    int first = 0, last = 0, k;
+
+    for (k = 0; k < count; k++) {
+        int start = seeds[k];
+        if (start < 0 || start >= width * height || seen[start]) {
+            continue;
+        }
+        seen[start] = 1;
+        queue[last++] = start;
+    }
+    while (first < last) {
+        int x = queue[first] % width, y = queue[first] / width, dx, dy;
+        first++;
+        for (dy = -1; dy <= 1; dy++) {
+            for (dx = -1; dx <= 1; dx++) {
+                int xx = x + dx, yy = y + dy;
+                if (dx != 0 && dy != 0) {
+                    continue; /* the four ways about are enough */
+                }
+                if (xx >= 0 && xx < width && yy >= 0 && yy < height && !seen[yy * width + xx]
+                    && pass[yy * width + xx]) {
+                    seen[yy * width + xx] = 1;
+                    queue[last++] = yy * width + xx;
+                }
+            }
+        }
+    }
+    return last;
+}
+
+/* The wheel of the car from the side. The teams drew their wheels differently, so the wheels look like paint that
+ * differs from team to team; but a wheel is not paint. The rim of the wheel is the hole that the rubber of the tyre
+ * holds, so the wheel is found by it: the rim, and the rubber and the mark of the tyre that are about it. */
+static void side_wheel(const unsigned char *picture, int width, int height, unsigned char *wheels)
+{
+    unsigned char rubber[256], mark[256];
+    unsigned char *seen, *pass, *rim, *box, *part;
+    int *queue, *seeds;
+    int at, pixel, size = width * height, x, y, k, count, rim_count;
+
+    find_tyre(rubber, mark);
+    seen = pixels(size);
+    pass = pixels(size);
+    rim = pixels(size);
+    box = pixels(size);
+    part = pixels(size);
+    queue = (int *)malloc(sizeof(int) * (size_t)size);
+    seeds = (int *)malloc(sizeof(int) * (size_t)size);
+    memset(wheels, 0, (size_t)size);
+    if (seen == NULL || pass == NULL || rim == NULL || box == NULL || part == NULL || queue == NULL || seeds == NULL) {
+        free(seen);
+        free(pass);
+        free(rim);
+        free(box);
+        free(part);
+        free(queue);
+        free(seeds);
+        return;
+    }
+
+    /* the outside of the picture: what its border can reach without the rubber of the tyre */
+    for (at = 0; at < size; at++) {
+        pass[at] = (unsigned char)(!rubber[picture[at]]);
+    }
+    memset(seen, 0, size);
+    count = 0;
+    for (x = 0; x < width; x++) {
+        seeds[count++] = x;
+        seeds[count++] = (height - 1) * width + x;
+    }
+    for (y = 0; y < height; y++) {
+        seeds[count++] = y * width;
+        seeds[count++] = y * width + width - 1;
+    }
+    flood(queue, seen, width, height, seeds, count, pass);
+
+    /* the holes of the rubber: the rims that the tyres hold */
+    memset(rim, 0, size);
+    memset(part, 0, size);
+    for (at = 0; at < size; at++) {
+        rim[at] = (unsigned char)(pass[at] && !seen[at]);
+    }
+    for (at = 0; at < size; at++) {
+        int x0, x1, y0, y1;
+        if (!rim[at] || part[at]) {
+            continue;
+        }
+        /* one rim */
+        memset(seen, 0, size);
+        seeds[0] = at;
+        rim_count = flood(queue, seen, width, height, seeds, 1, rim);
+        x0 = x1 = at % width;
+        y0 = y1 = at / width;
+        for (k = 0; k < rim_count; k++) {
+            int px = queue[k], xx = px % width, yy = px / width;
+            part[px] = 1;
+            seeds[k] = px; /* the rim is the seed of the tyre */
+            if (xx < x0) {
+                x0 = xx;
+            }
+            if (xx > x1) {
+                x1 = xx;
+            }
+            if (yy < y0) {
+                y0 = yy;
+            }
+            if (yy > y1) {
+                y1 = yy;
+            }
+        }
+        if (rim_count < RIM_LEAST || (x1 - x0 + 1) * 5 < (y1 - y0 + 1) * 3
+            || (y1 - y0 + 1) * 5 < (x1 - x0 + 1) * 3) {
+            continue; /* not the rim of a wheel */
+        }
+        /* the tyre about the rim */
+        memset(box, 0, size);
+        for (y = y0 - TYRE; y <= y1 + TYRE; y++) {
+            for (x = x0 - TYRE; x <= x1 + TYRE; x++) {
+                if (x < 0 || x >= width || y < 0 || y >= height) {
+                    continue;
+                }
+                if (rubber[picture[y * width + x]] || mark[picture[y * width + x]]) {
+                    box[y * width + x] = 1;
+                }
+            }
+        }
+        memset(seen, 0, size);
+        flood(queue, seen, width, height, seeds, rim_count, box);
+        for (pixel = 0; pixel < size; pixel++) {
+            if (seen[pixel]) {
+                wheels[pixel] = 1;
+            }
+        }
+        /* the rim itself, and the inside of it: the rubber that the tyre holds, and the gaps in the drawing of the
+         * rim, which the teams left in the colours of their own wheel */
+        for (k = 0; k < rim_count; k++) {
+            wheels[seeds[k]] = 1;
+        }
+        for (y = y0; y <= y1; y++) {
+            for (x = x0; x <= x1; x++) {
+                int at = y * width + x;
+                if (rubber[picture[at]] || mark[picture[at]] || rim[at]) {
+                    wheels[at] = 1;
+                }
+            }
+        }
+    }
+    free(seen);
+    free(pass);
+    free(rim);
+    free(box);
+    free(part);
+    free(queue);
+    free(seeds);
+}
+
+/* The tyres of the cars on the track. In the pictures of the track the tyre is the only pixel of the rubber of the
+ * game; the shadow of the car is the same in every livery, so it is not paint anyway. */
+static void sprite_tyres(const unsigned char *picture, int width, int height, unsigned char *tyres)
+{
+    unsigned char rubber[256], mark[256];
+    int at;
+
+    find_tyre(rubber, mark);
+    memset(tyres, 0, (size_t)(width * height));
+    for (at = 0; at < width * height; at++) {
+        if (rubber[picture[at]]) {
+            tyres[at] = 1;
+        }
+    }
+}
+
+/* The paint of the car from the side, without the wheel of this livery: the wheel is taken out of the paint, so that
+ * the tyre keeps the colours it has in 1996. */
+static void side_mask(unsigned char **pictures, int livery, int width, int height, unsigned char *mask)
+{
+    unsigned char *wheel = pixels(width * height);
+    int at;
+
+    if (wheel == NULL) {
+        return;
+    }
+    side_wheel(pictures[livery], width, height, wheel);
+    for (at = 0; at < width * height; at++) {
+        if (wheel[at]) {
+            mask[at] = 0;
+        }
+    }
+    free(wheel);
+}
+
+/* The paint of the cars on the track, without the tyres of this livery: the tyres are taken out of the paint, so that
+ * the tyre keeps the colours it has in 1996. */
+static void sprite_mask(unsigned char **pictures, int livery, int width, int height, unsigned char *mask)
+{
+    unsigned char *tyres = pixels(width * height);
+    int at;
+
+    if (tyres == NULL) {
+        return;
+    }
+    sprite_tyres(pictures[livery], width, height, tyres);
+    for (at = 0; at < width * height; at++) {
+        if (tyres[at]) {
+            mask[at] = 0;
+        }
+    }
+    free(tyres);
 }
 
 /* Where pictures carry paint: where their colours are far apart, without the specks. colours has the three bytes
@@ -797,7 +1051,7 @@ static void find_box(const unsigned char *mask, int width, int height, struct pa
 }
 
 /* The map of a design for a family of pictures: which group every pixel of their paint belongs to. */
-static unsigned char *build_map(int design, int which)
+static unsigned char *build_map(int design, int which, int livery)
 {
     const struct livery_design *d = &livery_designs[design];
     const unsigned char *mask;
@@ -822,7 +1076,7 @@ static unsigned char *build_map(int design, int which)
         height = SUIT_HEIGHT;
         break;
     case MAP_SIDE:
-        mask = mask_side;
+        mask = mask_side[livery];
         width = SIDE_WIDTH;
         height = SIDE_HEIGHT;
         break;
@@ -831,7 +1085,7 @@ static unsigned char *build_map(int design, int which)
         width = height = FRONT_SIZE;
         break;
     default:
-        mask = mask_sprite[which == MAP_SPRITE_B];
+        mask = mask_sprite[which == MAP_SPRITE_B][livery];
         width = SPRITE_SIZE;
         height = HEADINGS * SPRITE_SIZE;
         break;
@@ -912,16 +1166,27 @@ static unsigned char *build_map(int design, int which)
     return map;
 }
 
-static const unsigned char *design_map(int design, int which, int heading)
+static const unsigned char *design_map(int design, int which, int heading, int livery)
 {
+    if (which == MAP_SIDE || which == MAP_SPRITE_A || which == MAP_SPRITE_B) {
+        /* the wheels are in a different place in every livery, so the map of a design is one for every livery */
+        if (maps_of_livery[design][which][livery] == NULL) {
+            maps_of_livery[design][which][livery] = build_map(design, which, livery);
+        }
+        if (maps_of_livery[design][which][livery] == NULL) {
+            return NULL;
+        }
+        return which == MAP_SPRITE_A || which == MAP_SPRITE_B
+                   ? maps_of_livery[design][which][livery] + heading * SPRITE_BYTES
+                   : maps_of_livery[design][which][livery];
+    }
     if (maps[design][which] == NULL) {
-        maps[design][which] = build_map(design, which);
+        maps[design][which] = build_map(design, which, livery);
     }
     if (maps[design][which] == NULL) {
         return NULL;
     }
-    return which == MAP_SPRITE_A || which == MAP_SPRITE_B ? maps[design][which] + heading * SPRITE_BYTES
-                                                          : maps[design][which];
+    return maps[design][which];
 }
 
 /* How much of the paint of the car from above every group of a design has. */
@@ -934,7 +1199,7 @@ static void design_shares(int design)
         return;
     }
     memset(counts, 0, sizeof(counts));
-    if ((map = design_map(design, MAP_TOP, 0)) != NULL) {
+    if ((map = design_map(design, MAP_TOP, 0, 0)) != NULL) {
         for (at = 0; at < TOP_WIDTH * TOP_HEIGHT; at++) {
             if (map[at] != 0 && map[at] <= GROUPS) {
                 counts[map[at] - 1]++;
@@ -1111,21 +1376,31 @@ void livery_close(void)
         for (k = 0; k < MAP_COUNT; k++) {
             free(maps[design][k]);
             maps[design][k] = NULL;
+            for (livery = 0; livery < COUNT; livery++) {
+                free(maps_of_livery[design][k][livery]);
+                maps_of_livery[design][k][livery] = NULL;
+            }
         }
         shares_known[design] = 0;
     }
     for (k = 0; k < 2; k++) {
         free(sprites[k]);
-        free(mask_sprite[k]);
-        sprites[k] = mask_sprite[k] = NULL;
+        sprites[k] = NULL;
+        for (livery = 0; livery < COUNT; livery++) {
+            free(mask_sprite[k][livery]);
+            mask_sprite[k][livery] = NULL;
+        }
     }
     free(mask_top);
     free(mask_scars);
     free(mask_suit);
-    free(mask_side);
     free(mask_front);
+    for (livery = 0; livery < COUNT; livery++) {
+        free(mask_side[livery]);
+        mask_side[livery] = NULL;
+    }
     free(decoded);
-    mask_top = mask_scars = mask_suit = mask_side = mask_front = decoded = NULL;
+    mask_top = mask_scars = mask_suit = mask_front = decoded = NULL;
     for (k = 0; k < SCENES; k++) {
         free(scenes[k].mask);
         scenes[k].mask = NULL;
@@ -1202,30 +1477,47 @@ int livery_open(void)
     clean_mask(family, SUIT_WIDTH, SUIT_HEIGHT, mask_suit);
     free_family(family);
 
-    if ((mask_side = pixels(SIDE_WIDTH * SIDE_HEIGHT)) == NULL) {
-        livery_close();
-        return 0;
-    }
     for (livery = 0; livery < COUNT; livery++) {
-        if ((sides[livery] = read_block("resulcar.edy", (long)livery * SIDE_WIDTH * SIDE_HEIGHT, SIDE_WIDTH * SIDE_HEIGHT)) == NULL) {
+        if ((sides[livery] = read_block("resulcar.edy", (long)livery * SIDE_WIDTH * SIDE_HEIGHT, SIDE_WIDTH * SIDE_HEIGHT)) == NULL
+            || (mask_side[livery] = pixels(SIDE_WIDTH * SIDE_HEIGHT)) == NULL) {
             livery_close();
             return 0;
         }
     }
-    clean_mask(sides, SIDE_WIDTH, SIDE_HEIGHT, mask_side);
+    /* the paint of the car from the side is found once, and the wheel of every livery is taken out of its own copy
+     * of it, so that the paint of a livery is its own */
+    clean_mask(sides, SIDE_WIDTH, SIDE_HEIGHT, mask_side[0]);
+    for (livery = 1; livery < COUNT; livery++) {
+        memcpy(mask_side[livery], mask_side[0], SIDE_WIDTH * SIDE_HEIGHT);
+    }
+    for (livery = 0; livery < COUNT; livery++) {
+        side_mask(sides, livery, SIDE_WIDTH, SIDE_HEIGHT, mask_side[livery]);
+    }
 
     for (k = 0; k < 2; k++) {
-        if ((sprites[k] = read_block(k == 0 ? "tcars16a.edy" : "tcars16b.edy", 0, SPRITE_FILE)) == NULL
-            || (mask_sprite[k] = pixels(HEADINGS * SPRITE_BYTES)) == NULL) {
+        if ((sprites[k] = read_block(k == 0 ? "tcars16a.edy" : "tcars16b.edy", 0, SPRITE_FILE)) == NULL) {
             livery_close();
             return 0;
+        }
+        for (livery = 0; livery < COUNT; livery++) {
+            if ((mask_sprite[k][livery] = pixels(HEADINGS * SPRITE_BYTES)) == NULL) {
+                livery_close();
+                return 0;
+            }
         }
         for (heading = 0; heading < HEADINGS; heading++) {
             unsigned char *row[COUNT];
             for (livery = 0; livery < COUNT; livery++) {
                 row[livery] = sprites[k] + (livery * HEADINGS + heading) * SPRITE_BYTES;
             }
-            clean_mask(row, SPRITE_SIZE, SPRITE_SIZE, mask_sprite[k] + heading * SPRITE_BYTES);
+            clean_mask(row, SPRITE_SIZE, SPRITE_SIZE, mask_sprite[k][0] + heading * SPRITE_BYTES);
+            for (livery = 1; livery < COUNT; livery++) {
+                memcpy(mask_sprite[k][livery] + heading * SPRITE_BYTES, mask_sprite[k][0] + heading * SPRITE_BYTES,
+                       SPRITE_BYTES);
+            }
+            for (livery = 0; livery < COUNT; livery++) {
+                sprite_mask(row, livery, SPRITE_SIZE, SPRITE_SIZE, mask_sprite[k][livery] + heading * SPRITE_BYTES);
+            }
         }
     }
 
@@ -1519,16 +1811,16 @@ const unsigned char *livery_view(int view, int livery, int heading, int *width, 
     case LIVERY_VIEW_TOP:
         *width = TOP_WIDTH;
         *height = TOP_HEIGHT;
-        *mask = design >= 0 ? design_map(design, MAP_TOP, 0) : mask_top;
+        *mask = design >= 0 ? design_map(design, MAP_TOP, 0, livery) : mask_top;
         return tops[livery];
     case LIVERY_VIEW_SIDE:
         *width = SIDE_WIDTH;
         *height = SIDE_HEIGHT;
-        *mask = design >= 0 ? design_map(design, MAP_SIDE, 0) : mask_side;
+        *mask = design >= 0 ? design_map(design, MAP_SIDE, 0, livery) : mask_side[livery];
         return sides[livery];
     case LIVERY_VIEW_FRONT:
         *width = *height = FRONT_SIZE;
-        *mask = design >= 0 ? design_map(design, MAP_FRONT, 0) : mask_front;
+        *mask = design >= 0 ? design_map(design, MAP_FRONT, 0, livery) : mask_front;
         return fronts[livery];
     case LIVERY_VIEW_SPRITE_A:
     case LIVERY_VIEW_SPRITE_B:
@@ -1536,8 +1828,9 @@ const unsigned char *livery_view(int view, int livery, int heading, int *width, 
             return NULL;
         }
         *width = *height = SPRITE_SIZE;
-        *mask = design >= 0 ? design_map(design, view == LIVERY_VIEW_SPRITE_B ? MAP_SPRITE_B : MAP_SPRITE_A, heading)
-                            : mask_sprite[view == LIVERY_VIEW_SPRITE_B] + heading * SPRITE_BYTES;
+        *mask = design >= 0 ? design_map(design, view == LIVERY_VIEW_SPRITE_B ? MAP_SPRITE_B : MAP_SPRITE_A, heading,
+                                        livery)
+                            : mask_sprite[view == LIVERY_VIEW_SPRITE_B][livery] + heading * SPRITE_BYTES;
         return sprites[view == LIVERY_VIEW_SPRITE_B] + (livery * HEADINGS + heading) * SPRITE_BYTES;
     }
     return NULL;
@@ -1755,7 +2048,7 @@ static enum livery_family find_picture(const unsigned char *source, int width, i
             index = (int)(offset / SPRITE_BYTES);
             *livery = index / HEADINGS;
             heading = index % HEADINGS;
-            *mask = mask_sprite[file] + heading * SPRITE_BYTES;
+            *mask = mask_sprite[file][*livery] + heading * SPRITE_BYTES;
             *which = file == 0 ? MAP_SPRITE_A : MAP_SPRITE_B;
             *heading_out = heading;
             return file == 0 ? LIVERY_FAMILY_SPRITE_A : LIVERY_FAMILY_SPRITE_B;
@@ -1764,7 +2057,7 @@ static enum livery_family find_picture(const unsigned char *source, int width, i
             for (index = 0; index < COUNT * HEADINGS; index++) {
                 if (memcmp(source, sprites[file] + index * SPRITE_BYTES, SPRITE_BYTES) == 0) {
                     *livery = index / HEADINGS;
-                    *mask = mask_sprite[file] + (index % HEADINGS) * SPRITE_BYTES;
+                    *mask = mask_sprite[file][*livery] + (index % HEADINGS) * SPRITE_BYTES;
                     *which = file == 0 ? MAP_SPRITE_A : MAP_SPRITE_B;
                     *heading_out = index % HEADINGS;
                     return file == 0 ? LIVERY_FAMILY_SPRITE_A : LIVERY_FAMILY_SPRITE_B;
@@ -1776,7 +2069,7 @@ static enum livery_family find_picture(const unsigned char *source, int width, i
         for (index = 0; index < COUNT; index++) {
             if (memcmp(source, sides[index], SIDE_WIDTH * SIDE_HEIGHT) == 0) {
                 *livery = index;
-                *mask = mask_side;
+                *mask = mask_side[index];
                 *which = MAP_SIDE;
                 return LIVERY_FAMILY_SIDE;
             }
@@ -1806,7 +2099,8 @@ void livery_drawn(const unsigned char *source, int x, int y, int width, int heig
     }
     family = find_picture(source, width, height, &livery, &mask, &which, &heading);
     if (family != LIVERY_FAMILY_NONE && choices[livery].design >= 0 && which >= 0) {
-        design_drawn(livery, source, design_map(choices[livery].design, which, heading), x, y, width, height, width, 1,
+        design_drawn(livery, source, design_map(choices[livery].design, which, heading, livery), x, y, width, height,
+                     width, 1,
                  1);
         return;
     }
@@ -1974,7 +2268,7 @@ static void livery_page_pixels_drawn(const char *name, const unsigned char *pixe
     }
     if (family != LIVERY_FAMILY_NONE && choices[livery].design >= 0 && which >= 0) {
         /* a design: every group marks its own pixels of the picture */
-        const unsigned char *map = design_map(choices[livery].design, which, 0);
+        const unsigned char *map = design_map(choices[livery].design, which, 0, livery);
 
         design_drawn(livery, pixels + top * width + left, map != NULL ? map + top * width + left : NULL, x + left,
                      y + top, right - left, bottom - top, width, 1, clip || (flags & 0x20) != 0);

@@ -2826,6 +2826,195 @@ static int movie_test_play(struct movie_test *film, const struct movie_test_case
 extern short player_team;
 void draw_sponsorship_revenue_panel(void);
 
+/* The wheels of the car from the side, as the test finds them: the rim of a wheel is the hole that the rubber of
+ * the tyre holds, and the tyre is the rubber and the mark of its maker that touches the rim. */
+static int side_wheels(const unsigned char *picture, int width, int height, const unsigned char *rubber,
+                       const unsigned char *mark, unsigned char *wheel, int boxes[][4], int *box_count)
+{
+    int size = width * height, at, x, y, k, first, last, count = 0, dx, dy;
+    unsigned char *seen = calloc((size_t)size, 1);
+    unsigned char *hole = calloc((size_t)size, 1);
+    int *queue = (int *)malloc(sizeof(int) * (size_t)size);
+    int x0, x1, y0, y1;
+
+    *box_count = 0;
+    if (seen == NULL || hole == NULL || queue == NULL) {
+        free(seen);
+        free(hole);
+        free(queue);
+        return 0;
+    }
+    /* what the border of the picture can reach without the rubber of the tyre */
+    for (at = 0; at < size; at++) {
+        hole[at] = (unsigned char)(!rubber[picture[at]]);
+    }
+    first = last = 0;
+    for (x = 0; x < width; x++) {
+        for (k = 0; k < 2; k++) {
+            int edge = k == 0 ? x : (height - 1) * width + x;
+            if (hole[edge] && !seen[edge]) {
+                seen[edge] = 1;
+                queue[last++] = edge;
+            }
+        }
+    }
+    for (y = 0; y < height; y++) {
+        for (k = 0; k < 2; k++) {
+            int edge = k == 0 ? y * width : y * width + width - 1;
+            if (hole[edge] && !seen[edge]) {
+                seen[edge] = 1;
+                queue[last++] = edge;
+            }
+        }
+    }
+    while (first < last) {
+        int px = queue[first] % width, py = queue[first] / width;
+        first++;
+        for (dy = -1; dy <= 1; dy++) {
+            for (dx = -1; dx <= 1; dx++) {
+                int xx = px + dx, yy = py + dy;
+                if (dx != 0 && dy != 0) {
+                    continue;
+                }
+                if (xx < 0 || xx >= width || yy < 0 || yy >= height) {
+                    continue;
+                }
+                if (hole[yy * width + xx] && !seen[yy * width + xx]) {
+                    seen[yy * width + xx] = 1;
+                    queue[last++] = yy * width + xx;
+                }
+            }
+        }
+    }
+    /* the holes of the rubber: the rims of the wheels */
+    for (at = 0; at < size; at++) {
+        hole[at] = (unsigned char)(hole[at] && !seen[at]);
+    }
+    memset(seen, 0, (size_t)size);
+    for (at = 0; at < size; at++) {
+        if (!hole[at] || seen[at]) {
+            continue;
+        }
+        /* one rim */
+        first = last = 0;
+        seen[at] = 1;
+        queue[last++] = at;
+        while (first < last) {
+            int px = queue[first] % width, py = queue[first] / width;
+            first++;
+            for (dy = -1; dy <= 1; dy++) {
+                for (dx = -1; dx <= 1; dx++) {
+                    int xx = px + dx, yy = py + dy;
+                    if (dx != 0 && dy != 0) {
+                        continue;
+                    }
+                    if (xx < 0 || xx >= width || yy < 0 || yy >= height) {
+                        continue;
+                    }
+                    if (hole[yy * width + xx] && !seen[yy * width + xx]) {
+                        seen[yy * width + xx] = 1;
+                        queue[last++] = yy * width + xx;
+                    }
+                }
+            }
+        }
+        if (last < 40) {
+            continue; /* not the rim of a wheel */
+        }
+        x0 = x1 = at % width;
+        y0 = y1 = at / width;
+        for (k = 0; k < last; k++) {
+            int px = queue[k] % width, py = queue[k] / width;
+            if (px < x0) {
+                x0 = px;
+            }
+            if (px > x1) {
+                x1 = px;
+            }
+            if (py < y0) {
+                y0 = py;
+            }
+            if (py > y1) {
+                y1 = py;
+            }
+        }
+        if ((x1 - x0 + 1) * 5 < (y1 - y0 + 1) * 3 || (y1 - y0 + 1) * 5 < (x1 - x0 + 1) * 3) {
+            continue; /* not the rim of a wheel */
+        }
+        if (*box_count < 8) {
+            boxes[*box_count][0] = x0;
+            boxes[*box_count][1] = x1;
+            boxes[*box_count][2] = y0;
+            boxes[*box_count][3] = y1;
+            (*box_count)++;
+        }
+        /* the rim, and the rubber and the mark of the tyre that touches it */
+        for (k = 0; k < last; k++) {
+            int px = queue[k] % width, py = queue[k] / width;
+            wheel[py * width + px] = 1;
+            for (dy = -1; dy <= 1; dy++) {
+                for (dx = -1; dx <= 1; dx++) {
+                    int xx = px + dx, yy = py + dy;
+                    if ((dx != 0 && dy != 0) || xx < 0 || xx >= width || yy < 0 || yy >= height) {
+                        continue;
+                    }
+                    if (rubber[picture[yy * width + xx]] || mark[picture[yy * width + xx]]) {
+                        wheel[yy * width + xx] = 1;
+                    }
+                }
+            }
+        }
+    }
+    for (at = 0; at < size; at++) {
+        count += wheel[at];
+    }
+    free(seen);
+    free(hole);
+    free(queue);
+    return count;
+}
+
+/* Where the 13 liveries differ: the paint of 1996, as livery.c finds it. */
+static void livery_clean_mask(const unsigned char **pictures, int width, int height, unsigned char *mask)
+{
+    int at, size = width * height, livery, channel;
+    unsigned char colour[LIVERY_COUNT][3];
+
+    for (at = 0; at < size; at++) {
+        int varying = 0, dark = 1, range = 0;
+
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            int red, green, blue;
+            livery_palette_colour(pictures[livery][at], &red, &green, &blue);
+            colour[livery][0] = (unsigned char)red;
+            colour[livery][1] = (unsigned char)green;
+            colour[livery][2] = (unsigned char)blue;
+            if (livery > 0 && pictures[livery][at] != pictures[0][at]) {
+                varying = 1;
+            }
+        }
+        for (channel = 0; channel < 3; channel++) {
+            int low = 255, high = 0;
+            for (livery = 0; livery < LIVERY_COUNT; livery++) {
+                int value = colour[livery][channel];
+                if (value < low) {
+                    low = value;
+                }
+                if (value > high) {
+                    high = value;
+                }
+            }
+            if (high > 110) {
+                dark = 0;
+            }
+            if (high - low > range) {
+                range = high - low;
+            }
+        }
+        mask[at] = (unsigned char)(varying && !(dark && range <= 48));
+    }
+}
+
 static void check_livery(void)
 {
     static const char ini[] = ".\\game_test_livery.ini", text[] = "game_test_livery.txt", save[] = "game_test_livery.gps";
@@ -3308,6 +3497,188 @@ static void check_livery(void)
         check(count > 0 && changed > 0 && wrong == 0, "and is drawn in them wherever its picture lies");
     }
     free(side);
+
+    /* The tyres of a car are not paint: the wheel of the car from the side and the tyres of the cars on the track keep
+     * the colours they have in 1996, however the livery is changed. */
+    {
+        static const int tyre_rubber[7][3] = { { 11, 15, 15 }, { 27, 51, 47 }, { 27, 63, 63 }, { 27, 75, 79 },
+                                              { 55, 83, 79 }, { 67, 99, 91 }, { 83, 115, 107 } };
+        static const int tyre_mark[2][3] = { { 255, 219, 0 }, { 207, 115, 47 } };
+        unsigned char rubber[256], mark[256];
+        unsigned char *wheels[LIVERY_COUNT];
+        unsigned char paint_of_1996[128 * 30];
+        const unsigned char *side_pictures[LIVERY_COUNT];
+        int boxes[LIVERY_COUNT][8][4];
+        int box_count[LIVERY_COUNT];
+        unsigned int pixels[128 * 30];
+        int heading, view, found, k;
+
+        memset(rubber, 0, sizeof(rubber));
+        memset(mark, 0, sizeof(mark));
+        for (index = 0; index < 256; index++) {
+            livery_palette_colour(index, &red, &green, &blue);
+            for (k = 0; k < 7; k++) {
+                if (red == tyre_rubber[k][0] && green == tyre_rubber[k][1] && blue == tyre_rubber[k][2]) {
+                    rubber[index] = 1;
+                }
+            }
+            for (k = 0; k < 2; k++) {
+                if (red == tyre_mark[k][0] && green == tyre_mark[k][1] && blue == tyre_mark[k][2]) {
+                    mark[index] = 1;
+                }
+            }
+        }
+        /* the layouts of 1996, so that the pictures and the paint are the ones of 1996 */
+        livery_get_all(before);
+        livery_reset_all();
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            wheels[livery] = calloc(128 * 30, 1);
+        }
+        /* the wheels of every layout, and where the paint of every layout is */
+        wrong = 0;
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            picture = livery_view(LIVERY_VIEW_SIDE, livery, 0, &width, &height, &mask);
+            if (wheels[livery] == NULL || picture == NULL || mask == NULL || width != 128 || height != 30) {
+                wrong++;
+                continue;
+            }
+            count = side_wheels(picture, width, height, rubber, mark, wheels[livery], boxes[livery], &box_count[livery]);
+            if (count < 150) {
+                wrong++; /* the wheels of the car are found */
+            }
+            for (at = 0; at < width * height; at++) {
+                if (wheels[livery][at] && mask[at]) {
+                    wrong++; /* a wheel is not paint */
+                }
+            }
+        }
+        same(wrong, 0, "the wheels of the cars from the side are not paint");
+
+        /* and the paint of 1996 that is not a wheel is still paint: the wheel of one team is not the paint of
+         * another, and the paint of a team is not held back by a hole that is not a wheel */
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            side_pictures[livery] = livery_view(LIVERY_VIEW_SIDE, livery, 0, &width, &height, &mask);
+        }
+        livery_clean_mask(side_pictures, 128, 30, paint_of_1996);
+        wrong = 0;
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            picture = livery_view(LIVERY_VIEW_SIDE, livery, 0, &width, &height, &mask);
+            if (picture == NULL || mask == NULL) {
+                wrong++;
+                continue;
+            }
+            for (at = 0; at < width * height; at++) {
+                int inside = 0;
+                if (!paint_of_1996[at] || rubber[picture[at]] || mark[picture[at]]) {
+                    continue; /* the paint of 1996 that is the tyre or the mark of its maker is the tyre */
+                }
+                for (k = 0; k < box_count[livery]; k++) {
+                    if (boxes[livery][k][0] <= at % width && at % width <= boxes[livery][k][1]
+                        && boxes[livery][k][2] <= at / width && at / width <= boxes[livery][k][3]) {
+                        inside = 1;
+                    }
+                }
+                if (!inside && !mask[at]) {
+                    wrong++; /* the paint of 1996 outside the wheels is still paint */
+                }
+            }
+        }
+        same(wrong, 0, "and the paint of 1996 that is not a wheel is still paint");
+
+        /* the paint of a layout is its own: the wheel of one team is not the paint of another */
+        wrong = 0;
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            found = 0;
+            picture = livery_view(LIVERY_VIEW_SIDE, livery, 0, &width, &height, &mask);
+            if (picture == NULL || mask == NULL) {
+                wrong++;
+                continue;
+            }
+            for (at = 0; at < width * height; at++) {
+                if (!mask[at] || wheels[livery] == NULL || wheels[livery][at]) {
+                    continue;
+                }
+                for (k = 0; k < LIVERY_COUNT; k++) {
+                    if (k != livery && wheels[k] != NULL && wheels[k][at]) {
+                        found++;
+                        break;
+                    }
+                }
+            }
+            if (found == 0) {
+                wrong++; /* the paint of this layout is not held back by the wheel of another */
+            }
+        }
+        same(wrong, 0, "and the wheel of one team is not the paint of another");
+
+        /* and the wheel keeps the colours it has in 1996, however the livery is changed */
+        wrong = 0;
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            picture = livery_view(LIVERY_VIEW_SIDE, livery, 0, &width, &height, &mask);
+            if (picture == NULL || wheels[livery] == NULL) {
+                wrong++;
+                continue;
+            }
+            for (group = 0; group < livery_group_count(livery); group++) {
+                livery_set_colour(livery, group, 10, 200, 60);
+            }
+            livery_view_pixels(LIVERY_VIEW_SIDE, livery, 0, pixels, &width, &height);
+            for (at = 0; at < width * height; at++) {
+                if (wheels[livery][at] && picture[at] != 0 && (pixels[at] & 0xffffff) != livery_plain(picture[at])) {
+                    wrong++;
+                }
+            }
+        }
+        same(wrong, 0, "the wheels of the cars from the side keep the colours they have in 1996");
+
+        /* and a design of its own leaves the wheel alone too: the map of a design is the map of the livery it is
+         * drawn on */
+        wrong = 0;
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            picture = livery_view(LIVERY_VIEW_SIDE, livery, 0, &width, &height, &mask);
+            if (picture == NULL || wheels[livery] == NULL) {
+                wrong++;
+                continue;
+            }
+            if (!livery_set_layout(livery, LIVERY_COUNT + livery % LIVERY_DESIGNS)) {
+                wrong++;
+                continue;
+            }
+            livery_view_pixels(LIVERY_VIEW_SIDE, livery, 0, pixels, &width, &height);
+            for (at = 0; at < width * height; at++) {
+                if (wheels[livery][at] && picture[at] != 0 && (pixels[at] & 0xffffff) != livery_plain(picture[at])) {
+                    wrong++;
+                }
+            }
+            livery_set_layout(livery, livery);
+        }
+        same(wrong, 0, "and the wheels of a car with a design of its own keep the colours they have in 1996");
+
+        /* and the tyres of the cars on the track are not paint either */
+        wrong = 0;
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            for (view = LIVERY_VIEW_SPRITE_A; view <= LIVERY_VIEW_SPRITE_B; view++) {
+                for (heading = 0; heading < 16; heading++) {
+                    picture = livery_view(view, livery, heading, &width, &height, &mask);
+                    if (picture == NULL || mask == NULL) {
+                        wrong++;
+                        continue;
+                    }
+                    for (at = 0; at < width * height; at++) {
+                        if (mask[at] && (rubber[picture[at]] || mark[picture[at]])) {
+                            wrong++;
+                        }
+                    }
+                }
+            }
+        }
+        same(wrong, 0, "and the tyres of the cars on the track are not paint either");
+
+        for (livery = 0; livery < LIVERY_COUNT; livery++) {
+            free(wheels[livery]);
+        }
+        livery_set_all(before);
+    }
 
     /* What is drawn over a car is not shown in the colours of its livery. */
     livery_blank();
