@@ -57,6 +57,7 @@ struct group {
     int count;  /* its pixels in the top view */
     int member_count;
     int members[256];
+    double least, most; /* how dark and how bright its colours are beside the one that leads it */
 };
 
 struct model {
@@ -69,6 +70,7 @@ struct model {
     unsigned char target[GROUPS][3];
     int context[2]; /* paint contexts: 0 for clean pictures, 1 for scenes */
     int group_context[GROUPS]; /* one for every group of a design, which is drawn over the clean pictures */
+    int group_scene_context[GROUPS]; /* the same for a picture that is a scene, as the helmet is */
 };
 
 struct described {
@@ -783,6 +785,15 @@ static void add_group(int *group_count, const int *members, int member_count, co
     (*group_count)++;
 }
 
+/* How bright a colour is beside the colour of 1996 that leads its group: the luma of the one over the luma of the
+ * other. */
+static double shade(const unsigned char *rgb, const unsigned char *reference)
+{
+    double reference_luma = 0.299 * reference[0] + 0.587 * reference[1] + 0.114 * reference[2];
+
+    return (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / (reference_luma > 1.0 ? reference_luma : 1.0);
+}
+
 /* Finds the groups of a layout from the pixels of its paint in the top view. */
 static void analyse(const int *counts, struct model *m)
 {
@@ -927,6 +938,17 @@ static void analyse(const int *counts, struct model *m)
             m->groups[g].members[i] = trials[g].members[i];
             m->remap[trials[g].members[i]] = g;
         }
+        /* how dark and how bright the paint of the group is in 1996, beside the colour that leads it */
+        m->groups[g].least = m->groups[g].most = 1.0;
+        for (i = 0; i < m->groups[g].member_count; i++) {
+            double k = shade(palette[m->groups[g].members[i]], palette[m->groups[g].colour]);
+            if (k < m->groups[g].least) {
+                m->groups[g].least = k;
+            }
+            if (k > m->groups[g].most) {
+                m->groups[g].most = k;
+            }
+        }
     }
 }
 
@@ -957,13 +979,26 @@ static void classes(const struct model *m, int scene, unsigned char *out)
     }
 }
 
-/* A colour of a group in the colour the player chose, as bright or as dark as it was beside the colour of 1996. */
+/* A colour of a group in the colour the player chose, as bright or as dark as it was beside the colour of 1996. With
+ * the group, which a scene gives, it is never brighter or darker than the paint of that group is in 1996. A scene
+ * takes every colour of the palette for one of a group, and a colour that is not one of its shades (the highlight of a
+ * photograph, the grey of a backdrop, the white of a sponsor) is far brighter or darker than the colour of 1996 that
+ * leads the group: without a bound it is shown as white or as black, whatever colour the player chose, and the car
+ * of a scene is covered in specks. */
 static void recolour(const unsigned char *rgb, const unsigned char *reference, const unsigned char *target,
-                     unsigned char *out)
+                     const struct group *group, unsigned char *out)
 {
-    double reference_luma = 0.299 * reference[0] + 0.587 * reference[1] + 0.114 * reference[2];
-    double k = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / (reference_luma > 1.0 ? reference_luma : 1.0);
+    double k = shade(rgb, reference);
     int channel;
+
+    if (group != NULL) {
+        if (k < group->least) {
+            k = group->least;
+        }
+        if (k > group->most) {
+            k = group->most;
+        }
+    }
 
     for (channel = 0; channel < 3; channel++) {
         double t = target[channel];
@@ -992,7 +1027,7 @@ static void build_table(int livery, int scene, unsigned int *out)
             const unsigned char *reference = palette[m->groups[group].colour];
             if (memcmp(m->target[group], reference, 3) != 0) {
                 unsigned char shown[3];
-                recolour(rgb, reference, m->target[group], shown);
+                recolour(rgb, reference, m->target[group], scene ? &m->groups[group] : NULL, shown);
                 out[index] = paint_colour(shown[0], shown[1], shown[2]);
             }
         }
@@ -1214,8 +1249,9 @@ static void design_shares(int design)
 }
 
 /* The colours that a design shows one of its groups in: every colour of the palette takes the colour of the group, as
- * bright or as dark as it was beside the colour of 1996 of the group it belongs to. */
-static void design_table(int livery, int group, unsigned int *out)
+ * bright or as dark as it was beside the colour of 1996 of the group it belongs to. With scene set, which the picture
+ * of the helmet is, no colour is brighter or darker than the paint of its group is in 1996. */
+static void design_table(int livery, int group, int scene, unsigned int *out)
 {
     const struct model *m = &models[livery];
     const unsigned char *target = choices[livery].target[group];
@@ -1225,9 +1261,10 @@ static void design_table(int livery, int group, unsigned int *out)
         const unsigned char *rgb = palette[index];
         out[index] = paint_colour(rgb[0], rgb[1], rgb[2]);
         if (index != 0 && m->scene[index] != 0) {
-            const unsigned char *reference = palette[m->groups[m->scene[index] - 1].colour];
+            int base = m->scene[index] - 1;
+            const unsigned char *reference = palette[m->groups[base].colour];
             unsigned char shown[3];
-            recolour(rgb, reference, target, shown);
+            recolour(rgb, reference, target, scene ? &m->groups[base] : NULL, shown);
             out[index] = paint_colour(shown[0], shown[1], shown[2]);
         }
     }
@@ -1249,7 +1286,7 @@ static void design_scene_table(int livery, unsigned int *out)
             int group = d->scene[base] < d->groups ? d->scene[base] : 0;
             const unsigned char *reference = palette[m->groups[base].colour];
             unsigned char shown[3];
-            recolour(rgb, reference, choices[livery].target[group], shown);
+            recolour(rgb, reference, choices[livery].target[group], &m->groups[base], shown);
             out[index] = paint_colour(shown[0], shown[1], shown[2]);
         }
     }
@@ -1257,10 +1294,11 @@ static void design_scene_table(int livery, unsigned int *out)
 
 /* A picture was drawn whose paint belongs to a design: every group marks its own pixels. The first group takes the
  * marks of the pixels of no group away, as a picture drawn with one mask does. */
-static void design_drawn(int livery, const unsigned char *picture, const unsigned char *map, int x, int y, int width,
-                         int height, int stride, int step, int transparent)
+static void design_drawn(int livery, int scene, const unsigned char *picture, const unsigned char *map, int x, int y,
+                         int width, int height, int stride, int step, int transparent)
 {
     const struct livery_design *d = &livery_designs[choices[livery].design];
+    const int *contexts = scene ? models[livery].group_scene_context : models[livery].group_context;
     int group;
 
     if (map == NULL) {
@@ -1269,9 +1307,8 @@ static void design_drawn(int livery, const unsigned char *picture, const unsigne
         return;
     }
     for (group = 0; group < d->groups; group++) {
-        paint_drawn_group((unsigned char *)framebuffer, x, y, width * step, height * step,
-                          models[livery].group_context[group], picture, stride, map, group, step, transparent,
-                          group == 0);
+        paint_drawn_group((unsigned char *)framebuffer, x, y, width * step, height * step, contexts[group], picture,
+                          stride, map, group, step, transparent, group == 0);
     }
 }
 
@@ -1297,18 +1334,30 @@ static void refresh(int livery)
         unsigned int colours[256];
 
         for (group = 0; group < GROUPS; group++) {
+            int k;
+
             if (group < livery_designs[choices[livery].design].groups) {
-                design_table(livery, group, colours);
-                if (m->group_context[group] == 0) {
-                    m->group_context[group] = paint_context_open(colours);
-                }
-                else {
-                    paint_context_set(m->group_context[group], colours);
+                for (k = 0; k < 2; k++) { /* the clean pictures, and the picture of the helmet, which is a scene */
+                    int *context = k == 0 ? &m->group_context[group] : &m->group_scene_context[group];
+
+                    design_table(livery, group, k, colours);
+                    if (*context == 0) {
+                        *context = paint_context_open(colours);
+                    }
+                    else {
+                        paint_context_set(*context, colours);
+                    }
                 }
             }
-            else if (m->group_context[group] != 0) {
-                paint_context_close(m->group_context[group]);
-                m->group_context[group] = 0;
+            else {
+                for (k = 0; k < 2; k++) {
+                    int *context = k == 0 ? &m->group_context[group] : &m->group_scene_context[group];
+
+                    if (*context != 0) {
+                        paint_context_close(*context);
+                        *context = 0;
+                    }
+                }
             }
         }
         design_scene_table(livery, colours);
@@ -1366,6 +1415,9 @@ void livery_close(void)
         for (k = 0; k < GROUPS; k++) {
             if (models[livery].group_context[k] != 0) {
                 paint_context_close(models[livery].group_context[k]);
+            }
+            if (models[livery].group_scene_context[k] != 0) {
+                paint_context_close(models[livery].group_scene_context[k]);
             }
         }
         memset(&models[livery], 0, sizeof(models[livery]));
@@ -1614,6 +1666,20 @@ static int group_colour(const unsigned char *rgb, int *red, int *green, int *blu
     return 1;
 }
 
+int livery_group_shades(int livery, int group, double *least, double *most)
+{
+    if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= models[livery].group_count) {
+        return 0;
+    }
+    if (least != NULL) {
+        *least = models[livery].groups[group].least;
+    }
+    if (most != NULL) {
+        *most = models[livery].groups[group].most;
+    }
+    return 1;
+}
+
 int livery_group_colour(int livery, int group, int *red, int *green, int *blue)
 {
     if (!active || livery < 0 || livery >= COUNT || group < 0 || group >= layout_groups(livery)) {
@@ -1857,7 +1923,7 @@ int livery_view_pixels(int view, int livery, int heading, unsigned int *out, int
     scene = view == LIVERY_VIEW_FRONT; /* the helmet stands in front of other things, as a scene does */
     if (design >= 0) {
         for (at = 0; at < livery_designs[design].groups && at < GROUPS; at++) {
-            design_table(livery, at, groups[at]);
+            design_table(livery, at, scene, groups[at]);
         }
     }
     else {
@@ -1975,7 +2041,7 @@ void livery_picture_drawn(int livery, int scene, const unsigned char *picture, c
         return;
     }
     if (choices[livery].design >= 0 && scene == 0) { /* the mask says which group every pixel of the paint belongs to */
-        design_drawn(livery, picture, mask, x, y, width, height, width, step, 1);
+        design_drawn(livery, 0, picture, mask, x, y, width, height, width, step, 1);
         return;
     }
     paint_drawn((unsigned char *)framebuffer, x, y, width * step, height * step, livery_context(livery, scene), picture,
@@ -2099,9 +2165,9 @@ void livery_drawn(const unsigned char *source, int x, int y, int width, int heig
     }
     family = find_picture(source, width, height, &livery, &mask, &which, &heading);
     if (family != LIVERY_FAMILY_NONE && choices[livery].design >= 0 && which >= 0) {
-        design_drawn(livery, source, design_map(choices[livery].design, which, heading, livery), x, y, width, height,
-                     width, 1,
-                 1);
+        design_drawn(livery, family >= LIVERY_FAMILY_FRONT, source, design_map(choices[livery].design, which, heading,
+                                                                             livery),
+                     x, y, width, height, width, 1, 1);
         return;
     }
     paint_drawn((unsigned char *)framebuffer, x, y, width, height,
@@ -2270,7 +2336,7 @@ static void livery_page_pixels_drawn(const char *name, const unsigned char *pixe
         /* a design: every group marks its own pixels of the picture */
         const unsigned char *map = design_map(choices[livery].design, which, 0, livery);
 
-        design_drawn(livery, pixels + top * width + left, map != NULL ? map + top * width + left : NULL, x + left,
+        design_drawn(livery, 0, pixels + top * width + left, map != NULL ? map + top * width + left : NULL, x + left,
                      y + top, right - left, bottom - top, width, 1, clip || (flags & 0x20) != 0);
         return;
     }
@@ -2706,7 +2772,7 @@ static void movie_table(int livery, unsigned int *out)
                 unsigned char shown[3];
 
                 movie_reference(m->groups[group].colour, was);
-                recolour(rgb, was, target, shown);
+                recolour(rgb, was, target, &m->groups[group], shown);
                 out[index] = paint_colour(shown[0], shown[1], shown[2]);
             }
         }

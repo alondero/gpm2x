@@ -2604,7 +2604,18 @@ static void movie_test_table(int livery, int six_bits, unsigned int *out)
                              || target[nearest][2] != original[nearest][2])) {
             double luma = 0.299 * was[nearest][0] + 0.587 * was[nearest][1] + 0.114 * was[nearest][2];
             double k = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / (luma > 1.0 ? luma : 1.0);
+            double least = 0.0, most = 0.0;
             int shown[3];
+
+            /* a movie is a scene: no colour is shown darker or brighter than the paint of its group is in 1996 */
+            if (livery_group_shades(livery, nearest, &least, &most)) {
+                if (k < least) {
+                    k = least;
+                }
+                if (k > most) {
+                    k = most;
+                }
+            }
 
             for (channel = 0; channel < 3; channel++) {
                 double t = target[nearest][channel];
