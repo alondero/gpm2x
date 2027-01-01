@@ -68,6 +68,9 @@ const char *livery_layout_name(int layout);
 int livery_group_count(int livery);
 int livery_group_share(int livery, int group); /* parts per thousand of the paint */
 int livery_group_colour(int livery, int group, int *red, int *green, int *blue);   /* what the player chose */
+/* How dark and how bright the paint of a group of 1996 is beside the colour that leads it: the least and the most of
+ * the luma of its colours over the luma of that colour. A colour of a scene is shown no darker and no brighter. */
+int livery_group_shades(int livery, int group, double *least, double *most);
 int livery_group_original(int livery, int group, int *red, int *green, int *blue); /* the colour of 1996 */
 int livery_set_colour(int livery, int group, int red, int green, int blue);
 /* livery_reset puts the colours of a livery back to what they were before the player changed them: a layout of 1996
