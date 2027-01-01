@@ -1,10 +1,10 @@
 # Working on gpm2x in the cloud
 
-A Claude Code session on claude.ai/code runs on a Linux computer, without Visual C++. The game's files come from the private repository `gpm2x-assets`, if the session has it. `tools/cloud/setup.sh` installs Clang, the MinGW-w64 headers and libraries of Windows, and Wine (which runs Windows programs on Linux). `python3 tools/build.py --test` then builds the same `gpm2x.exe` with Clang and runs the tests with Wine, in about a minute.
+A Linux development environment (or a Claude Code cloud session) runs without Visual C++. `tools/cloud/setup.sh` installs Clang, the MinGW-w64 headers and libraries of Windows, and Wine (which runs Windows programs on Linux). `python3 tools/build.py --test` then builds the same `gpm2x.exe` with Clang and runs the tests with Wine, in about a minute.
 
 ## The environment
 
-Choose the cloud environment `gpm2x` when you start a session. It needs only this:
+In a cloud session, choose the environment `gpm2x` when you start. It needs only this:
 
 - **Setup script**: the text of `tools/cloud/setup.sh`. The environment keeps its own copy, so update it there after changing the file.
 - **Network access**: **Limited** with **Allow package managers**. The script fetches everything from Ubuntu's package servers.
@@ -15,19 +15,23 @@ To take newer game source with `tools/import_decomp.py`, add the repository `gpm
 
 ## The real game
 
-Add the repository `gpm2x-assets` to the session. It holds the player's files, those of the CD included, with `GPM2.EXE` 1.02b at its top. The game saves into its folder, so let it play in a throwaway copy (530 MB; `build/` is ignored by Git):
+Operating the real game (for visual verification with `tools/run_game.py` or `tools/ui_tour.py`) needs your own copy of *Grand Prix Manager 2* version 1.02b, including the CD files, with `GPM2.EXE` at its top. Maintainer cloud sessions pull this from a private mirror (`gpm2x-assets`), while contributors can copy their own installation. Because the game writes saves into its folder, always point `GPM2_FOLDER` at a throwaway copy (530 MB; `build/` is ignored by Git):
 
 ```bash
-rm -rf build/GPM2 && mkdir -p build/GPM2 && git -C ../gpm2x-assets archive HEAD | tar -x -C build/GPM2
+rm -rf build/GPM2 && mkdir -p build/GPM2 && cp -r /path/to/your/GPM2/. build/GPM2
 ```
+
+(Or, if using a local Git archive of your game files: `git -C ../gpm2x-assets archive HEAD | tar -x -C build/GPM2`.)
 
 ```bash
 export GPM2_FOLDER=$PWD/build/GPM2
 ```
 
+To also run the optional icon-hash check in `tests/test_icons.py`, set `GPM2_ASSETS=/path/to/your/GPM2`.
+
 `.claude/skills/verify/SKILL.md` has the command that then plays from the title page to free practice at Melbourne, and says what each picture has to show. Lines of `ALSA lib` in its output only mean that there is no sound card, and `X connection ... broken` is the end of the run.
 
-Never commit the copy or the pictures, and never commit to `gpm2x-assets` what the game wrote.
+Never commit the copy or any screenshots of original artwork.
 
 ## What a cloud session can prove
 

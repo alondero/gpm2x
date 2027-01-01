@@ -46,6 +46,7 @@
 #include "driver.h"
 #include "engine.h"
 #include "mail.h"
+#include "movie.h"
 #include "network.h"
 #include "network_state.h"
 #include "news.h"
@@ -97,10 +98,16 @@ extern short race_team;
 extern int picture_area[4], glyph_index, glyph_x, glyph_y;
 extern unsigned char car_pictures[];
 extern char regular_font[];
-extern unsigned int movie_picture, palette;
-extern int movie_width, movie_height, movie_x, movie_y;
+extern unsigned int movie_picture, palette, movie;
+extern int movie_width, movie_height, movie_x, movie_y, window_dc;
 extern unsigned char movie_palette[];
 int draw_movie_frame(short *buffer, int chunk);
+HDC create_memory_dc(void);
+void *WINAPI WinGGetDIBPointer(HBITMAP bitmap, BITMAPINFO *info);
+int WINAPI movie_window_message(HWND window, int message, int wparam, int lparam);
+int no_key_action(void);
+int play_movie(const char *name, const char *script, int rate, int x, int y, int flags, int (*when_finished)(void));
+void show_area(int x, int y, int width, int height);
 
 void allocate_race(void);
 void keep_original_names(void);
@@ -1343,6 +1350,95 @@ static void check_pit_board(void)
     race_view_on = saved_view;
 }
 
+/* A film of one yellow picture, in the format of Autodesk Animator. */
+static void write_film(const char *name)
+{
+    static const unsigned char clear[6] = {6, 0, 0, 0, 0xd};
+    struct movie_header header;
+    struct movie_frame frame;
+    unsigned char colours[6 + 4 + 256 * 3];
+    int size = sizeof(colours);
+    FILE *file = fopen(name, "wb");
+
+    memset(&header, 0, sizeof(header));
+    header.type = MOVIE_FLI;
+    header.frames = 1;
+    header.width = 320;
+    header.height = 200;
+    memset(&frame, 0, sizeof(frame));
+    frame.size = sizeof(frame) + sizeof(colours) + sizeof(clear);
+    frame.type = 0xf1fa;
+    frame.chunks = 2;
+    memset(colours, 0, sizeof(colours));
+    memcpy(colours, &size, 4);
+    colours[4] = 4; /* the colours: one block, from colour 0, all 256 */
+    colours[6] = 1;
+    colours[10 + 10 * 3] = colours[10 + 10 * 3 + 1] = 255; /* only colour 10, with which the other part fills the picture */
+    fwrite(&header, 1, 128, file);
+    fwrite(&frame, 1, sizeof(frame), file);
+    fwrite(colours, 1, sizeof(colours), file);
+    fwrite(clear, 1, sizeof(clear), file);
+    fclose(file);
+}
+
+/* How many pixels of the window are yellow. */
+static int yellow_pixels(HWND window)
+{
+    int width = 0, height = 0, i, found = 0;
+    const DWORD *pixels = view_test_present_bits(window, &width, &height);
+
+    GdiFlush();
+    for (i = 0; i < width * height; i++) {
+        found += (pixels[i] >> 16 & 255) > 60 && (pixels[i] >> 8 & 255) > 60 && (pixels[i] & 255) < 40;
+    }
+    return found;
+}
+
+/* The page is 638 wide, a film that fills the window 640. When the player skips it, nothing of it may stay beside the
+ * page. Needs the options of a new player (with modern_ui off), whose picture the test can read. */
+static void check_skipped_film(void)
+{
+    static const char film[] = "game_test_film.fli";
+    int kept_window = main_window, kept_dc = window_dc, kept_memory = memory_dc, kept_framebuffer = framebuffer;
+    int kept_current = current_window;
+    struct window kept_record = windows[0];
+    HWND window = CreateWindowExA(0, "STATIC", "film", WS_POPUP, 0, 0, 640, 460, NULL, NULL, NULL, NULL);
+
+    set_option(OPTION_MODERN_UI, 0);
+    set_option(OPTION_SCALE, 125);
+    view_open(window, 0, 640, 460);
+    main_window = (int)window;
+    window_dc = (int)GetDC(window);
+    memory_dc = (int)create_memory_dc();
+    framebuffer = (int)WinGGetDIBPointer((HBITMAP)GetCurrentObject((HDC)memory_dc, OBJ_BITMAP), NULL);
+    windows[0].handle = main_window;
+    windows[0].memory_dc = memory_dc;
+    current_window = 0;
+    write_film(film);
+
+    same(play_movie(film, "NULL", 10, 0, 0, 2, no_key_action), 1, "a film starts");
+    check(yellow_pixels(window) > 400000, "and fills the window");
+    movie_window_message(window, WM_LBUTTONDOWN, 0, 0);
+    same(movie, 0, "a click ends it");
+    memset((void *)framebuffer, 0, 640 * 460);
+    show_area(0, 0, 640, 460);
+    same(yellow_pixels(window), 0, "yellow pixels of the film beside the next page");
+
+    DeleteFileA(film);
+    DeleteDC((HDC)memory_dc);
+    ReleaseDC(window, (HDC)window_dc);
+    DestroyWindow(window);
+    set_option(OPTION_SCALE, 0);
+    set_option(OPTION_MODERN_UI, 1);
+    DeleteFileA(settings_file());
+    main_window = kept_window;
+    window_dc = kept_dc;
+    memory_dc = kept_memory;
+    framebuffer = kept_framebuffer;
+    current_window = kept_current;
+    windows[0] = kept_record;
+}
+
 static void check_functions(void)
 {
     new_game(1);
@@ -1368,6 +1464,7 @@ static void check_functions(void)
     check_text_field();
     check_pit_board();
     check_mod_list();
+    check_skipped_film();
 }
 
 /* Saved games --------------------------------------------------------------------------------------------------- */

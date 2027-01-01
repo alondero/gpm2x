@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest an improvement or new option for gpm2x
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like to see?
+      description: Describe the feature or improvement clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Why is this useful?
+      description: What problem does it solve or how does it improve the experience?
+    validations:
+      required: true
+  - type: dropdown
+    id: classic_preservation
+    attributes:
+      label: Does this change 1996 gameplay or visuals?
+      description: gpm2x keeps gameplay and presentation changes behind options so the 1996 original stays intact.
+      options:
+        - Yes — should be behind an option in gpm2x.ini
+        - No — purely technical / bug fix / build tooling
+        - Not sure
+    validations:
+      required: true

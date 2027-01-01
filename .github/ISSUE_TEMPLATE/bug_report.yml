@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a crash, rendering glitch, or gameplay bug in gpm2x
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do **not** attach original game files (`GPM2.EXE`, `.pcx`, `.edy`, `.wav`, `.wtd`) to bug reports.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start gpm2x with ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: gpm2x version or commit
+      placeholder: e.g. v0.1.0 or commit hash
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system & display
+      placeholder: e.g. Windows 11 24H2, 2560x1440 at 125% DPI (or Ubuntu 24.04 + Wine 9.0)
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Relevant gpm2x.ini options
+      description: Paste any non-default settings (especially whether `display.modern_ui` or `gpm2x.original` is set).
+      render: ini
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: I am using Grand Prix Manager 2 version 1.02b (with CD files present).
+          required: true
+        - label: I have not attached any copyrighted game files.
+          required: true
